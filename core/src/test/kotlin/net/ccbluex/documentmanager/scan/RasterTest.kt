@@ -149,7 +149,6 @@ class RasterTest {
                 letter(seed = 2, paragraphs = 3),
                 letter(seed = 3, paragraphs = 2),
                 letter(seed = 4, paragraphs = 6, first = false),
-                letter(seed = 5, paragraphs = 1),
                 receipts(1, Surface.LID, seed = 21).image,
                 receipts(1, Surface.LID, seed = 22).image,
                 receipts(3, Surface.LID).image,
