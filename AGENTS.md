@@ -1,17 +1,57 @@
 # Document Manager
 
-Android-first document scanner and organizer (Jetpack Compose, Material 3, `minSdk = 28`, Jetpack `androidx.pdf:pdf-compose`) backed by a shared Kotlin core for desktop and iOS later.
+Android app: capture with the phone camera or an eSCL scanner, sort with AI, file into a library: a folder on the phone, a WebDAV or SMB share, or Paperless-ngx (REST API v10). Jetpack Compose, Material 3, `minSdk = 28`, `targetSdk = 36`.
 
-## Planned Modules
+## Layout
 
-Follow dependency direction strictly; generic modules never import app or product UI code.
+Follow dependency direction strictly; `core` never imports Android or UI code.
 
-- `core:model`: domain types (projects, sub-projects, tags, documents, pages, payment details, contact references, sync targets)
-- `core:storage`: local SAF, WebDAV, SMB, hidden sync-root sidecar index, atomic file writes (`*.tmp` then rename)
-- `core:document`: multi-page searchable PDF assembly/append, multi-receipt crop split, EPC069-12 (GiroCode) parser/encoder, perceptual duplicate hashing
-- `core:scanner`: mDNS discovery and eSCL / AirScan network scanner client (platen and duplex ADF)
-- `core:ai`: provider-agnostic sorting and field extraction (`DocumentClassifier`, `DocumentExtractor`) supporting on-device ML Kit GenAI (Decisions + Prompt via AICore), Gemini Decisions (`gemini-decision-2`), Anthropic (`claude-haiku-5-5`), and OpenAI-compatible endpoints
-- `app:android`: Jetpack Compose Material 3 Compact List UI, Jetpack `androidx.pdf:pdf-compose` built-in viewer, ML Kit Document Scanner, Contacts linking, bank app handoff and quick-copy payment notification, WorkManager offline queue and folder watcher
+- `core` (Kotlin/JVM, shared with desktop and iOS later)
+  - `archive/`: `Archive` is one library. `FolderArchive` works on any `Files` (`webdav/WebDav`, `smb/Share`, `Directory`, `Subfolder`, Android's `DocumentTree`): projects are subfolders, details live in `.document-manager.json` at its root, deletes go to `.trash/` for 30 days, file names `YYYY-MM-DD Sender - Title.pdf`
+  - `paperless/`: API client, custom fields (payment, contact, paid, reminder), `PaperlessArchive` with projects as nested tags
+  - `scan/`: eSCL client, JPEG-to-PDF writer, OCR page model with printed page numbers, `Raster` (receipt regions, page fingerprints)
+  - `payment/`: IBAN, amounts, GiroCode (EPC069-12), BezahlCode, e-invoices (CII and UBL)
+  - `sorting/`: grouping, page order, repeated photos and field drafts via Gemini Decisions (`gemini-decision-2`) plus one language model (Anthropic or OpenAI-compatible)
+- `android`: one package per screen (`home`, `project`, `document`, `review`, `edit`, `library`, `settings`) plus `archive` (`DocumentTree`, `Shelf` = an opened library with its cached contents, `Outbox` = WorkManager queue for saves a remote library refused), `scan` (ML Kit scanner, mDNS printers, receipt cutting), `payment`, `contact`, `reminder`
+  - `pdf`: the PDF engine (`App.pdf`); pdfbox-android edits, `PdfRenderer` rasterises, every call suspends on IO
+  - `tools`: PDF tool screens; they hand back a `ToolResult` and `PdfTools` stores it in the library
+  - `reader`: the document viewer on `androidx.pdf`'s `PdfView`; its own settings live in `reader.json`
+- `importer`: command line tool that files a folder tree into Paperless with `sorting`
+- `gradle/build-logic`: `documents.jvm`, `documents.android`, `documents.detekt`
+
+## Commands
+
+```sh
+./gradlew build                 # what CI runs: detekt, tests, lint, APKs
+./gradlew :core:test            # live tests skip without their variables
+./gradlew :android:installDebug
+```
+
+Live tests:
+
+- `PAPERLESS_TEST_URL`, `PAPERLESS_TEST_USERNAME`, `PAPERLESS_TEST_PASSWORD`: a throwaway `ghcr.io/paperless-ngx/paperless-ngx` container, written to
+- `PAPERLESS_ARCHIVE_URL`, `PAPERLESS_ARCHIVE_TOKEN`: any server, read only
+- `WEBDAV_TEST_URL`, `WEBDAV_TEST_USER`, `WEBDAV_TEST_PASSWORD` and `SMB_TEST_HOST`, `SMB_TEST_PORT`, `SMB_TEST_SHARE`, `SMB_TEST_USER`, `SMB_TEST_PASSWORD`: local `wsgidav` and `smbd -s <own smb.conf>`; reach them from a phone with `adb reverse`
+- `GEMINI_TEST_KEY`, `PRINTER_TEST_URL` (eSCL root, `http://<host>:<port>/eSCL`)
+
+Gradle doesn't track environment variables; add `--rerun` when only they changed.
+
+## Gotchas
+
+- Paperless: every request sends `Accept: application/json; version=10`. PATCH `custom_fields` replaces the whole list; `Paperless.setFields` merges first.
+- eSCL: the scan job `Location` can name `https://`; only its path is used, on the advertised plain-HTTP port.
+- `androidx.pdf` renders in an isolated process that runs `App.onCreate` too; process-wide work there checks `getProcessName() == packageName`.
+- `androidx.pdf` 1.0.0-beta01: `PdfView` can stay blank until the first scroll (the reader nudges its size once after the first page layout), draws no underline annotations (the reader draws them) and needs Android 11 plus a current system PDF module for forms. `PdfRenderer` draws no annotations at all; the engine flattens them into a copy before rasterising.
+- Paperless can't replace a file: a changed PDF (tools, reader edits, added pages) uploads a new document and trashes the old one, so the id changes. Screens that hold an id follow it (`DocumentModel.key`, `PdfTools.moved`); reader edits are saved 2 s after the last change to keep uploads rare.
+- pdfbox-android knows only Gray and RGB; Make smaller and Black and white skip ICC, indexed and CMYK pictures.
+- Saving writes a hidden `.<name>.part` file and renames it, so folder sync apps never pick up half a PDF. The index is written the same way (`.document-manager.json.new`). Never write into the folder another way.
+- R8 full mode strips ML Kit's `ComponentRegistrar` constructors and smbj's `@Handler` event methods; keep the rules in `android/proguard-rules.pro`.
+- pdfbox-android brings `bcprov-jdk15to18`, smbj `bcprov-jdk18on`; the first is excluded in `android/build.gradle.kts`.
+- WebDAV: Apache answers a folder URL without trailing slash with 301, and OkHttp turns the redirected MOVE/DELETE into a GET; `WebDav` looks the type up first.
+- Receipt cutting (`Raster.regions`): papers on a dark table stay apart; ink groups under 5% of the page join their nearest group, so a QR code stays with its letter. Shared PDFs are never cut, so e-invoices keep their original file.
+- `targetSdk = 37` needs `ACCESS_LOCAL_NETWORK` for LAN servers and scanners; raise both together.
+- Emulators without Play Store have no document scanner and no text recognition; test the camera and OCR paths on a phone.
+- Instrumented tests (`android/src/androidTest`) run with `ANDROID_SERIAL=<emulator> ./gradlew :android:connectedDebugAndroidTest`.
 
 ## Code Rules
 
@@ -23,14 +63,14 @@ Follow dependency direction strictly; generic modules never import app or produc
 - Public API shape: `suspend` actions, `StateFlow` state, sealed interfaces for alternatives, value classes for IDs and units, typed exceptions. No `!!`, `lateinit`, or `kotlin.Result`.
 - Store credentials and API keys with Jetpack DataStore + Google Tink + Android Keystore (never deprecated `EncryptedSharedPreferences`), excluded from Android Auto Backup.
 - Use Gradle version catalogs and convention plugins in `gradle/build-logic`; keep `config/detekt/detekt.yml` passing with zero new suppressions.
-- Tests use JUnit with `kotlin.test` and no mocking libraries; fake HTTP, WebDAV, eSCL, and AI endpoints with the JDK `HttpServer`.
+- Tests use JUnit with `kotlin.test` and no mocking libraries; fake Paperless, WebDAV, eSCL, and AI endpoints with the JDK `HttpServer`. New `Files` implementations pass `archive/FilesContract`.
 - Comments explain only why or non-obvious constraints: one line, two at most. No decorative banners, step-by-step workflow narration, obvious restatements, vague TODOs, or emoji.
 
 ## UI and Copy Rules
 
 - Native Android Material 3 components (Jetpack Compose), Compact List home layout grouped by user-editable tags.
 - **One fact per screen:** never repeat the same title, sender/contact, amount, due status, folder path, or tag across a top bar, chip bar, card header, and detail rows on one screen.
-- Plain user language everywhere; use protocol names (`WebDAV`, `SMB`, `PDF`, `GiroCode`) only where the user needs them, never internal jargon (`OCR`, `LLM`, `JSON`, `confidence score`).
+- Plain user language everywhere; use protocol names (`WebDAV`, `SMB`, `PDF`, `GiroCode`, `IBAN`) only where the user needs them, never internal jargon (`OCR`, `LLM`, `JSON`, `confidence score`) or exception text.
 - Every automatic AI action (project pick, rename, page reorder, multi-receipt split, contact match) must be visible and reversible with one tap.
 - Never author custom SVG icons or logos; use Material Symbols / Material Icons.
 - Quiet paper-tinted neutral surfaces, 4dp grid, tabular figures for amounts/dates/IBANs; no purple gradients, glows, emoji labels, or decorative looping motion.
@@ -38,7 +78,7 @@ Follow dependency direction strictly; generic modules never import app or produc
 ## Device Testing
 
 - Test Android builds through T3 Device hub (`device_list`, `device_open`, `device_screenshot`, `agent-device`) or USB ADB devices.
-- Verify both the on-device ML Kit GenAI / AICore path (supported Samsung Galaxy / Pixel devices) and the cloud fallback + aggressive background battery path (Xiaomi 13T Pro / HyperOS).
+- Test on a Samsung Galaxy and the Xiaomi 13T Pro.
 - Never commit personal/business test documents, NAS hostnames, IP addresses, or credentials.
 
 ## Commits, PRs, and CI

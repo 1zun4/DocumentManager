@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_search">Search</string>
+    <string name="reader_search_hint">Search in document</string>
+    <string name="reader_close_search">Close search</string>
+    <string name="reader_matches">%1$d of %2$d</string>
+    <string name="reader_no_matches">No matches</string>
+    <string name="reader_previous">Previous match</string>
+    <string name="reader_next">Next match</string>
+
+    <string name="reader_go_to_page">Go to page</string>
+    <string name="reader_page_number">Page</string>
+    <string name="reader_page_range">1–%d</string>
+    <string name="reader_go">Go</string>
+    <string name="reader_page_of">%1$d / %2$d</string>
+    <string name="reader_page">Page %d</string>
+    <string name="reader_contents">Contents</string>
+
+    <string name="reader_text">Text only</string>
+    <string name="reader_text_style">Text style</string>
+    <string name="reader_no_text">This page has no text.</string>
+    <string name="reader_font">Font</string>
+    <string name="reader_font_serif">Serif</string>
+    <string name="reader_font_sans">Sans</string>
+    <string name="reader_font_mono">Mono</string>
+    <string name="reader_size">Size</string>
+    <string name="reader_line_length">Line length</string>
+    <string name="reader_colors">Colors</string>
+    <string name="reader_paper_light">Light</string>
+    <string name="reader_paper_sepia">Sepia</string>
+    <string name="reader_paper_dark">Dark</string>
+
+    <string name="reader_dark_pages">Dark pages</string>
+    <string name="reader_two_pages">Two pages side by side</string>
+    <string name="reader_auto_scroll">Auto-scroll</string>
+    <string name="reader_speed">Scrolling speed</string>
+    <string name="reader_stop">Stop scrolling</string>
+    <string name="reader_brightness">Brightness</string>
+    <string name="reader_close">Close</string>
+    <string name="reader_lock_rotation">Lock rotation</string>
+    <string name="reader_keep_screen_on">Keep screen on</string>
+    <string name="reader_remember_page">Remember last page</string>
+
+    <string name="reader_highlight">Highlight</string>
+    <string name="reader_underline">Underline</string>
+    <string name="reader_add_note">Add note</string>
+    <string name="reader_note">Note</string>
+    <string name="reader_remove">Remove</string>
+    <string name="reader_sign">Sign</string>
+    <string name="reader_sign_title">Sign with your finger</string>
+    <string name="reader_clear">Clear</string>
+    <string name="reader_place_signature">Tap where the signature goes</string>
+    <string name="reader_share_page">Share page</string>
+
+    <string name="reader_password">This PDF is protected with a password.</string>
+    <string name="reader_edit_failed">This change couldn\'t be saved into the PDF.</string>
+    <string name="reader_form_failed">The filled-in form couldn\'t be saved.</string>
+</resources>

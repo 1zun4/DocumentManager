@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Document Manager</string>
+
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="create">Create</string>
+    <string name="done">Done</string>
+    <string name="retry">Try again</string>
+    <string name="undo">Undo</string>
+    <string name="remove">Remove</string>
+    <string name="scan">Scan</string>
+    <string name="settings">Settings</string>
+    <string name="save">Save</string>
+    <string name="scan_camera">Camera</string>
+    <string name="scan_printing">Scanning…</string>
+    <string name="scan_printer_busy">The printer is busy. Try again in a moment.</string>
+    <string name="scan_printer_failed">The printer didn\'t answer.</string>
+    <string name="scanner_missing">The scanner isn\'t available on this phone.</string>
+    <string name="shared_unreadable">The shared file couldn\'t be opened.</string>
+
+
+    <string name="home_title">Documents</string>
+    <string name="home_recent">Recently added</string>
+    <string name="home_other">Other</string>
+    <string name="home_projects">Projects</string>
+    <string name="home_loose">Not in a project</string>
+    <string name="home_empty">No documents in %s yet. Scan one to start.</string>
+    <string name="welcome_title">Where are your documents?</string>
+    <string name="welcome_text">Pick the folder that holds them. New scans get a name and go into the right subfolder.</string>
+    <string name="welcome_choose">Choose folder</string>
+    <plurals name="documents">
+        <item quantity="one">%d document</item>
+        <item quantity="other">%d documents</item>
+    </plurals>
+
+    <string name="project_empty">No documents here yet.</string>
+    <string name="project_heading">Heading</string>
+    <string name="project_heading_title">Show under a heading</string>
+    <string name="project_heading_remove">No heading</string>
+
+    <string name="document_failed">This document can\'t be shown.</string>
+    <string name="document_open_with">Open with another app</string>
+    <string name="contact_link">Link contact</string>
+    <string name="contact_remove">Remove contact</string>
+    <string name="contact_missing">No contacts app found.</string>
+
+    <string name="pay">Payment</string>
+    <string name="payment_due">Due %s</string>
+    <string name="payment_paid">Paid</string>
+    <string name="payment_recipient">Recipient</string>
+    <string name="payment_iban">IBAN</string>
+    <string name="payment_bic">BIC</string>
+    <string name="payment_amount">Amount</string>
+    <string name="payment_reference">Reference</string>
+    <string name="payment_due_date">Due date</string>
+    <string name="payment_copy">Copy %s</string>
+    <string name="payment_copied">%s copied</string>
+    <string name="payment_open_bank">Open bank app</string>
+    <string name="payment_girocode">GiroCode</string>
+    <string name="payment_girocode_hint">Scan this with your banking app.</string>
+    <string name="payment_mark_paid">Mark as paid</string>
+    <string name="payment_mark_unpaid">Mark as unpaid</string>
+    <string name="payment_choose_bank">Which app do you bank with?</string>
+    <string name="payment_channel">Payments</string>
+    <string name="payment_notification_title">Pay %s</string>
+    <string name="payment_iban_copied">IBAN copied</string>
+    <string name="payment_copy_name">Copy name</string>
+    <string name="payment_copy_amount">Copy amount</string>
+    <string name="payment_copy_reference">Copy reference</string>
+    <string name="payment_invalid_iban">This IBAN has a typo somewhere.</string>
+    <string name="payment_add">Add payment details</string>
+    <string name="payment_remove">Remove payment details</string>
+
+    <string name="review_title">New scans</string>
+    <string name="review_reading">Reading pages…</string>
+    <string name="review_sorting">Sorting…</string>
+    <string name="review_scan_more">Scan more pages</string>
+    <plurals name="review_save">
+        <item quantity="one">Save %d document</item>
+        <item quantity="other">Save %d documents</item>
+    </plurals>
+    <plurals name="review_split">
+        <item quantity="one">Kept as %d document</item>
+        <item quantity="other">Split into %d documents</item>
+    </plurals>
+    <string name="review_merged">Kept as one document</string>
+    <plurals name="review_repeats">
+        <item quantity="one">Left out %d repeated photo of the same page</item>
+        <item quantity="other">Left out %d repeated photos of the same page</item>
+    </plurals>
+    <string name="review_split_again">Split again</string>
+    <plurals name="review_cut">
+        <item quantity="one">Cut %d document out of a page</item>
+        <item quantity="other">Cut apart %d documents that shared a page</item>
+    </plurals>
+    <string name="review_copy">Already saved as “%1$s” from %2$s</string>
+    <string name="review_ordered">Pages put in printed order</string>
+    <string name="review_title_field">Title</string>
+    <string name="review_project">Project</string>
+    <string name="review_project_none">No project</string>
+    <string name="review_project_new">New project…</string>
+    <string name="review_project_new_title">New project</string>
+    <string name="review_project_name">Name</string>
+    <string name="review_project_under">Under</string>
+    <string name="review_project_top">Nothing</string>
+    <string name="review_type">Type</string>
+    <string name="review_correspondent">From</string>
+    <string name="review_date">Date</string>
+    <string name="review_page">Page %d</string>
+    <string name="review_page_left">Move left</string>
+    <string name="review_page_right">Move right</string>
+    <string name="review_page_split">Start a new document here</string>
+    <string name="review_page_previous">Move to the document above</string>
+    <string name="review_page_remove">Remove page</string>
+    <string name="review_discard_title">Throw away these scans?</string>
+    <string name="review_discard">Throw away</string>
+    <string name="review_keep">Keep</string>
+    <string name="review_save_failed">Some documents couldn\'t be saved. They\'re still here, so you can try again.</string>
+    <string name="review_no_sorting">Add a Gemini, Claude or OpenAI key in Settings and new scans get filled in for you.</string>
+    <string name="review_failed">%s didn\'t answer, so the details are empty.</string>
+    <string name="review_failed_busy">%s is busy right now, so the details are empty.</string>
+    <string name="review_failed_credit">Your %s account has run out of credit, so the details are empty.</string>
+    <string name="review_failed_key">%s doesn\'t accept your key. Check it in Settings.</string>
+
+    <string name="settings_sorting">Filling in details</string>
+    <string name="settings_sorting_hint">With a key, new scans get split, ordered, titled and filed for you. Keys stay on this phone, encrypted.</string>
+    <string name="settings_gemini">Google Gemini key</string>
+    <string name="settings_claude">Anthropic Claude key</string>
+    <string name="settings_openai">OpenAI key</string>
+    <string name="settings_bank">Bank app</string>
+    <string name="settings_bank_none">Not chosen yet</string>
+
+    <string name="untitled">Untitled</string>
+    <string name="more">More</string>
+    <string name="share">Share</string>
+    <string name="print">Print</string>
+    <string name="delete">Delete</string>
+    <string name="details">Details</string>
+    <string name="tools">PDF tools</string>
+    <string name="search">Search</string>
+    <string name="search_hint">Search documents</string>
+    <string name="search_empty">Search titles, senders, amounts and text.</string>
+    <string name="search_none">Nothing found.</string>
+    <plurals name="selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <plurals name="deleted">
+        <item quantity="one">Deleted %d document</item>
+        <item quantity="other">Deleted %d documents</item>
+    </plurals>
+    <string name="delete_title">Delete this document?</string>
+    <string name="delete_text">It stays in the trash for 30 days.</string>
+    <string name="move_title">Move to</string>
+    <string name="edit_details">Edit details</string>
+    <string name="add_pages">Add pages</string>
+
+    <string name="due_today">Due today</string>
+    <string name="due_tomorrow">Due tomorrow</string>
+    <plurals name="due_days">
+        <item quantity="one">Due in %d day</item>
+        <item quantity="other">Due in %d days</item>
+    </plurals>
+    <plurals name="due_overdue">
+        <item quantity="one">%d day overdue</item>
+        <item quantity="other">%d days overdue</item>
+    </plurals>
+
+    <string name="home_to_pay">To pay · %s</string>
+    <string name="home_reminders">Coming up</string>
+    <string name="home_waiting">Waiting to be saved</string>
+    <string name="home_waiting_connection">Saves once the connection is back.</string>
+    <string name="home_waiting_discard">Throw away</string>
+    <plurals name="home_inbox">
+        <item quantity="one">%1$d new scan in %2$s</item>
+        <item quantity="other">%1$d new scans in %2$s</item>
+    </plurals>
+    <string name="home_inbox_sort">Sort</string>
+
+    <string name="kind_phone">On this phone</string>
+    <string name="kind_phone_text">A folder you pick, such as Documents. Other apps can still open the files.</string>
+    <string name="kind_paperless">Paperless</string>
+    <string name="kind_paperless_text">Your Paperless-ngx server keeps and reads the documents.</string>
+    <string name="kind_smb">Network drive</string>
+    <string name="kind_smb_text">A shared folder on a NAS or computer, over SMB.</string>
+    <string name="kind_webdav">WebDAV</string>
+    <string name="kind_webdav_text">Nextcloud, ownCloud or any other WebDAV server.</string>
+    <string name="library_add">Add library</string>
+    <string name="library_add_title">Where are the documents?</string>
+    <string name="library_switch">Switch library</string>
+    <string name="library_settings">Library</string>
+    <string name="library_name">Name</string>
+    <string name="library_inbox">Scan folder</string>
+    <string name="library_inbox_text">New files in this folder, for example from a printer, show up on the home screen to be sorted.</string>
+    <string name="library_inbox_none">None</string>
+    <string name="library_remove">Remove library</string>
+    <string name="library_remove_title">Remove %s?</string>
+    <string name="library_remove_text">The documents stay where they are. The app only forgets this library.</string>
+    <string name="library_lost">This library can\'t be opened anymore. Add it again in Settings.</string>
+    <string name="library_unavailable">This library can\'t be reached right now.</string>
+    <string name="library_missing_folder">This folder doesn\'t exist.</string>
+    <string name="setup_address">Address</string>
+    <string name="setup_username">User name</string>
+    <string name="setup_password">Password</string>
+    <string name="setup_token">Token</string>
+    <string name="setup_connect">Connect</string>
+    <string name="setup_use_token">Use a token instead</string>
+    <string name="setup_use_login">Use user name and password</string>
+    <string name="setup_unreachable">Nothing answers at this address.</string>
+    <string name="setup_wrong_login">User name or password is wrong.</string>
+    <string name="smb_address">NAS or computer name</string>
+    <string name="smb_share">Share</string>
+    <string name="smb_folder">Folder in the share (optional)</string>
+    <string name="smb_domain">Domain (optional)</string>
+    <string name="webdav_address">Folder address</string>
+
+    <string name="reminder_set">Remind me</string>
+    <string name="reminder_date">Date</string>
+    <string name="reminder_note">What for</string>
+    <string name="reminder_remove">Remove reminder</string>
+    <string name="reminder_channel">Reminders</string>
+    <string-array name="reminder_notes">
+        <item>Cancel contract</item>
+        <item>Warranty ends</item>
+        <item>Renew</item>
+        <item>Follow up</item>
+    </string-array>
+    <string name="review_library">Library</string>
+    <plurals name="review_append">
+        <item quantity="one">Add %1$d page to %2$s</item>
+        <item quantity="other">Add %1$d pages to %2$s</item>
+    </plurals>
+    <string name="settings_libraries">Libraries</string>
+    <string name="date_today">Today</string>
+    <string name="date_tomorrow">Tomorrow</string>
+    <plurals name="date_days">
+        <item quantity="one">In %d day</item>
+        <item quantity="other">In %d days</item>
+    </plurals>
+    <plurals name="date_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+</resources>

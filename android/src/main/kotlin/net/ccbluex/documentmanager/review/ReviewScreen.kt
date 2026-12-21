@@ -1,0 +1,369 @@
+package net.ccbluex.documentmanager.review
+
+import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.Screen
+import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.contact.rememberContactPicker
+import net.ccbluex.documentmanager.edit.DateField
+import net.ccbluex.documentmanager.edit.Picker
+import net.ccbluex.documentmanager.edit.ProjectField
+import net.ccbluex.documentmanager.edit.SuggestField
+import net.ccbluex.documentmanager.edit.TransferFields
+import net.ccbluex.documentmanager.formatted
+import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
+import net.ccbluex.documentmanager.scan.ScanSource
+import net.ccbluex.documentmanager.sorting.Catalog
+
+/** @agent claude-opus-5-5 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReviewScreen(screen: Screen.Review, done: () -> Unit) {
+    val app = LocalContext.current.app
+    val model = viewModel { ReviewModel(app, screen.pages, screen.library, screen.append, screen.inbox, screen.shared) }
+    val catalog = model.shelf?.contents?.collectAsStateWithLifecycle()?.value?.catalog
+    var discarding by remember { mutableStateOf(false) }
+    var filled by remember { mutableStateOf(false) }
+    BackHandler { discarding = true }
+    LaunchedEffect(model.stage, model.items.isEmpty()) {
+        if (model.items.isNotEmpty()) {
+            filled = true
+        } else if (filled && model.stage == Stage.READY) {
+            model.discard()
+            done()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.review_title)) },
+                navigationIcon = {
+                    IconButton(onClick = { discarding = true }) {
+                        Icon(Icons.Outlined.Close, stringResource(R.string.review_discard))
+                    }
+                },
+                actions = {
+                    ScanSource(onScanned = model::add, onPrinted = model::receive) { onClick ->
+                        IconButton(onClick = onClick, enabled = model.stage == Stage.READY) {
+                            Icon(Icons.Outlined.AddAPhoto, stringResource(R.string.review_scan_more))
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = { SaveBar(model, done) },
+    ) { padding ->
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            notices(model)
+            itemsIndexed(model.items) { index, item ->
+                if (model.target == null) Document(model, index, item, catalog) else Pages(model, index, item)
+            }
+        }
+    }
+
+    if (discarding) {
+        DiscardDialog(
+            onDiscard = {
+                model.discard()
+                done()
+            },
+            onKeep = { discarding = false },
+        )
+    }
+}
+
+/** @agent claude-opus-5-5 */
+private fun LazyListScope.notices(model: ReviewModel) {
+    if (model.stage != Stage.READY) {
+        item {
+            Column(Modifier.padding(16.dp)) {
+                val text = if (model.stage == Stage.READING) R.string.review_reading else R.string.review_sorting
+                Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        }
+        return
+    }
+    model.problem?.let { problem -> item { Note(problem) } }
+    if (model.repeats.isNotEmpty()) {
+        item {
+            val count = model.repeats.size
+            Note(pluralStringResource(R.plurals.review_repeats, count, count), R.string.undo, model::keepRepeats)
+        }
+    }
+    if (model.cuts.isNotEmpty()) {
+        item {
+            val count = model.cuts.sumOf { it.parts.size }
+            Note(pluralStringResource(R.plurals.review_cut, count, count), R.string.undo, model::uncut)
+        }
+    }
+    if (model.suggested.size > 1 && model.items.size != model.cuts.sumOf { it.parts.size }) {
+        item {
+            if (model.isSplit) {
+                val count = model.items.size
+                Note(pluralStringResource(R.plurals.review_split, count, count), R.string.undo, model::merge)
+            } else {
+                Note(stringResource(R.string.review_merged), R.string.review_split_again, model::split)
+            }
+        }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+@Composable
+private fun DiscardDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(stringResource(R.string.review_discard_title)) },
+        confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(R.string.review_discard)) } },
+        dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.review_keep)) } },
+    )
+}
+
+/** @agent claude-opus-5-5 */
+@Composable
+private fun Note(text: String, action: Int? = null, onAction: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+        )
+        action?.let { TextButton(onClick = onAction) { Text(stringResource(it)) } }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+@Composable
+private fun Document(model: ReviewModel, index: Int, item: Item, catalog: Catalog?) {
+    val pick = rememberContactPicker { contact -> model.update(index) { it.copy(contact = contact) } }
+    OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Pages(model, index, item)
+        if (item.isPrintedOrder) Note(stringResource(R.string.review_ordered), R.string.undo) { model.scanOrder(index) }
+        val copy = remember(item.pages.firstOrNull(), model.library) { model.copyOf(item) }
+        copy?.let {
+            Note(stringResource(R.string.review_copy, it.title, it.date.formatted()), R.string.remove) {
+                model.drop(index)
+            }
+        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = item.title,
+                onValueChange = { value -> model.update(index) { it.copy(title = value) } },
+                label = { Text(stringResource(R.string.review_title_field)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ProjectField(item.project, catalog) { project -> model.update(index) { it.copy(project = project) } }
+            SuggestField(stringResource(R.string.review_type), item.type, catalog?.types.orEmpty()) { value ->
+                model.update(index) { it.copy(type = value) }
+            }
+            SuggestField(
+                stringResource(R.string.review_correspondent),
+                item.correspondent,
+                catalog?.correspondents.orEmpty(),
+            ) { value ->
+                model.update(index) { it.copy(correspondent = value) }
+            }
+            DateField(stringResource(R.string.review_date), item.created) { date ->
+                model.update(index) { it.copy(created = date) }
+            }
+            val contact = item.contact
+            if (contact == null) {
+                AssistChip(
+                    onClick = pick,
+                    label = { Text(stringResource(R.string.contact_link)) },
+                    leadingIcon = { Icon(Icons.Outlined.PersonAdd, null) },
+                )
+            } else {
+                InputChip(
+                    selected = false,
+                    onClick = pick,
+                    label = { Text(contact.name) },
+                    leadingIcon = { Icon(Icons.Outlined.Person, null) },
+                    trailingIcon = {
+                        IconButton(onClick = { model.update(index) { it.copy(contact = null) } }) {
+                            Icon(Icons.Outlined.Close, stringResource(R.string.contact_remove))
+                        }
+                    },
+                )
+            }
+        }
+        HorizontalDivider()
+        TransferFields(item.transfer) { transfer -> model.update(index) { it.copy(transfer = transfer) } }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+@Composable
+private fun Pages(model: ReviewModel, index: Int, item: Item) {
+    LazyRow(
+        contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(item.pages, key = { _, page -> page }) { position, page ->
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Thumbnail(model.files[page], Modifier.clickable { menu = true })
+                    Text(
+                        stringResource(R.string.review_page, page + 1),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    listOf(
+                            PageAction(R.string.review_page_left, position > 0) { model.move(index, position, -1) },
+                            PageAction(R.string.review_page_right, position < item.pages.lastIndex) {
+                                model.move(index, position, 1)
+                            },
+                            PageAction(R.string.review_page_split, position > 0) { model.splitAt(index, position) },
+                            PageAction(R.string.review_page_previous, index > 0) { model.toPrevious(index, position) },
+                            PageAction(R.string.review_page_remove, true) { model.remove(index, position) },
+                        )
+                        .forEach { action ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(action.text)) },
+                                enabled = action.isEnabled,
+                                onClick = {
+                                    menu = false
+                                    action.run()
+                                },
+                            )
+                        }
+                }
+            }
+        }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+private class PageAction(val text: Int, val isEnabled: Boolean, val run: () -> Unit)
+
+/** @agent claude-opus-5-5 */
+@Composable
+private fun Thumbnail(path: String, modifier: Modifier) {
+    val image by produceState<ImageBitmap?>(null, path) { value = withContext(Dispatchers.IO) { decode(path) } }
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        modifier.width(84.dp).height(118.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+private fun decode(path: String): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    val options = BitmapFactory.Options().apply { inSampleSize = (bounds.outWidth / 240).coerceAtLeast(1) }
+    return BitmapFactory.decodeFile(path, options)?.asImageBitmap()
+}
+
+/** @agent claude-opus-5-5 */
+@Composable
+private fun SaveBar(model: ReviewModel, done: () -> Unit) {
+    val shelves by LocalContext.current.app.shelves.collectAsStateWithLifecycle()
+    val notifications = rememberNotificationPermission()
+    Surface(tonalElevation = 2.dp) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
+            if (shelves.size > 1 && model.target == null) {
+                Picker(
+                    label = stringResource(R.string.review_library),
+                    selected = model.shelf?.name.orEmpty(),
+                    options = shelves.map { it.library.id to it.name },
+                    onSelect = model::choose,
+                )
+            }
+            Button(
+                onClick = {
+                    if (model.items.any { it.transfer != null }) notifications()
+                    model.save(done)
+                },
+                enabled = model.stage == Stage.READY && model.items.isNotEmpty() && !model.isSaving,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                val target = model.target
+                val count = model.items.sumOf { it.pages.size }
+                Text(
+                    if (target != null) {
+                        pluralStringResource(R.plurals.review_append, count, count, target.title)
+                    } else {
+                        pluralStringResource(R.plurals.review_save, model.items.size, model.items.size)
+                    }
+                )
+            }
+        }
+    }
+}

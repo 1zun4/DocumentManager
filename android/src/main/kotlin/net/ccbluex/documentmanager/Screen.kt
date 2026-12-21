@@ -1,0 +1,45 @@
+package net.ccbluex.documentmanager
+
+import androidx.navigation3.runtime.NavKey
+import kotlinx.serialization.Serializable
+
+/** @agent claude-opus-5-5 */
+@Serializable
+sealed interface Screen : NavKey {
+    /** @agent claude-opus-5-5 */
+    @Serializable data object Home : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable data object Settings : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable data class AddLibrary(val kind: String) : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable data class EditLibrary(val id: String) : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable data class Project(val library: String, val path: List<String>) : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable data class Document(val library: String, val id: String) : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable data class Edit(val library: String, val id: String) : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable data class Search(val library: String) : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable data class Tools(val library: String, val ids: List<String>) : Screen
+
+    /** @agent claude-opus-5-5 */
+    @Serializable
+    data class Review(
+        val pages: List<String>,
+        val library: String = "",
+        val append: String = "",
+        val inbox: List<String> = emptyList(),
+        val shared: List<String> = emptyList(),
+    ) : Screen
+}

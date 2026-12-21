@@ -1,0 +1,187 @@
+package net.ccbluex.documentmanager
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.document.DocumentScreen
+import net.ccbluex.documentmanager.edit.EditScreen
+import net.ccbluex.documentmanager.home.HomeScreen
+import net.ccbluex.documentmanager.home.SearchScreen
+import net.ccbluex.documentmanager.library.AddLibraryScreen
+import net.ccbluex.documentmanager.library.EditLibraryScreen
+import net.ccbluex.documentmanager.project.ProjectScreen
+import net.ccbluex.documentmanager.review.ReviewScreen
+import net.ccbluex.documentmanager.settings.SettingsScreen
+import net.ccbluex.documentmanager.theme.Theme
+import net.ccbluex.documentmanager.tools.PdfTools
+
+/** @agent claude-opus-5-5 */
+class MainActivity : ComponentActivity() {
+    private val requests = MutableStateFlow<Screen?>(null)
+    private val scan = MutableStateFlow(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receive(intent)
+        setContent {
+            Theme { Navigation(requests, scan) { requests.value = null } }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    private fun receive(intent: Intent) {
+        val library = intent.getStringExtra(EXTRA_LIBRARY)
+        val document = intent.getStringExtra(EXTRA_DOCUMENT)
+        when {
+            library != null && document != null -> requests.value = Screen.Document(library, document)
+            intent.action == ACTION_SCAN -> {
+                requests.value = Screen.Home
+                scan.value = true
+            }
+            intent.action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_VIEW) ->
+                lifecycleScope.launch {
+                    val files = copy(streams(intent))
+                    if (files.isNotEmpty()) {
+                        val current = app.shelf.value?.library?.id.orEmpty()
+                        requests.value = Screen.Review(emptyList(), current, shared = files)
+                    } else {
+                        Toast.makeText(this@MainActivity, R.string.shared_unreadable, Toast.LENGTH_LONG).show()
+                    }
+                }
+        }
+    }
+
+    private fun streams(intent: Intent): List<Uri> =
+        when (intent.action) {
+            Intent.ACTION_SEND ->
+                listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> listOfNotNull(intent.data)
+        }
+
+    private suspend fun copy(uris: List<Uri>): List<String> =
+        withContext(Dispatchers.IO) {
+            val folder = File(cacheDir, "received").apply { mkdirs() }
+            uris.mapNotNull { uri ->
+                try {
+                    val type = contentResolver.getType(uri)
+                    val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "bin"
+                    val target = File(folder, "${UUID.randomUUID()}.$extension")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { input.copyTo(it) }
+                    } ?: return@mapNotNull null
+                    target.path
+                } catch (_: SecurityException) {
+                    null
+                } catch (_: IOException) {
+                    null
+                }
+            }
+        }
+
+    companion object {
+        const val ACTION_SCAN: String = "net.ccbluex.documentmanager.SCAN"
+        const val EXTRA_LIBRARY: String = "library"
+        const val EXTRA_DOCUMENT: String = "document"
+    }
+}
+
+/** @agent claude-opus-5-5 */
+@Composable
+private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Boolean>, handled: () -> Unit) {
+    val backStack = rememberNavBackStack(Screen.Home)
+    val request by requests.collectAsStateWithLifecycle()
+    LaunchedEffect(request) {
+        val screen = request ?: return@LaunchedEffect
+        if (screen == Screen.Home) {
+            repeat(backStack.size - 1) { backStack.removeLastOrNull() }
+        } else {
+            backStack.add(screen)
+        }
+        handled()
+    }
+    NavDisplay(
+        backStack = backStack,
+        onBack = { backStack.removeLastOrNull() },
+        entryDecorators =
+            listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+        entryProvider =
+            entryProvider {
+                entry<Screen.Home> {
+                    val scanning by scan.collectAsStateWithLifecycle()
+                    HomeScreen(open = backStack::open, scan = scanning, onScan = { scan.value = false })
+                }
+                entry<Screen.Settings> { SettingsScreen(open = backStack::open, back = backStack::back) }
+                entry<Screen.AddLibrary> { AddLibraryScreen(it.kind, done = backStack::home, back = backStack::back) }
+                entry<Screen.EditLibrary> { EditLibraryScreen(it.id, back = backStack::back) }
+                entry<Screen.Search> { SearchScreen(it.library, open = backStack::open, back = backStack::back) }
+                entry<Screen.Project> {
+                    ProjectScreen(it.library, it.path, open = backStack::open, back = backStack::back)
+                }
+                entry<Screen.Document> {
+                    DocumentScreen(it.library, it.id, open = backStack::open, back = backStack::back)
+                }
+                entry<Screen.Edit> { EditScreen(it.library, it.id, back = backStack::back) }
+                entry<Screen.Review> { ReviewScreen(it, done = backStack::back) }
+                entry<Screen.Tools> { screen ->
+                    PdfTools(screen.library, screen.ids, back = backStack::back) { old, new ->
+                        backStack.replaceAll { key ->
+                            if (key is Screen.Document && key.library == screen.library && key.id == old) {
+                                key.copy(id = new)
+                            } else {
+                                key
+                            }
+                        }
+                    }
+                }
+            },
+    )
+}
+
+/** @agent claude-opus-5-5 */
+private fun NavBackStack<NavKey>.open(screen: Screen) {
+    add(screen)
+}
+
+/** @agent claude-opus-5-5 */
+private fun NavBackStack<NavKey>.back() {
+    removeLastOrNull()
+}
+
+/** @agent claude-opus-5-5 */
+private fun NavBackStack<NavKey>.home() {
+    clear()
+    add(Screen.Home)
+}

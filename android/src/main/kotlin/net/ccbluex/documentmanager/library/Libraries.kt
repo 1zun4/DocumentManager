@@ -1,0 +1,214 @@
+package net.ccbluex.documentmanager.library
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.settings.Library
+import net.ccbluex.documentmanager.settings.Location
+
+/** @agent claude-opus-5-5 */
+val Location.icon: ImageVector
+    get() =
+        when (this) {
+            is Location.Phone -> Kind.PHONE.icon
+            is Location.Paperless -> Kind.PAPERLESS.icon
+            is Location.Smb -> Kind.SMB.icon
+            is Location.WebDav -> Kind.WEBDAV.icon
+        }
+
+/** @agent claude-opus-5-5 */
+@Composable
+fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -> Unit, onAdd: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                current?.name?.ifBlank { null } ?: stringResource(R.string.home_title),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(Icons.Filled.ArrowDropDown, stringResource(R.string.library_switch))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            shelves.forEach { shelf ->
+                DropdownMenuItem(
+                    text = { Text(shelf.name.ifBlank { stringResource(R.string.home_title) }) },
+                    leadingIcon = { Icon(shelf.library.location.icon, null) },
+                    trailingIcon = { if (shelf == current) Icon(Icons.Outlined.Check, null) },
+                    onClick = {
+                        open = false
+                        onSwitch(shelf.library)
+                    },
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.library_add)) },
+                leadingIcon = { Icon(Icons.Outlined.Add, null) },
+                onClick = {
+                    open = false
+                    onAdd()
+                },
+            )
+        }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditLibraryScreen(id: String, back: () -> Unit) {
+    val app = LocalContext.current.app
+    val settings by app.current.collectAsStateWithLifecycle()
+    val library = settings?.libraries?.firstOrNull { it.id == id } ?: return
+    val shelf = app.shelves.collectAsStateWithLifecycle().value.firstOrNull { it.library.id == id }
+    val contents = shelf?.contents?.collectAsStateWithLifecycle()?.value
+    val scope = rememberCoroutineScope()
+    val name = rememberTextFieldState(library.name)
+    var inbox by remember { mutableStateOf(library.inbox) }
+    var removing by remember { mutableStateOf(false) }
+    fun leave() {
+        val renamed = name.text.toString().trim()
+        app.scope.launch {
+            app.settings.updateData { settings ->
+                settings.copy(
+                    libraries =
+                        settings.libraries.map {
+                            if (it.id == id) it.copy(name = renamed.ifBlank { it.name }, inbox = inbox) else it
+                        }
+                )
+            }
+        }
+        back()
+    }
+    BackHandler(onBack = ::leave)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.library_settings)) },
+                navigationIcon = {
+                    IconButton(onClick = ::leave) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                    }
+                },
+            )
+        }
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                state = name,
+                label = { Text(stringResource(R.string.library_name)) },
+                lineLimits = TextFieldLineLimits.SingleLine,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (library.location !is Location.Paperless) {
+                Text(stringResource(R.string.library_inbox), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.library_inbox_text),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { open = true }) {
+                        Text(inbox.ifBlank { stringResource(R.string.library_inbox_none) })
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.library_inbox_none)) },
+                            onClick = {
+                                open = false
+                                inbox = ""
+                            },
+                        )
+                        contents?.projects.orEmpty().forEach { project ->
+                            DropdownMenuItem(
+                                text = { Text(project.label) },
+                                onClick = {
+                                    open = false
+                                    inbox = project.path.joinToString("/")
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            Button(onClick = { removing = true }) { Text(stringResource(R.string.library_remove)) }
+        }
+    }
+    if (removing) {
+        AlertDialog(
+            onDismissRequest = { removing = false },
+            title = { Text(stringResource(R.string.library_remove_title, library.name)) },
+            text = { Text(stringResource(R.string.library_remove_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            app.settings.updateData { settings ->
+                                settings.copy(libraries = settings.libraries.filterNot { it.id == id })
+                            }
+                            back()
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.library_remove))
+                }
+            },
+            dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}

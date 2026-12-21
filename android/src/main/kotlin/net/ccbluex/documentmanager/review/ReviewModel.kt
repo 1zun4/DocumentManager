@@ -1,0 +1,448 @@
+package net.ccbluex.documentmanager.review
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.App
+import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.ServiceException
+import net.ccbluex.documentmanager.archive.Contact
+import net.ccbluex.documentmanager.archive.Details
+import net.ccbluex.documentmanager.archive.Document
+import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.edit.Transfer
+import net.ccbluex.documentmanager.payment.Invoice
+import net.ccbluex.documentmanager.pdf.ScannedPage
+import net.ccbluex.documentmanager.pdf.append
+import net.ccbluex.documentmanager.pdf.attachments
+import net.ccbluex.documentmanager.scan.Page
+import net.ccbluex.documentmanager.scan.Recognizer
+import net.ccbluex.documentmanager.scan.fingerprint
+import net.ccbluex.documentmanager.scan.isPdf
+import net.ccbluex.documentmanager.scan.pages
+import net.ccbluex.documentmanager.scan.split
+import net.ccbluex.documentmanager.scan.writePdf
+import net.ccbluex.documentmanager.settings.Location
+import net.ccbluex.documentmanager.settings.Settings
+import net.ccbluex.documentmanager.sorting.Catalog
+import net.ccbluex.documentmanager.sorting.Draft
+
+/** @agent claude-opus-5-5 */
+data class Item(
+    val pages: List<Int>,
+    val printed: List<Int>? = null,
+    val title: String = "",
+    val project: List<String>? = null,
+    val type: String = "",
+    val correspondent: String = "",
+    val created: LocalDate? = null,
+    val transfer: Transfer? = null,
+    val contact: Contact? = null,
+) {
+    val isPrintedOrder: Boolean
+        get() = printed != null && pages == printed
+
+    companion object {
+        fun of(draft: Draft): Item {
+            val pages = draft.pages
+            return Item(
+                pages = pages,
+                printed = pages.takeIf { it != it.sorted() },
+                title = draft.title,
+                project = draft.project,
+                type = draft.type.orEmpty(),
+                correspondent = draft.correspondent.orEmpty(),
+                created = draft.created,
+                transfer = draft.payment?.let(Transfer::of),
+            )
+        }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+enum class Stage {
+    READING,
+    SORTING,
+    READY,
+}
+
+/** @agent claude-opus-5-5 */
+private class Origin(val source: String, val page: Int)
+
+/** @agent claude-opus-5-5 */
+class Cut(val original: String, val parts: List<String>)
+
+/** @agent claude-opus-5-5 */
+class ReviewModel(
+    private val app: App,
+    scanned: List<String>,
+    library: String,
+    append: String,
+    inbox: List<String>,
+    shared: List<String>,
+) : ViewModel() {
+    var library by mutableStateOf(library.ifBlank { app.shelf.value?.library?.id.orEmpty() })
+        private set
+
+    val shelf: Shelf?
+        get() = app.shelves.value.firstOrNull { it.library.id == library }
+
+    val target: Document? = append.ifBlank { null }?.let { id -> shelf?.contents?.value?.document(id) }
+
+    var files by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    var items by mutableStateOf<List<Item>>(emptyList())
+        private set
+
+    var stage by mutableStateOf(Stage.READING)
+        private set
+
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    var suggested by mutableStateOf<List<Item>>(emptyList())
+        private set
+
+    var repeats by mutableStateOf<Map<Int, Int>>(emptyMap())
+        private set
+
+    var cuts by mutableStateOf<List<Cut>>(emptyList())
+        private set
+
+    var isSaving by mutableStateOf(false)
+        private set
+
+    private var recognized: List<Page> = emptyList()
+    private var prints: List<Long?> = emptyList()
+    private val inputs = mutableListOf<File>()
+    private val origins = mutableMapOf<Int, Origin>()
+    private val sources = mutableMapOf<String, File>()
+    private val counts = mutableMapOf<String, Int>()
+    private val invoices = mutableMapOf<String, Invoice>()
+    private val received = mutableListOf<Document>()
+
+    val isSplit: Boolean
+        get() = suggested.size > 1 && items.size > 1
+
+    init {
+        viewModelScope.launch {
+            val paths = scanned.toMutableList()
+            val from = MutableList<Origin?>(scanned.size) { null }
+            inbox.forEach { id ->
+                val shelf = shelf ?: return@forEach
+                val document = shelf.contents.value?.document(id) ?: return@forEach
+                try {
+                    val file = File(app.cacheDir, "received/${id.hashCode().toUInt()}/${document.name}")
+                    val bytes = shelf.read(document)
+                    withContext(Dispatchers.IO) {
+                        file.parentFile?.mkdirs()
+                        file.writeBytes(bytes)
+                    }
+                    received += document
+                    collect(id, file, paths, from)
+                } catch (e: IOException) {
+                    problem = e.message
+                }
+            }
+            shared.forEach { path -> File(path).let { collect(path, it, paths, from, loose = !isPdf(it)) } }
+            add(paths, from)
+        }
+    }
+
+    private suspend fun collect(
+        key: String,
+        file: File,
+        paths: MutableList<String>,
+        from: MutableList<Origin?>,
+        loose: Boolean = true,
+    ) {
+        val pages =
+            try {
+                pages(app, file)
+            } catch (_: IOException) {
+                return
+            }
+        val parts = pages.map { page -> if (loose) split(app, page) else listOf(page) }
+        parts.forEachIndexed { index, part -> if (part.size > 1) cuts = cuts + Cut(pages[index], part) }
+        if (isPdf(file) && parts.all { it.size == 1 }) {
+            sources[key] = file
+            invoice(file)?.let { invoices[key] = it }
+            counts[key] = pages.size
+            from += pages.indices.map { Origin(key, it) }
+        } else {
+            inputs += file
+            from += parts.flatten().map { null }
+        }
+        paths += parts.flatten()
+    }
+
+    private suspend fun invoice(file: File): Invoice? =
+        try {
+            app.pdf.attachments(withContext(Dispatchers.IO) { file.readBytes() }).values.firstNotNullOfOrNull {
+                Invoice.parse(it)
+            }
+        } catch (_: IOException) {
+            null
+        }
+
+    private fun prefill(item: Item): Item {
+        val source = origins[item.pages.firstOrNull() ?: return item]?.source ?: return item
+        val invoice = invoices[source] ?: return item
+        return item.copy(
+            title = item.title.ifBlank { invoice.title },
+            correspondent = item.correspondent.ifBlank { invoice.seller.orEmpty() },
+            created = invoice.created ?: item.created,
+            transfer = invoice.payment?.let(Transfer::of) ?: item.transfer,
+        )
+    }
+
+    fun receive(printed: List<String>) {
+        stage = Stage.READING
+        viewModelScope.launch {
+            val paths = mutableListOf<String>()
+            val from = mutableListOf<Origin?>()
+            printed.forEach { path -> collect(path, File(path), paths, from) }
+            add(paths, from)
+        }
+    }
+
+    fun uncut() {
+        val back = cuts
+        val parts = back.flatMap { it.parts }.toSet()
+        cuts = emptyList()
+        items =
+            items
+                .map { item -> item.copy(pages = item.pages.filterNot { files[it] in parts }) }
+                .filter { it.pages.isNotEmpty() }
+        add(back.map { it.original })
+    }
+
+    fun copyOf(item: Item): Document? {
+        val first = item.pages.firstOrNull() ?: return null
+        val print = prints.getOrNull(first) ?: return null
+        return shelf?.contents?.value?.copyOf(print, recognized.getOrNull(first)?.text.orEmpty())
+    }
+
+    fun drop(index: Int) {
+        items = items.filterIndexed { i, _ -> i != index }
+    }
+
+    fun choose(id: String) {
+        library = id
+    }
+
+    fun add(scanned: List<String>) = add(scanned, emptyList())
+
+    private fun add(scanned: List<String>, from: List<Origin?>) {
+        if (scanned.isEmpty()) {
+            stage = Stage.READY
+            return
+        }
+        val offset = files.size
+        files = files + scanned
+        from.forEachIndexed { index, origin -> origin?.let { origins[offset + index] = it } }
+        viewModelScope.launch {
+            stage = Stage.READING
+            val pages =
+                withContext(Dispatchers.Default) {
+                    Recognizer().use { recognizer -> scanned.map { recognizer.read(app, File(it)) } }
+                }
+            recognized = recognized + pages
+            prints = prints + withContext(Dispatchers.Default) { scanned.map(::fingerprint) }
+            if (target != null) {
+                items = listOf(Item(pages = files.indices.toList(), title = target.title))
+                stage = Stage.READY
+                return@launch
+            }
+            stage = Stage.SORTING
+            val settings = app.current.value ?: Settings()
+            val catalog = shelf?.contents?.value?.catalog ?: Catalog()
+            val earlier = items.lastOrNull()?.pages.orEmpty()
+            val batch = earlier + (offset until offset + pages.size)
+            val proposal =
+                app.sorting(settings).sort(batch.map(recognized::get), catalog, LocalDate.now(), earlier.size)
+            val drafts = proposal.drafts.map { draft -> draft.copy(pages = draft.pages.map(batch::get)) }
+            val (continued, fresh) = drafts.partition { draft -> draft.pages.any { it in earlier } }
+            val merged =
+                continued.singleOrNull()?.pages?.takeIf { it.containsAll(earlier) }
+                    ?: (earlier + continued.flatMap { draft -> draft.pages.filterNot { it in earlier } })
+            val kept = if (earlier.isEmpty()) items else items.dropLast(1) + items.last().copy(pages = merged)
+            items = kept + fresh.map { prefill(Item.of(it)) }
+            suggested = items
+            repeats = repeats + proposal.repeats.entries.associate { (left, kept) -> batch[left] to batch[kept] }
+            val empty = drafts.any { it.title.isBlank() }
+            problem =
+                proposal.failures.firstOrNull { it.isRejectedKey || empty }?.let(::describe)
+                    ?: app.getString(R.string.review_no_sorting).takeUnless { app.sorting(settings).isAvailable }
+            stage = Stage.READY
+        }
+    }
+
+    private fun describe(e: ServiceException): String =
+        when {
+            e.isOutOfCredit -> app.getString(R.string.review_failed_credit, e.service)
+            e.isRejectedKey -> app.getString(R.string.review_failed_key, e.service)
+            e.isBusy -> app.getString(R.string.review_failed_busy, e.service)
+            else -> app.getString(R.string.review_failed, e.service)
+        }
+
+    fun keepRepeats() {
+        val back = repeats
+        items = items.map { item ->
+            item.copy(
+                pages = item.pages.flatMap { page -> listOf(page) + back.filterValues { it == page }.keys.sorted() }
+            )
+        }
+        repeats = emptyMap()
+    }
+
+    fun merge() {
+        val first = items.firstOrNull() ?: return
+        items = listOf(first.copy(pages = items.flatMap { it.pages }.sorted(), printed = null))
+    }
+
+    fun split() {
+        items = suggested
+    }
+
+    fun update(index: Int, change: (Item) -> Item) {
+        items = items.mapIndexed { i, item -> if (i == index) change(item) else item }
+    }
+
+    fun scanOrder(index: Int) = update(index) { it.copy(pages = it.pages.sorted()) }
+
+    fun move(index: Int, position: Int, by: Int) =
+        update(index) { item ->
+            val target = (position + by).coerceIn(item.pages.indices)
+            val pages = item.pages.toMutableList()
+            pages.add(target, pages.removeAt(position))
+            item.copy(pages = pages)
+        }
+
+    fun splitAt(index: Int, position: Int) {
+        val item = items.getOrNull(index) ?: return
+        if (position <= 0) return
+        val rest = Item(pages = item.pages.drop(position), project = item.project)
+        items =
+            items.toMutableList().apply {
+                set(index, item.copy(pages = item.pages.take(position)))
+                add(index + 1, rest)
+            }
+    }
+
+    fun toPrevious(index: Int, position: Int) {
+        if (index <= 0) return
+        val page = items[index].pages[position]
+        items =
+            items
+                .mapIndexed { i, item ->
+                    when (i) {
+                        index - 1 -> item.copy(pages = item.pages + page)
+                        index -> item.copy(pages = item.pages - page)
+                        else -> item
+                    }
+                }
+                .filter { it.pages.isNotEmpty() }
+    }
+
+    fun remove(index: Int, position: Int) {
+        val page = items.getOrNull(index)?.pages?.getOrNull(position) ?: return
+        items = items.map { it.copy(pages = it.pages - page) }.filter { it.pages.isNotEmpty() }
+    }
+
+    fun save(done: () -> Unit) {
+        val shelf = shelf ?: return
+        isSaving = true
+        viewModelScope.launch {
+            val left = app.scope.async { store(shelf) }.await()
+            if (left.isEmpty()) {
+                discard()
+                done()
+            } else {
+                items = left
+                problem = app.getString(R.string.review_save_failed)
+                isSaving = false
+            }
+        }
+    }
+
+    private suspend fun store(shelf: Shelf): List<Item> {
+        target?.let { document ->
+            return try {
+                val pdf = shelf.read(document)
+                val pages = items.flatMap { it.pages }.map { File(files[it]).readBytes() }
+                shelf.update(document, document.details, app.pdf.append(pdf, pages.map { ScannedPage(it) }))
+                emptyList()
+            } catch (_: IOException) {
+                items
+            }
+        }
+        items.forEachIndexed { index, item ->
+            try {
+                val pdf = withContext(Dispatchers.IO) { original(item) ?: pdf(item) }
+                try {
+                    shelf.save(item.project.orEmpty(), details(item), pdf)
+                } catch (e: IOException) {
+                    if (shelf.library.location is Location.Phone) throw e
+                    app.outbox.add(shelf.library.id, item.project.orEmpty(), details(item), pdf)
+                }
+            } catch (_: IOException) {
+                return items.drop(index)
+            } catch (_: SecurityException) {
+                return items.drop(index)
+            }
+        }
+        received.forEach { document ->
+            try {
+                shelf.delete(document)
+            } catch (_: IOException) {}
+        }
+        return emptyList()
+    }
+
+    private fun original(item: Item): ByteArray? {
+        val first = origins[item.pages.firstOrNull() ?: return null] ?: return null
+        val source = sources[first.source] ?: return null
+        val whole =
+            item.pages.mapIndexed { index, page ->
+                origins[page]?.let { it.source == first.source && it.page == index }
+            }
+        return if (whole.all { it == true } && item.pages.size == counts[first.source]) source.readBytes() else null
+    }
+
+    private fun pdf(item: Item): ByteArray =
+        ByteArrayOutputStream()
+            .also { out -> writePdf(item.pages.map { File(files[it]).readBytes() }, out) }
+            .toByteArray()
+
+    private fun details(item: Item): Details =
+        Details(
+            title = item.title.trim(),
+            created = item.created,
+            correspondent = item.correspondent.trim().ifBlank { null },
+            type = item.type.trim().ifBlank { null },
+            payment = item.transfer?.payment(),
+            contact = item.contact,
+            fingerprint = item.pages.firstOrNull()?.let(prints::getOrNull),
+            text =
+                item.pages.mapNotNull { recognized.getOrNull(it)?.text }.joinToString("\n").take(4000).ifBlank { null },
+        )
+
+    fun discard() {
+        files.forEach { File(it).delete() }
+        sources.values.forEach { it.delete() }
+        inputs.forEach { it.delete() }
+        cuts.forEach { File(it.original).delete() }
+    }
+}

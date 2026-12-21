@@ -1,0 +1,7 @@
+-keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, AnnotationDefault
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
+-keep class net.engio.mbassy.** { *; }
+-keepclassmembers class com.hierynomus.smbj.** { @net.engio.mbassy.listener.Handler <methods>; }
+-dontwarn javax.el.**
+-dontwarn org.ietf.jgss.**
+-dontwarn com.gemalto.jp2.**

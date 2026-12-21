@@ -1,0 +1,142 @@
+package net.ccbluex.documentmanager
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.core.net.toUri
+import androidx.datastore.core.DataStore
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import net.ccbluex.documentmanager.archive.Archive
+import net.ccbluex.documentmanager.archive.DocumentTree
+import net.ccbluex.documentmanager.archive.FolderArchive
+import net.ccbluex.documentmanager.archive.Outbox
+import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.archive.Subfolder
+import net.ccbluex.documentmanager.paperless.Paperless
+import net.ccbluex.documentmanager.paperless.PaperlessArchive
+import net.ccbluex.documentmanager.pdf.Pdf
+import net.ccbluex.documentmanager.reminder.ReminderWorker
+import net.ccbluex.documentmanager.settings.Library
+import net.ccbluex.documentmanager.settings.Location
+import net.ccbluex.documentmanager.settings.Settings
+import net.ccbluex.documentmanager.settings.settingsStore
+import net.ccbluex.documentmanager.smb.Share
+import net.ccbluex.documentmanager.sorting.Claude
+import net.ccbluex.documentmanager.sorting.Decisions
+import net.ccbluex.documentmanager.sorting.OpenAiCompatible
+import net.ccbluex.documentmanager.sorting.Sorting
+import net.ccbluex.documentmanager.webdav.WebDav
+import okhttp3.OkHttpClient
+
+/** @agent claude-opus-5-5 */
+class App : Application() {
+    val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(120, TimeUnit.SECONDS)
+            .build()
+    }
+
+    val settings: DataStore<Settings> by lazy { settingsStore(this) }
+
+    val current: StateFlow<Settings?> by lazy { settings.data.stateIn(scope, SharingStarted.Eagerly, null) }
+
+    private val opened = ConcurrentHashMap<String, Shelf>()
+
+    val shelves: StateFlow<List<Shelf>> by lazy {
+        settings.data.map { open(it.libraries) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+
+    val shelf: StateFlow<Shelf?> by lazy {
+        combine(settings.data, shelves) { settings, shelves ->
+                shelves.firstOrNull { it.library.id == settings.library?.id }
+            }
+            .stateIn(scope, SharingStarted.Eagerly, null)
+    }
+
+    val outbox: Outbox by lazy { Outbox(this) }
+
+    val pdf: Pdf by lazy { Pdf(this) }
+
+    suspend fun shelves(): List<Shelf> = open(settings.data.first().libraries)
+
+    fun sorting(settings: Settings): Sorting =
+        Sorting(
+            decisions = settings.geminiKey.ifBlank { null }?.let { Decisions(it, http) },
+            model =
+                when {
+                    settings.anthropicKey.isNotBlank() -> Claude(settings.anthropicKey, http)
+                    settings.openAiKey.isNotBlank() -> OpenAiCompatible.openAi(settings.openAiKey, http)
+                    settings.geminiKey.isNotBlank() -> OpenAiCompatible.gemini(settings.geminiKey, http)
+                    else -> null
+                },
+        )
+
+    suspend fun add(library: Library) {
+        settings.updateData { it.copy(libraries = it.libraries + library, current = library.id) }
+    }
+
+    fun archive(library: Library): Archive? =
+        when (val location = library.location) {
+            is Location.Phone -> granted(location.uri.toUri())?.let { FolderArchive(DocumentTree(this, it)) }
+            is Location.WebDav -> FolderArchive(WebDav(location.url, location.user, location.password, http))
+            is Location.Smb -> {
+                val share =
+                    Share(
+                        location.host,
+                        location.share,
+                        location.user,
+                        location.password,
+                        location.domain,
+                        location.port,
+                    )
+                FolderArchive(if (location.folder.isEmpty()) share else Subfolder(share, location.folder))
+            }
+            is Location.Paperless -> PaperlessArchive(Paperless(location.url, location.token, http), library.name)
+        }
+
+    private fun open(libraries: List<Library>): List<Shelf> = libraries.mapNotNull { library ->
+        opened[library.id]?.takeIf { it.library == library }
+            ?: archive(library)?.let { Shelf(this, library, it) }?.also { opened[library.id] = it }
+    }
+
+    private fun granted(uri: Uri): Uri? = uri.takeIf {
+        contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (getProcessName() != packageName) return
+        PDFBoxResourceLoader.init(this)
+        ReminderWorker.schedule(this)
+        scope.launch {
+            settings.updateData { settings ->
+                if (settings.libraries.isNotEmpty() || settings.folder.isBlank()) return@updateData settings
+                val name = Uri.decode(settings.folder).substringAfterLast(':').substringAfterLast('/')
+                val library = Library(UUID.randomUUID().toString(), name, Location.Phone(settings.folder))
+                settings.copy(libraries = listOf(library), current = library.id, folder = "")
+            }
+            outbox.schedule()
+        }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+val Context.app: App
+    get() = applicationContext as App

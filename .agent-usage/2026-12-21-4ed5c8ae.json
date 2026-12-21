@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-21",
+  "change": "feat: android app",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-5",
+      "provider": "anthropic",
+      "tokens": { "input": 4628, "cachedInput": 1127286780, "cacheWrite": 8961766, "output": 3093648 },
+      "usd": 359.04
+    }
+  ]
+}

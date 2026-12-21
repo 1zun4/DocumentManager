@@ -1,0 +1,120 @@
+package net.ccbluex.documentmanager.scan
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.scale
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.payment.PaymentCode
+
+/** @agent claude-opus-5-5 */
+@Composable
+fun rememberScanner(onScanned: (List<String>) -> Unit): () -> Unit {
+    val activity = LocalActivity.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val pages = GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pages.orEmpty()
+                scope.launch { onScanned(keep(context, pages.map { it.imageUri })) }
+            }
+        }
+    return scan@{
+        val host = activity ?: return@scan
+        val options =
+            GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build()
+        GmsDocumentScanning.getClient(options)
+            .getStartScanIntent(host)
+            .addOnSuccessListener { launcher.launch(IntentSenderRequest.Builder(it).build()) }
+            .addOnFailureListener { Toast.makeText(context, R.string.scanner_missing, Toast.LENGTH_LONG).show() }
+    }
+}
+
+/** @agent claude-opus-5-5 */
+private suspend fun keep(context: Context, images: List<Uri>): List<String> =
+    withContext(Dispatchers.IO) {
+        images.mapNotNull { uri ->
+            val file = page(context)
+            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use(input::copyTo) }
+            file.path.takeIf { file.length() > 0 }
+        }
+    }
+
+/** @agent claude-opus-5-5 */
+@JvmName("keepBytes")
+suspend fun keep(context: Context, images: List<ByteArray>): List<String> =
+    withContext(Dispatchers.IO) {
+        images.map { bytes -> page(context).apply { writeBytes(bytes) }.path }
+    }
+
+/** @agent claude-opus-5-5 */
+private fun page(context: Context): File =
+    File(File(context.filesDir, "scans").apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
+
+/** @agent claude-opus-5-5 */
+class Recognizer : Closeable {
+    private val text = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val codes =
+        BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+
+    suspend fun read(context: Context, file: File): Page {
+        val image =
+            try {
+                InputImage.fromFilePath(context, Uri.fromFile(file))
+            } catch (_: IOException) {
+                return Page("")
+            }
+        val words = text.process(image).await().text
+        val code = codes.process(image).await().firstNotNullOfOrNull { code -> code.rawValue?.let(PaymentCode::parse) }
+        return Page(words, code, preview(file))
+    }
+
+    private fun preview(file: File): ByteArray? {
+        val bitmap = sample(file.path, 768) ?: return null
+        val scale = 768f / maxOf(bitmap.width, bitmap.height)
+        val small =
+            if (scale < 1f) {
+                bitmap.scale((bitmap.width * scale).toInt(), (bitmap.height * scale).toInt())
+            } else {
+                bitmap
+            }
+        return ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+    }
+
+    override fun close() {
+        text.close()
+        codes.close()
+    }
+}
