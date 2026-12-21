@@ -36,6 +36,8 @@ Live tests:
 
 Gradle doesn't track environment variables; add `--rerun` when only they changed.
 
+Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in a `release: x.y.z` commit, then push a `vx.y.z` tag. The tag builds an APK signed with the key from the `RELEASE_KEYSTORE` and `RELEASE_KEYSTORE_PASSWORD` secrets and publishes it with the tag message as notes; 1zun4/fdroid lists it within six hours. Never replace the key: installed apps only update from APKs signed with it.
+
 ## Gotchas
 
 - Paperless: every request sends `Accept: application/json; version=10`. PATCH `custom_fields` replaces the whole list; `Paperless.setFields` merges first.
