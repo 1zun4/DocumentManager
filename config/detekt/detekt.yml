@@ -1,0 +1,80 @@
+config:
+  validation: true
+  warningsAsErrors: true
+  checkExhaustiveness: false
+
+complexity:
+  active: true
+  NamedArguments:
+    active: true
+    allowedArguments: 4
+  ComplexCondition:
+    allowedConditions: 5
+  LongParameterList:
+    allowedFunctionParameters: 7
+    allowedConstructorParameters: 7
+  CyclomaticComplexMethod:
+    active: false
+  CognitiveComplexMethod:
+    active: true
+    allowedComplexity: 16
+  StringLiteralDuplication:
+    active: false
+  TooManyFunctions:
+    ignoreOverridden: true
+
+performance:
+  active: true
+  ArrayPrimitive:
+    active: true
+  CouldBeSequence:
+    active: true
+  ForEachOnRange:
+    active: true
+  UnnecessaryPartOfBinaryExpression:
+    active: true
+  UnnecessaryTemporaryInstantiation:
+    active: true
+
+exceptions:
+  TooGenericExceptionCaught:
+    active: false
+
+style:
+  DestructuringDeclarationWithTooManyEntries:
+    maxDestructuringEntries: 4
+  MagicNumber:
+    active: false
+  ReturnCount:
+    active: true
+    excludeGuardClauses: true
+    max: 4
+  LoopWithTooManyJumpStatements:
+    active: true
+    maxJumpCount: 3
+  WildcardImport:
+    active: false
+  ForbiddenComment:
+    active: false
+  UnusedPrivateProperty:
+    allowedNames: '_|ignored|expected|serialVersionUID'
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - value: 'kotlin.io.print'
+      - value: 'kotlin.io.println'
+      - value: 'java.math.BigDecimal.<init>(kotlin.Double)'
+      - value: 'java.math.BigDecimal.<init>(kotlin.String)'
+      - value: 'kotlin.system.measureTimeMillis'
+      - value: 'java.util.Vector.<init>'
+        reason: 'Use CopyOnWriteArrayList or synchronized list'
+      - value: 'java.util.Stack.<init>'
+        reason: 'Use ArrayDeque'
+      - value: 'java.util.Hashtable.<init>'
+        reason: 'Use ConcurrentHashMap'
+      - value: 'java.util.LinkedList.<init>'
+        reason: 'Use ArrayDeque or ArrayList'
+  BracesOnIfStatements:
+    active: true
+    singleLine: 'never'
+    multiLine: 'always'

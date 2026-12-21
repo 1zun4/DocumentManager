@@ -1,0 +1,25 @@
+# Gradle & Kotlin
+.gradle/
+build/
+**/build/
+local.properties
+*.hprof
+
+# Android / signing
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+
+# IDEs & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local test fixtures & secrets
+.env
+.env.*
+test-fixtures-local/

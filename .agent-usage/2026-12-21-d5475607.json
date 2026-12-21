@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-21",
+  "change": "chore: initialize repository with rules, license, and CI",
+  "tool": "antigravity",
+  "models": [
+    {
+      "model": "gemini-4-neon",
+      "provider": "google",
+      "tokens": {
+        "input": 590199,
+        "cachedInput": 5459321,
+        "cacheWrite": 0,
+        "output": 69531
+      },
+      "usd": 3.63
+    }
+  ]
+}
