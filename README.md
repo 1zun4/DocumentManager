@@ -1,6 +1,18 @@
+<div align="center">
+
 # Document Manager
 
-Scan, sort, and organize paperwork across local folders, WebDAV, and SMB. Android first, with a shared Kotlin core for desktop and iOS later.
+**Document Manager** scans, sorts, and organizes paperwork across local folders, WebDAV, and SMB. Android first, with a shared Kotlin core for desktop and iOS later.
+
+[![License: GPLv3](https://img.shields.io/badge/License-GPLv3-245C4F.svg)](LICENSE)
+[![API](https://img.shields.io/badge/Android-API%2028%2B-3DDC84.svg?logo=android&logoColor=white)](https://developer.android.com/about/versions/pie)
+[![CI](https://github.com/1zun4/document-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/1zun4/document-manager/actions/workflows/ci.yml)
+
+</div>
+
+## Recommended PDF reader
+
+Document Manager uses Android's built-in Jetpack PDF viewer for quick reading, search, and copying details off invoices. If you want a full-featured standalone PDF reader for books and long documents (with dark-mode page invert, text reflow, highlights, and bookmarks), we strongly recommend **[MJ PDF](https://mudlej.com/projects/mj-pdf/)** (also open source under GPLv3).
 
 ## Agent usage
 

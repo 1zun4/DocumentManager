@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-21",
+  "change": "docs: add MJ PDF recommendation, README badges, and minSdk 28 note",
+  "tool": "antigravity",
+  "models": [
+    {
+      "model": "gemini-4-neon",
+      "provider": "google",
+      "tokens": {
+        "input": 47345,
+        "cachedInput": 3249152,
+        "cacheWrite": 0,
+        "output": 15875
+      },
+      "usd": 0.87
+    }
+  ]
+}

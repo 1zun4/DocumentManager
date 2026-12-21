@@ -1,6 +1,6 @@
 # Document Manager
 
-Android-first document scanner and organizer (Jetpack Compose, Material 3, `minSdk = 26`) backed by a shared Kotlin core for desktop and iOS later.
+Android-first document scanner and organizer (Jetpack Compose, Material 3, `minSdk = 28`, Jetpack `androidx.pdf:pdf-compose`) backed by a shared Kotlin core for desktop and iOS later.
 
 ## Planned Modules
 
@@ -11,7 +11,7 @@ Follow dependency direction strictly; generic modules never import app or produc
 - `core:document`: multi-page searchable PDF assembly/append, multi-receipt crop split, EPC069-12 (GiroCode) parser/encoder, perceptual duplicate hashing
 - `core:scanner`: mDNS discovery and eSCL / AirScan network scanner client (platen and duplex ADF)
 - `core:ai`: provider-agnostic sorting and field extraction (`DocumentClassifier`, `DocumentExtractor`) supporting on-device ML Kit GenAI (Decisions + Prompt via AICore), Gemini Decisions (`gemini-decision-2`), Anthropic (`claude-haiku-5-5`), and OpenAI-compatible endpoints
-- `app:android`: Jetpack Compose Material 3 Compact List UI, ML Kit Document Scanner, Contacts linking, bank app handoff and quick-copy payment notification, WorkManager offline queue and folder watcher
+- `app:android`: Jetpack Compose Material 3 Compact List UI, Jetpack `androidx.pdf:pdf-compose` built-in viewer, ML Kit Document Scanner, Contacts linking, bank app handoff and quick-copy payment notification, WorkManager offline queue and folder watcher
 
 ## Code Rules
 
