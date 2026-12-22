@@ -9,7 +9,10 @@ import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.App
@@ -19,6 +22,7 @@ import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.document.local
 import net.ccbluex.documentmanager.document.share
 import net.ccbluex.documentmanager.library.describe
+import net.ccbluex.documentmanager.payment.contents
 
 /**
  * @agent claude-opus-5-5
@@ -27,7 +31,12 @@ import net.ccbluex.documentmanager.library.describe
 class ProjectModel(private val app: App, library: String, val path: List<String>) : ViewModel() {
     val shelf: Shelf? = app.shelves.value.firstOrNull { it.library.id == library }
 
-    val contents: StateFlow<Contents?> = shelf?.contents ?: MutableStateFlow(null)
+    val contents: StateFlow<Contents?> =
+        (shelf?.let(app::contents) ?: flowOf(null)).stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            shelf?.contents?.value,
+        )
 
     val isRefreshing: StateFlow<Boolean> = shelf?.isRefreshing ?: MutableStateFlow(false)
 

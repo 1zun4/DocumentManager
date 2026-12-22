@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
+import java.io.Serializable
 import java.time.LocalDate
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
@@ -44,6 +46,7 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.library.describe
+import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 
 /**
  * @agent claude-opus-5-5
@@ -57,7 +60,8 @@ fun EditScreen(library: String, id: String, back: () -> Unit) {
     val contents by shelf.contents.collectAsStateWithLifecycle()
     val document = remember { contents?.document(id) } ?: return
     val scope = rememberCoroutineScope()
-    var form by remember { mutableStateOf(Form.of(document)) }
+    var form by rememberSaveable { mutableStateOf(Form.of(document)) }
+    val notifications = rememberNotificationPermission()
     var problem by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
@@ -71,6 +75,7 @@ fun EditScreen(library: String, id: String, back: () -> Unit) {
                 actions = {
                     Button(
                         onClick = {
+                            if (form.transfer?.due != null) notifications()
                             saving = true
                             scope.launch {
                                 problem =
@@ -88,7 +93,7 @@ fun EditScreen(library: String, id: String, back: () -> Unit) {
                                 saving = false
                             }
                         },
-                        enabled = !saving,
+                        enabled = !saving && form.transfer?.isValid != false,
                         modifier = Modifier.padding(end = 8.dp),
                     ) {
                         Text(stringResource(R.string.save))
@@ -123,12 +128,15 @@ fun EditScreen(library: String, id: String, back: () -> Unit) {
             }
             DateField(stringResource(R.string.review_date), form.created) { form = form.copy(created = it) }
             HorizontalDivider()
-            TransferFields(form.transfer) { form = form.copy(transfer = it) }
+            TransferFields(form.transfer, currencies(contents)) { form = form.copy(transfer = it) }
         }
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 private data class Form(
     val title: String,
     val project: List<String>,
@@ -136,7 +144,7 @@ private data class Form(
     val correspondent: String,
     val created: LocalDate?,
     val transfer: Transfer?,
-) {
+) : Serializable {
     fun details(stored: Details) =
         stored.copy(
             title = title.trim(),
@@ -147,6 +155,8 @@ private data class Form(
         )
 
     companion object {
+        private const val serialVersionUID = 1L
+
         fun of(document: Document) =
             Form(
                 title = document.details.title.ifBlank { document.title },

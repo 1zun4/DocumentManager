@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,6 +32,8 @@ import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.library.describe
+import net.ccbluex.documentmanager.payment.Settlement
+import net.ccbluex.documentmanager.payment.contents
 import net.ccbluex.documentmanager.pdf.print
 
 /**
@@ -43,7 +46,7 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
     private val key = MutableStateFlow(id)
 
     val document: StateFlow<Document?> =
-        combine(shelf?.contents ?: flowOf(null), key) { contents, id -> contents?.document(id) }
+        combine(shelf?.let(app::contents) ?: flowOf(null), key) { contents, id -> contents?.document(id) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, shelf?.contents?.value?.document(id))
 
     val id: String
@@ -90,7 +93,11 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
             }
             .asImageBitmap()
 
-    fun markPaid(paid: Boolean) = change { it.copy(isPaid = paid) }
+    fun markPaid(day: LocalDate?) {
+        val shelf = shelf ?: return
+        val current = document.value ?: return
+        Settlement.of(shelf, current, day).enqueue(app, shelf.library.location)
+    }
 
     fun link(contact: Contact?) = change { it.copy(contact = contact) }
 

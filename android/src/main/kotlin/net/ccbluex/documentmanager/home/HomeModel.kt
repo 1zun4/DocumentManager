@@ -16,15 +16,21 @@ import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Pending
 import net.ccbluex.documentmanager.archive.Project
 import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.payment.contents
 import net.ccbluex.documentmanager.settings.Library
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeModel(private val app: App) : ViewModel() {
     val shelf: StateFlow<Shelf?> = app.shelf
 
     val contents: StateFlow<Contents?> =
-        app.shelf.flatMapLatest { it?.contents ?: flowOf(null) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        app.shelf
+            .flatMapLatest { it?.let(app::contents) ?: flowOf(null) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val isRefreshing: StateFlow<Boolean> =
         app.shelf

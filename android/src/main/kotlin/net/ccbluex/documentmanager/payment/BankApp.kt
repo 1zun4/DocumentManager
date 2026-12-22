@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.formatted
+import net.ccbluex.documentmanager.number
 
 /** @agent claude-opus-5-5 */
 data class InstalledApp(val packageName: String, val label: String)
@@ -49,7 +50,10 @@ fun openBankApp(context: Context, packageName: String, payment: Payment): Boolea
     return true
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 private fun notify(context: Context, payment: Payment) {
     val granted =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -70,7 +74,7 @@ private fun notify(context: Context, payment: Payment) {
                 .ifBlank { null }
                 ?.let { R.string.payment_copy_name to (context.getString(R.string.payment_recipient) to it) },
             payment.amount?.let {
-                R.string.payment_copy_amount to (context.getString(R.string.payment_amount) to it.plain)
+                R.string.payment_copy_amount to (context.getString(R.string.payment_amount) to it.number())
             },
             payment.reference?.let {
                 R.string.payment_copy_reference to (context.getString(R.string.payment_reference) to it)

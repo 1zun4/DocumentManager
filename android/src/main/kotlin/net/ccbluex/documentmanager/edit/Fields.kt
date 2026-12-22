@@ -3,7 +3,9 @@ package net.ccbluex.documentmanager.edit
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,10 +37,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Currency
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.formatted
 import net.ccbluex.documentmanager.sorting.Catalog
 
@@ -188,38 +193,51 @@ fun DateField(label: String, date: LocalDate?, onChange: (LocalDate?) -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     )
     if (open) {
-        val state =
-            rememberDatePickerState(
-                initialSelectedDateMillis = date?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
-            )
-        DatePickerDialog(
-            onDismissRequest = { open = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onChange(
-                            state.selectedDateMillis?.let {
-                                Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                            }
-                        )
-                        open = false
-                    }
-                ) {
-                    Text(stringResource(R.string.done))
-                }
-            },
-            dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.cancel)) } },
-        ) {
-            DatePicker(state)
+        DateDialog(date, onDismiss = { open = false }) {
+            onChange(it)
+            open = false
         }
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TransferFields(transfer: Transfer?, onChange: (Transfer?) -> Unit) {
+fun DateDialog(date: LocalDate?, onDismiss: () -> Unit, onPick: (LocalDate?) -> Unit) {
+    val state =
+        rememberDatePickerState(
+            initialSelectedDateMillis = date?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+        )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onPick(
+                        state.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                    )
+                }
+            ) {
+                Text(stringResource(R.string.done))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    ) {
+        DatePicker(state)
+    }
+}
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+@Composable
+fun TransferFields(transfer: Transfer?, currencies: List<String>, onChange: (Transfer?) -> Unit) {
     if (transfer == null) {
-        TextButton(onClick = { onChange(Transfer()) }, modifier = Modifier.padding(8.dp)) {
+        TextButton(onClick = { onChange(Transfer(currency = currencies.first())) }, modifier = Modifier.padding(8.dp)) {
             Text(stringResource(R.string.payment_add))
         }
         return
@@ -246,14 +264,27 @@ fun TransferFields(transfer: Transfer?, onChange: (Transfer?) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
         Field(stringResource(R.string.payment_bic), transfer.bic) { onChange(transfer.copy(bic = it.uppercase())) }
-        OutlinedTextField(
-            value = transfer.amount,
-            onValueChange = { onChange(transfer.copy(amount = it)) },
-            label = { Text(stringResource(R.string.payment_amount)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = transfer.amount,
+                onValueChange = { onChange(transfer.copy(amount = it)) },
+                label = { Text(stringResource(R.string.payment_amount)) },
+                isError = !transfer.isAmountValid,
+                supportingText =
+                    when {
+                        transfer.isAmountValid -> null
+                        else -> {
+                            { Text(stringResource(R.string.payment_invalid_amount)) }
+                        }
+                    },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(3f),
+            )
+            Box(Modifier.weight(2f)) {
+                CurrencyField(transfer.currency, currencies) { onChange(transfer.copy(currency = it)) }
+            }
+        }
         Field(stringResource(R.string.payment_reference), transfer.reference) {
             onChange(transfer.copy(reference = it))
         }
@@ -271,5 +302,52 @@ fun Field(label: String, value: String, onChange: (String) -> Unit) {
         label = { Text(label) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** @agent claude-opus-5-6 */
+fun currencies(contents: Contents?): List<String> {
+    val own = NumberFormat.getCurrencyInstance().currency?.takeIf { it.defaultFractionDigits >= 0 }?.currencyCode
+    return (contents?.currencies.orEmpty() + listOfNotNull(own, "EUR")).distinct()
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun CurrencyField(currency: String, currencies: List<String>, onChange: (String) -> Unit) {
+    var searching by remember { mutableStateOf(false) }
+    Picker(
+        label = stringResource(R.string.payment_currency),
+        selected = currency,
+        options = currencies.map { it to it } + (null to stringResource(R.string.payment_currency_other)),
+        onSelect = { chosen -> if (chosen == null) searching = true else onChange(chosen) },
+    )
+    if (searching) {
+        CurrencyDialog(onDismiss = { searching = false }) { chosen ->
+            searching = false
+            onChange(chosen)
+        }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun CurrencyDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    val all = remember {
+        Currency.getAvailableCurrencies()
+            .filter { it.defaultFractionDigits >= 0 }
+            .associate { it.currencyCode to "${it.currencyCode} · ${it.displayName}" }
+    }
+    val code = name.trim().take(3).uppercase().takeIf { all[it] == name || it == name.trim().uppercase() && it in all }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.payment_currency)) },
+        text = {
+            SuggestField(stringResource(R.string.payment_currency_name), name, all.values.sorted()) { name = it }
+        },
+        confirmButton = {
+            TextButton(onClick = { code?.let(onPick) }, enabled = code != null) { Text(stringResource(R.string.done)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

@@ -156,6 +156,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                     PaymentPanel(
                         payment = payment,
                         isPaid = details.isPaid,
+                        paidOn = details.paidOn,
                         bankApp = settings?.bankApp.orEmpty(),
                         onPaid = model::markPaid,
                         onBankApp = { chosen ->

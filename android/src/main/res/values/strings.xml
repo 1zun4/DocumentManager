@@ -49,10 +49,17 @@
     <string name="pay">Payment</string>
     <string name="payment_due">Due %s</string>
     <string name="payment_paid">Paid</string>
+    <string name="payment_paid_on">Paid on %s</string>
+    <string name="payment_change_day">Change date</string>
+    <string name="payment_add_day">Add date</string>
+    <string name="payment_not_saved">The paid mark wasn\'t saved. Open the document and try again.</string>
     <string name="payment_recipient">Recipient</string>
     <string name="payment_iban">IBAN</string>
     <string name="payment_bic">BIC</string>
     <string name="payment_amount">Amount</string>
+    <string name="payment_currency">Currency</string>
+    <string name="payment_currency_other">Other…</string>
+    <string name="payment_currency_name">Name or code, such as USD</string>
     <string name="payment_reference">Reference</string>
     <string name="payment_due_date">Due date</string>
     <string name="payment_copy">Copy %s</string>
@@ -70,6 +77,7 @@
     <string name="payment_copy_amount">Copy amount</string>
     <string name="payment_copy_reference">Copy reference</string>
     <string name="payment_invalid_iban">This IBAN has a typo somewhere.</string>
+    <string name="payment_invalid_amount">Enter only the number.</string>
     <string name="payment_add">Add payment details</string>
     <string name="payment_remove">Remove payment details</string>
 
@@ -129,6 +137,7 @@
     <string name="review_discard_title">Throw away these scans?</string>
     <string name="review_discard">Throw away</string>
     <string name="review_keep">Keep</string>
+    <string name="review_payment_typo">Check the IBAN and the amount first.</string>
     <string name="review_save_failed">Some documents couldn\'t be saved. They\'re still here, so you can try again.</string>
     <string name="review_no_sorting">Add a Gemini, Claude or OpenAI key in Settings and new scans get filled in for you.</string>
     <string name="review_failed">%s didn\'t answer, so the details are empty.</string>
@@ -187,6 +196,18 @@
     </plurals>
 
     <string name="home_to_pay">To pay · %s</string>
+    <string name="home_to_pay_plain">To pay</string>
+    <string name="home_unpaid_title">Unpaid</string>
+    <string name="home_unpaid_older">Older, never marked as paid</string>
+    <string name="home_unpaid_none">Nothing to pay.</string>
+    <plurals name="home_all_unpaid">
+        <item quantity="one">Show %d unpaid</item>
+        <item quantity="other">Show all %d unpaid</item>
+    </plurals>
+    <plurals name="bills_long_overdue">
+        <item quantity="one">%d bill is long overdue</item>
+        <item quantity="other">%d bills are long overdue</item>
+    </plurals>
     <string name="home_reminders">Coming up</string>
     <string name="home_waiting">Waiting to be saved</string>
     <string name="home_waiting_connection">Saves once the connection is back.</string>
