@@ -33,6 +33,9 @@ sealed interface Screen : NavKey {
     /** @agent claude-opus-5-6 */
     @Serializable data class Unpaid(val library: String) : Screen
 
+    /** @agent claude-opus-5-6 */
+    @Serializable data class Trash(val library: String) : Screen
+
     /** @agent claude-opus-5-5 */
     @Serializable data class Tools(val library: String, val ids: List<String>) : Screen
 

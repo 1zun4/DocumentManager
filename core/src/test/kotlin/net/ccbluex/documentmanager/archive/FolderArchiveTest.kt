@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -118,6 +119,7 @@ class FolderArchiveTest {
 
         val trashed = archive.trash().single()
         assertEquals(listOf(saved.id, saved.path, now), listOf(trashed.id, trashed.path, trashed.deleted))
+        assertFalse(trashed.isEarlierVersion)
         assertEquals(bill.title, trashed.title)
         val restored = archive.restore(trashed)
         assertEquals(saved.path to null, restored.path to restored.deleted)
@@ -158,6 +160,9 @@ class FolderArchiveTest {
 
         val (second, first) = archive.trash()
         assertEquals(bill.title, first.title)
+        assertTrue(first.isEarlierVersion && second.isEarlierVersion)
+        assertContentEquals(byteArrayOf(1), archive.read(first))
+        assertContentEquals(byteArrayOf(3, 3, 3), archive.read(second))
         assertContentEquals(byteArrayOf(1), archive.read(archive.restore(first)))
         assertContentEquals(byteArrayOf(3, 3, 3), archive.read(archive.restore(second)))
         archive.update(saved, byteArrayOf(5))

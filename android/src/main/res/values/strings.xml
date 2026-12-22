@@ -181,6 +181,17 @@
     <string name="delete_title">Delete this document?</string>
     <string name="delete_text">It stays in the trash for 30 days.</string>
     <string name="move_title">Move to</string>
+
+    <string name="trash">Trash</string>
+    <string name="trash_text">Documents stay here for 30 days. Tap one to look at it and put it back.</string>
+    <string name="trash_empty">Nothing here. Deleted documents stay for 30 days.</string>
+    <string name="trash_deleted">Deleted: %s</string>
+    <string name="trash_earlier">Earlier version: %s</string>
+    <string name="trash_earlier_title">%s (earlier version)</string>
+    <string name="trash_restore">Put back</string>
+    <string name="trash_restore_earlier">Put back next to the current one</string>
+    <string name="trash_restored">“%s” is back</string>
+    <string name="trash_open">Open</string>
     <string name="edit_details">Edit details</string>
     <string name="add_pages">Add pages</string>
 

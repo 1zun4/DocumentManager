@@ -105,6 +105,8 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
         }
     }
 
+    suspend fun trash(): List<Document> = archive.trash()
+
     suspend fun undo() =
         withContext(NonCancellable) {
             val back = mutableSetOf<Document>()

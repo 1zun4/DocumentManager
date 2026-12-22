@@ -65,14 +65,21 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         return Contents(documents, headings = headings, absent = absent)
     }
 
-    override suspend fun read(document: Document): ByteArray =
-        try {
+    override suspend fun read(document: Document): ByteArray {
+        val key = key(document)
+        if (document.deleted != null) {
+            inTrash(key, readable(key))?.let {
+                return files.read(it.path)
+            }
+        }
+        return try {
             files.read(document.path)
         } catch (_: FileNotFoundException) {
-            val path = readable(key(document))?.path
+            val path = readable(key)?.path
             if (path == null || path == document.path) throw DocumentGoneException(document.path)
             files.read(path)
         }
+    }
 
     override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Document = edit {
         require(isKey(key)) { "$key can't be a file name" }
@@ -138,10 +145,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
     override suspend fun restore(document: Document): Document = edit {
         val key = key(document)
         val filed = register.read(key)
-        val file =
-            list(TRASH).firstOrNull {
-                if (filed == null) derivedKey(it.path) == key else it.path == filed.path || it.path == filed.from
-            }
+        val file = inTrash(key, filed)
         if (file == null) {
             val path = listOfNotNull(filed?.path, filed?.from).firstOrNull { file(it) != null }
             if (filed == null || path == null) throw DocumentGoneException(document.path)
@@ -276,6 +280,11 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         val paths = list(folder).map { it.path }
         return filed.takeIf { it.path in paths && partName(folder, key) !in paths }
     }
+
+    private suspend fun inTrash(key: String, filed: Filed?): Entry? =
+        list(TRASH).firstOrNull {
+            if (filed == null) derivedKey(it.path) == key else it.path == filed.path || it.path == filed.from
+        }
 
     private suspend fun readable(key: String): Filed? =
         try {
