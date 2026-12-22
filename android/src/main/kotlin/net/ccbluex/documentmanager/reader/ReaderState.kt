@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
-import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.util.Size
@@ -35,8 +34,6 @@ import androidx.pdf.PdfDocument
 import androidx.pdf.PdfPasswordException
 import androidx.pdf.PdfPoint
 import androidx.pdf.PdfRect
-import androidx.pdf.RenderParams
-import androidx.pdf.SandboxedPdfLoader
 import androidx.pdf.models.FormEditInfo
 import androidx.pdf.selection.ContextMenuComponent
 import androidx.pdf.selection.SelectionMenuComponent
@@ -73,7 +70,6 @@ import net.ccbluex.documentmanager.library.describe
  */
 class ReaderState(private val app: App, private val id: String) : ViewModel() {
     private val store = preferences(app)
-    private val loader = SandboxedPdfLoader(app)
     private val edits = Mutex()
     private val working = WorkingCopy(app)
     private val watcher = Watcher()
@@ -431,23 +427,7 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
         var failure = R.string.document_failed
         val opened =
             try {
-                loader.openDocument(
-                    uri = Uri.fromFile(file),
-                    fileDescriptor =
-                        withContext(Dispatchers.IO) {
-                            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                        },
-                    password = null,
-                    renderParams =
-                        RenderParams(
-                            RenderParams.RENDER_MODE_FOR_DISPLAY,
-                            RenderParams.FLAG_RENDER_TEXT_ANNOTATIONS or
-                                RenderParams.FLAG_RENDER_HIGHLIGHT_ANNOTATIONS or
-                                RenderParams.FLAG_RENDER_STAMP_ANNOTATIONS or
-                                RenderParams.FLAG_RENDER_FREETEXT,
-                            RenderParams.RENDER_FORM_CONTENT_ENABLED,
-                        ),
-                )
+                working.open(file)
             } catch (_: PdfPasswordException) {
                 failure = R.string.reader_password
                 null
@@ -460,7 +440,7 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
             }
         if (opened == null) return failure
         val previous = document
-        document = (opened as? EditablePdfDocument)?.let(::SequentialDocument) ?: opened
+        document = opened
         pageCount = opened.pageCount
         view?.let(::present)
         previous?.close()
@@ -735,7 +715,7 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
     private fun highlights(): List<Highlight> =
         matches.flatMapIndexed { index, found ->
             found.highlights(if (index == match) 0xFFFFC94D.toInt() else 0xFFFFF0A0.toInt())
-        } + underlines.flatMap { it.highlights(0xFF245C4F.toInt()) }
+        } + if (drawsMarks) underlines.flatMap { it.highlights(0xFF245C4F.toInt()) } else emptyList()
 
     private fun Area.highlights(color: Int): List<Highlight> = bounds.map { Highlight(PdfRect(page, it), color) }
 

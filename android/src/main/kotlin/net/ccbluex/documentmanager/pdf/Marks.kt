@@ -207,15 +207,23 @@ suspend fun Pdf.flatten(pdf: ByteArray): ByteArray =
             }
             form.flatten()
         }
-        pages.forEach { page ->
-            val (links, marks) = page.annotations.partition { it is PDAnnotationLink }
-            if (marks.isEmpty()) return@forEach
-            PDPageContentStream(this, page, PDPageContentStream.AppendMode.APPEND, true, true).use { content ->
-                marks.forEach { content.burn(it) }
-            }
-            page.annotations = links
-        }
+        burnMarks()
     }
+
+/** @agent claude-opus-5-6 */
+internal fun PDDocument.burnMarks(): Boolean {
+    var isMarked = false
+    pages.forEach { page ->
+        val (links, marks) = page.annotations.partition { it is PDAnnotationLink }
+        if (marks.isEmpty()) return@forEach
+        PDPageContentStream(this, page, PDPageContentStream.AppendMode.APPEND, true, true).use { content ->
+            marks.forEach { content.burn(it) }
+        }
+        page.annotations = links
+        isMarked = true
+    }
+    return isMarked
+}
 
 /** @agent claude-opus-5-5 */
 suspend fun Pdf.removeAnnotations(pdf: ByteArray): ByteArray = edit(pdf) { pages.forEach { it.removeMarkup() } }
