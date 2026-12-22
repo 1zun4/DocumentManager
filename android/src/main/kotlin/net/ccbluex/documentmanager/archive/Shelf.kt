@@ -127,7 +127,9 @@ class Shelf(
         val file = cached(document)
         val isKept =
             withContext(Dispatchers.IO) {
-                file.lastModified() == document.modified && document.size in setOf(0L, file.length()) && file.exists()
+                file.lastModified() / 1000 == document.modified / 1000 &&
+                    document.size in setOf(0L, file.length()) &&
+                    file.exists()
             }
         val isWaiting = isWaiting(document)
         if (isWaiting || !isKept || library.location is Location.Phone) {
