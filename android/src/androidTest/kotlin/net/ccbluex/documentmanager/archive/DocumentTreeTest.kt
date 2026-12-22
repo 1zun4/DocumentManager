@@ -29,7 +29,7 @@ class DocumentTreeTest {
 
     private fun tree(): DocumentTree {
         val granted = context.contentResolver.persistedUriPermissions.map { it.uri }
-        val uri = granted.firstOrNull { it.lastPathSegment.orEmpty().endsWith(":Documents/Contract") }
+        val uri = granted.firstOrNull { it.lastPathSegment in setOf("primary:Documents/Contract", "home:Contract") }
         assumeTrue("Add the phone folder Documents/Contract as a library first", uri != null)
         return DocumentTree(context, checkNotNull(uri))
     }

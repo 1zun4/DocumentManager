@@ -3,6 +3,7 @@ package net.ccbluex.documentmanager
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.Process
 import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
@@ -140,7 +141,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        if (getProcessName() != packageName) return
+        if (Process.isIsolated()) return
         PDFBoxResourceLoader.init(this)
         ReminderWorker.schedule(this)
         scope.launch {
