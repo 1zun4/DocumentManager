@@ -7,7 +7,6 @@ import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.archive.Archive
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.FolderArchive
@@ -41,7 +41,10 @@ import net.ccbluex.documentmanager.sorting.Sorting
 import net.ccbluex.documentmanager.webdav.WebDav
 import okhttp3.OkHttpClient
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class App : Application() {
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -57,7 +60,7 @@ class App : Application() {
 
     val current: StateFlow<Settings?> by lazy { settings.data.stateIn(scope, SharingStarted.Eagerly, null) }
 
-    private val opened = ConcurrentHashMap<String, Shelf>()
+    private val opened = mutableMapOf<String, Shelf>()
 
     val shelves: StateFlow<List<Shelf>> by lazy {
         settings.data.map { open(it.libraries) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -74,7 +77,7 @@ class App : Application() {
 
     val pdf: Pdf by lazy { Pdf(this) }
 
-    suspend fun shelves(): List<Shelf> = open(settings.data.first().libraries)
+    suspend fun shelves(): List<Shelf> = withContext(Dispatchers.IO) { open(settings.data.first().libraries) }
 
     fun sorting(settings: Settings): Sorting =
         Sorting(
@@ -111,6 +114,7 @@ class App : Application() {
             is Location.Paperless -> PaperlessArchive(Paperless(location.url, location.token, http), library.name)
         }
 
+    @Synchronized
     private fun open(libraries: List<Library>): List<Shelf> = libraries.mapNotNull { library ->
         opened[library.id]?.takeIf { it.library == library }
             ?: archive(library)?.let { Shelf(this, library, it) }?.also { opened[library.id] = it }

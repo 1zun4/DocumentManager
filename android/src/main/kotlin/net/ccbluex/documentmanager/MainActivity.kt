@@ -27,6 +27,7 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.document.DocumentScreen
@@ -41,7 +42,10 @@ import net.ccbluex.documentmanager.settings.SettingsScreen
 import net.ccbluex.documentmanager.theme.Theme
 import net.ccbluex.documentmanager.tools.PdfTools
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class MainActivity : ComponentActivity() {
     private val requests = MutableStateFlow<Screen?>(null)
     private val scan = MutableStateFlow(false)
@@ -73,7 +77,7 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope.launch {
                     val files = copy(streams(intent))
                     if (files.isNotEmpty()) {
-                        val current = app.shelf.value?.library?.id.orEmpty()
+                        val current = app.settings.data.first().library?.id.orEmpty()
                         requests.value = Screen.Review(emptyList(), current, shared = files)
                     } else {
                         Toast.makeText(this@MainActivity, R.string.shared_unreadable, Toast.LENGTH_LONG).show()
@@ -144,7 +148,7 @@ private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Bool
                     HomeScreen(open = backStack::open, scan = scanning, onScan = { scan.value = false })
                 }
                 entry<Screen.Settings> { SettingsScreen(open = backStack::open, back = backStack::back) }
-                entry<Screen.AddLibrary> { AddLibraryScreen(it.kind, done = backStack::home, back = backStack::back) }
+                entry<Screen.AddLibrary> { AddLibraryScreen(it.kind, done = backStack::added, back = backStack::back) }
                 entry<Screen.EditLibrary> { EditLibraryScreen(it.id, back = backStack::back) }
                 entry<Screen.Search> { SearchScreen(it.library, open = backStack::open, back = backStack::back) }
                 entry<Screen.Project> {
@@ -154,7 +158,7 @@ private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Bool
                     DocumentScreen(it.library, it.id, open = backStack::open, back = backStack::back)
                 }
                 entry<Screen.Edit> { EditScreen(it.library, it.id, back = backStack::back) }
-                entry<Screen.Review> { ReviewScreen(it, done = backStack::back) }
+                entry<Screen.Review> { ReviewScreen(it, open = backStack::open, done = backStack::back) }
                 entry<Screen.Tools> { screen ->
                     PdfTools(screen.library, screen.ids, back = backStack::back) { old, new ->
                         backStack.replaceAll { key ->
@@ -180,8 +184,9 @@ private fun NavBackStack<NavKey>.back() {
     removeLastOrNull()
 }
 
-/** @agent claude-opus-5-5 */
-private fun NavBackStack<NavKey>.home() {
+/** @agent claude-opus-5-6 */
+private fun NavBackStack<NavKey>.added() {
+    if (any { it is Screen.Review }) return back()
     clear()
     add(Screen.Home)
 }

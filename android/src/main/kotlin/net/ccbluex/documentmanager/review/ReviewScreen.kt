@@ -77,6 +77,7 @@ import net.ccbluex.documentmanager.edit.ProjectField
 import net.ccbluex.documentmanager.edit.SuggestField
 import net.ccbluex.documentmanager.edit.TransferFields
 import net.ccbluex.documentmanager.formatted
+import net.ccbluex.documentmanager.library.KindDialog
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.scan.ScanSource
 import net.ccbluex.documentmanager.sorting.Catalog
@@ -84,7 +85,7 @@ import net.ccbluex.documentmanager.sorting.Catalog
 /** @agent claude-opus-5-5 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReviewScreen(screen: Screen.Review, done: () -> Unit) {
+fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit) {
     val app = LocalContext.current.app
     val model = viewModel { ReviewModel(app, screen.pages, screen.library, screen.append, screen.inbox, screen.shared) }
     val catalog = model.shelf?.contents?.collectAsStateWithLifecycle()?.value?.catalog
@@ -118,7 +119,7 @@ fun ReviewScreen(screen: Screen.Review, done: () -> Unit) {
                 },
             )
         },
-        bottomBar = { SaveBar(model, done) },
+        bottomBar = { SaveBar(model, open, done) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             notices(model)
@@ -331,11 +332,23 @@ private fun decode(path: String): ImageBitmap? {
     return BitmapFactory.decodeFile(path, options)?.asImageBitmap()
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-private fun SaveBar(model: ReviewModel, done: () -> Unit) {
+private fun SaveBar(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit) {
     val shelves by LocalContext.current.app.shelves.collectAsStateWithLifecycle()
     val notifications = rememberNotificationPermission()
+    var choosing by remember { mutableStateOf(false) }
+    fun save() {
+        if (shelves.isEmpty()) {
+            choosing = true
+            return
+        }
+        if (model.items.any { it.transfer != null }) notifications()
+        model.save(done)
+    }
     Surface(tonalElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             if (shelves.size > 1 && model.target == null) {
@@ -347,10 +360,7 @@ private fun SaveBar(model: ReviewModel, done: () -> Unit) {
                 )
             }
             Button(
-                onClick = {
-                    if (model.items.any { it.transfer != null }) notifications()
-                    model.save(done)
-                },
+                onClick = ::save,
                 enabled = model.stage == Stage.READY && model.items.isNotEmpty() && !model.isSaving,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) {
@@ -365,5 +375,14 @@ private fun SaveBar(model: ReviewModel, done: () -> Unit) {
                 )
             }
         }
+    }
+    if (choosing) {
+        KindDialog(
+            onPick = {
+                choosing = false
+                open(Screen.AddLibrary(it.key))
+            },
+            onDismiss = { choosing = false },
+        )
     }
 }
