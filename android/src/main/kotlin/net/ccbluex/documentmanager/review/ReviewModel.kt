@@ -24,9 +24,12 @@ import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.edit.Transfer
 import net.ccbluex.documentmanager.payment.Invoice
+import net.ccbluex.documentmanager.pdf.LockedPdfException
 import net.ccbluex.documentmanager.pdf.ScannedPage
+import net.ccbluex.documentmanager.pdf.WrongPasswordException
 import net.ccbluex.documentmanager.pdf.append
 import net.ccbluex.documentmanager.pdf.attachments
+import net.ccbluex.documentmanager.pdf.unlock
 import net.ccbluex.documentmanager.scan.Page
 import net.ccbluex.documentmanager.scan.Recognizer
 import net.ccbluex.documentmanager.scan.fingerprint
@@ -84,6 +87,9 @@ private class Origin(val source: String, val page: Int)
 /** @agent claude-opus-5-5 */
 class Cut(val original: String, val parts: List<String>)
 
+/** @agent claude-opus-5-6 */
+private class Arrival(val key: String, val file: File, val isLoose: Boolean, val document: Document? = null)
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
@@ -128,6 +134,21 @@ class ReviewModel(
     var isSaving by mutableStateOf(false)
         private set
 
+    var locked by mutableStateOf<String?>(null)
+        private set
+
+    var isWrongPassword by mutableStateOf(false)
+        private set
+
+    var hasLeftOut by mutableStateOf(false)
+        private set
+
+    var unlocked by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    var unread by mutableStateOf<List<String>>(emptyList())
+        private set
+
     private var recognized: List<Page> = emptyList()
     private var prints: List<Long?> = emptyList()
     private val inputs = mutableListOf<File>()
@@ -136,6 +157,9 @@ class ReviewModel(
     private val counts = mutableMapOf<String, Int>()
     private val invoices = mutableMapOf<String, Invoice>()
     private val received = mutableListOf<Document>()
+    private val waiting = ArrayDeque<Arrival>()
+    private val passwords = mutableListOf<String>()
+    private var inboxShelf: Shelf? = null
 
     val isSplit: Boolean
         get() = suggested.size > 1 && items.size > 1
@@ -147,54 +171,105 @@ class ReviewModel(
         }
         viewModelScope.launch {
             app.shelves()
-            val paths = scanned.toMutableList()
-            val from = MutableList<Origin?>(scanned.size) { null }
-            inbox.forEach { id ->
-                val shelf = shelf ?: return@forEach
-                val document = shelf.contents.value?.document(id) ?: return@forEach
-                try {
-                    val file = File(app.cacheDir, "received/${id.hashCode().toUInt()}/${document.name}")
-                    val bytes = shelf.read(document)
-                    withContext(Dispatchers.IO) {
-                        file.parentFile?.mkdirs()
-                        file.writeBytes(bytes)
-                    }
-                    received += document
-                    collect(id, file, paths, from)
-                } catch (e: IOException) {
-                    problem = e.message
-                }
-            }
-            shared.forEach { path -> File(path).let { collect(path, it, paths, from, loose = !isPdf(it)) } }
-            add(paths, from)
+            passwords += app.settings.data.first().pdfPasswords
+            inboxShelf = shelf
+            val arrivals = inbox.mapNotNull { fetch(it) } + shared.map { path -> arrival(File(path)) }
+            take(arrivals, scanned)
         }
     }
 
-    private suspend fun collect(
-        key: String,
-        file: File,
-        paths: MutableList<String>,
-        from: MutableList<Origin?>,
-        loose: Boolean = true,
-    ) {
-        val pages =
-            try {
-                pages(app, file)
-            } catch (_: IOException) {
-                return
+    private suspend fun fetch(id: String): Arrival? {
+        val shelf = shelf ?: return null
+        val document = shelf.contents.value?.document(id) ?: return null
+        return try {
+            val file = File(app.cacheDir, "received/${id.hashCode().toUInt()}/${document.name}")
+            val bytes = shelf.read(document)
+            withContext(Dispatchers.IO) {
+                file.parentFile?.mkdirs()
+                file.writeBytes(bytes)
             }
-        val parts = pages.map { page -> if (loose) split(app, page) else listOf(page) }
+            Arrival(id, file, isLoose = true, document)
+        } catch (_: IOException) {
+            unread = unread + document.name
+            null
+        }
+    }
+
+    private fun arrival(file: File) = Arrival(file.path, file, isLoose = !isPdf(file))
+
+    private suspend fun take(arrivals: List<Arrival>, images: List<String> = emptyList()) {
+        val paths = images.toMutableList()
+        val from = MutableList<Origin?>(images.size) { null }
+        arrivals.forEach { collect(it, paths, from) }
+        locked = waiting.firstOrNull()?.file?.name
+        add(paths, from)
+    }
+
+    private suspend fun collect(arrival: Arrival, paths: MutableList<String>, from: MutableList<Origin?>) {
+        val file = arrival.file
+        val pages = read(arrival) ?: return
+        arrival.document?.let { received += it }
+        val parts = pages.map { page -> if (arrival.isLoose) split(app, page) else listOf(page) }
         parts.forEachIndexed { index, part -> if (part.size > 1) cuts = cuts + Cut(pages[index], part) }
         if (isPdf(file) && parts.all { it.size == 1 }) {
-            sources[key] = file
-            invoice(file)?.let { invoices[key] = it }
-            counts[key] = pages.size
-            from += pages.indices.map { Origin(key, it) }
+            sources[arrival.key] = file
+            invoice(file)?.let { invoices[arrival.key] = it }
+            counts[arrival.key] = pages.size
+            from += pages.indices.map { Origin(arrival.key, it) }
         } else {
             inputs += file
             from += parts.flatten().map { null }
         }
         paths += parts.flatten()
+    }
+
+    private suspend fun read(arrival: Arrival): List<String>? =
+        try {
+            try {
+                pages(app, arrival.file)
+            } catch (_: LockedPdfException) {
+                if (unlock(arrival.file)) pages(app, arrival.file) else null.also { waiting += arrival }
+            }
+        } catch (_: IOException) {
+            null.also { unread = unread + arrival.file.name }
+        }
+
+    private suspend fun unlock(file: File): Boolean {
+        val pdf = withContext(Dispatchers.IO) { file.readBytes() }
+        val open =
+            passwords.firstNotNullOfOrNull { password ->
+                try {
+                    app.pdf.unlock(pdf, password)
+                } catch (_: WrongPasswordException) {
+                    null
+                }
+            } ?: return false
+        withContext(Dispatchers.IO) { file.writeBytes(open) }
+        unlocked = unlocked + file.name
+        return true
+    }
+
+    fun open(password: String, remember: Boolean) {
+        stage = Stage.READING
+        viewModelScope.launch {
+            passwords.add(0, password)
+            val arrivals = waiting.toList()
+            waiting.clear()
+            take(arrivals)
+            isWrongPassword = arrivals.firstOrNull() == waiting.firstOrNull()
+            if (isWrongPassword) {
+                passwords.removeAt(0)
+            } else if (remember) {
+                app.settings.updateData { it.copy(pdfPasswords = (listOf(password) + it.pdfPasswords).distinct()) }
+            }
+        }
+    }
+
+    fun leaveOut() {
+        waiting.removeFirstOrNull()?.let { discard(it.file) }
+        hasLeftOut = true
+        isWrongPassword = false
+        locked = waiting.firstOrNull()?.file?.name
     }
 
     private suspend fun invoice(file: File): Invoice? =
@@ -219,12 +294,7 @@ class ReviewModel(
 
     fun receive(printed: List<String>) {
         stage = Stage.READING
-        viewModelScope.launch {
-            val paths = mutableListOf<String>()
-            val from = mutableListOf<Origin?>()
-            printed.forEach { path -> collect(path, File(path), paths, from) }
-            add(paths, from)
-        }
+        viewModelScope.launch { take(printed.map { Arrival(it, File(it), isLoose = true) }) }
     }
 
     fun uncut() {
@@ -415,7 +485,7 @@ class ReviewModel(
         }
         received.forEach { document ->
             try {
-                shelf.delete(document)
+                inboxShelf?.delete(document)
             } catch (_: IOException) {}
         }
         return emptyList()
@@ -451,8 +521,12 @@ class ReviewModel(
 
     fun discard() {
         files.forEach { File(it).delete() }
-        sources.values.forEach { it.delete() }
-        inputs.forEach { it.delete() }
+        (sources.values + inputs + waiting.map { it.file }).forEach(::discard)
         cuts.forEach { File(it.original).delete() }
+    }
+
+    private fun discard(file: File) {
+        file.delete()
+        file.parentFile?.delete()
     }
 }

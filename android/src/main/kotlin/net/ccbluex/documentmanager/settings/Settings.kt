@@ -31,6 +31,7 @@ data class Settings(
     val openAiKey: String = "",
     val bankApp: String = "",
     val reminderDays: Int = 3,
+    val pdfPasswords: List<String> = emptyList(),
     val folder: String = "",
 ) {
     val library: Library?

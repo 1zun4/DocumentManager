@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,7 +47,10 @@ import net.ccbluex.documentmanager.library.icon
 import net.ccbluex.documentmanager.payment.BankChooser
 import net.ccbluex.documentmanager.payment.installedApps
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(open: (Screen) -> Unit, back: () -> Unit) {
@@ -107,6 +112,19 @@ fun SettingsScreen(open: (Screen) -> Unit, back: () -> Unit) {
                     installedApps(context).firstOrNull { it.packageName == current.bankApp }?.label
                 }
             ListItem(onClick = { choosing = true }) { Text(bank ?: stringResource(R.string.settings_bank_none)) }
+            val passwords = current.pdfPasswords.size
+            if (passwords > 0) {
+                Section(stringResource(R.string.settings_passwords))
+                ListItem(
+                    trailingContent = {
+                        TextButton(onClick = { save { it.copy(pdfPasswords = emptyList()) } }) {
+                            Text(stringResource(R.string.settings_passwords_forget))
+                        }
+                    }
+                ) {
+                    Text(pluralStringResource(R.plurals.settings_passwords_count, passwords, passwords))
+                }
+            }
         }
     }
     if (adding) {

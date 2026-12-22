@@ -96,6 +96,18 @@
     </plurals>
     <string name="review_copy">Already saved as “%1$s” from %2$s</string>
     <string name="review_ordered">Pages put in printed order</string>
+    <string name="review_locked_title">This PDF has a password</string>
+    <string name="review_locked_text">It\'s saved without the password, so you can search it and open it anywhere.</string>
+    <string name="review_locked_remember">Remember for other PDFs</string>
+    <string name="review_leave_out">Leave out</string>
+    <plurals name="review_unlocked">
+        <item quantity="one">“%2$s” is saved without its password</item>
+        <item quantity="other">%1$d PDFs are saved without their password</item>
+    </plurals>
+    <plurals name="review_unread">
+        <item quantity="one">“%2$s” couldn\'t be read, so it was left out</item>
+        <item quantity="other">%1$d files couldn\'t be read, so they were left out</item>
+    </plurals>
     <string name="review_title_field">Title</string>
     <string name="review_project">Project</string>
     <string name="review_project_none">No project</string>
@@ -130,6 +142,12 @@
     <string name="settings_openai">OpenAI key</string>
     <string name="settings_bank">Bank app</string>
     <string name="settings_bank_none">Not chosen yet</string>
+    <string name="settings_passwords">PDF passwords</string>
+    <plurals name="settings_passwords_count">
+        <item quantity="one">%d password remembered</item>
+        <item quantity="other">%d passwords remembered</item>
+    </plurals>
+    <string name="settings_passwords_forget">Forget</string>
 
     <string name="untitled">Untitled</string>
     <string name="more">More</string>

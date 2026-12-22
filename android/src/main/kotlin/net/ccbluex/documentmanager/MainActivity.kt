@@ -3,6 +3,7 @@ package net.ccbluex.documentmanager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -97,12 +98,10 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun copy(uris: List<Uri>): List<String> =
         withContext(Dispatchers.IO) {
-            val folder = File(cacheDir, "received").apply { mkdirs() }
             uris.mapNotNull { uri ->
                 try {
-                    val type = contentResolver.getType(uri)
-                    val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "bin"
-                    val target = File(folder, "${UUID.randomUUID()}.$extension")
+                    val folder = File(cacheDir, "received/${UUID.randomUUID()}").apply { mkdirs() }
+                    val target = File(folder, name(uri))
                     contentResolver.openInputStream(uri)?.use { input ->
                         target.outputStream().use { input.copyTo(it) }
                     } ?: return@mapNotNull null
@@ -114,6 +113,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+    private fun name(uri: Uri): String {
+        val shown =
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(contentResolver.getType(uri)) ?: "bin"
+        return shown?.let { File(it).name }?.ifBlank { null } ?: "${getString(R.string.untitled)}.$extension"
+    }
 
     companion object {
         const val ACTION_SCAN: String = "net.ccbluex.documentmanager.SCAN"
