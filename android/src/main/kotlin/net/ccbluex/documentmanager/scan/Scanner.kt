@@ -1,6 +1,7 @@
 package net.ccbluex.documentmanager.scan
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -10,8 +11,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.core.graphics.scale
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -38,9 +41,12 @@ import net.ccbluex.documentmanager.pdf.Recognition
 import net.ccbluex.documentmanager.pdf.TextLine
 import net.ccbluex.documentmanager.pdf.lines
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-fun rememberScanner(onScanned: (List<String>) -> Unit): () -> Unit {
+fun rememberScanner(onScanned: (List<String>) -> Unit, onPhoto: (List<String>) -> Unit): () -> Unit {
     val activity = LocalActivity.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -51,6 +57,7 @@ fun rememberScanner(onScanned: (List<String>) -> Unit): () -> Unit {
                 scope.launch { onScanned(keep(context, pages.map { it.imageUri })) }
             }
         }
+    val camera = rememberCamera(onPhoto)
     return scan@{
         val host = activity ?: return@scan
         val options =
@@ -62,7 +69,34 @@ fun rememberScanner(onScanned: (List<String>) -> Unit): () -> Unit {
         GmsDocumentScanning.getClient(options)
             .getStartScanIntent(host)
             .addOnSuccessListener { launcher.launch(IntentSenderRequest.Builder(it).build()) }
-            .addOnFailureListener { Toast.makeText(context, R.string.scanner_missing, Toast.LENGTH_LONG).show() }
+            .addOnFailureListener { camera() }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun rememberCamera(onPhoto: (List<String>) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photo = remember { File(context.cacheDir, "shared/photo.jpg") }
+    val uri = remember { FileProvider.getUriForFile(context, "${context.packageName}.files", photo) }
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { isTaken ->
+            if (isTaken) {
+                scope.launch {
+                    val kept = keep(context, listOf(uri))
+                    photo.delete()
+                    if (kept.isNotEmpty()) onPhoto(kept)
+                }
+            }
+        }
+    return {
+        photo.parentFile?.mkdirs()
+        try {
+            launcher.launch(uri)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, R.string.scanner_missing, Toast.LENGTH_LONG).show()
+        }
     }
 }
 
