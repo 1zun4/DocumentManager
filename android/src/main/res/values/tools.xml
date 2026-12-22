@@ -96,7 +96,7 @@
     <string name="tools_error_password">That password doesn\'t fit.</string>
     <string name="tools_error_damaged">This PDF is damaged. Try Repair.</string>
     <string name="tools_error_picture">One of the pictures can\'t be read.</string>
-    <string name="tools_error_recognition">Reading text from scans isn\'t ready on this phone yet. Try again later.</string>
+    <string name="tools_error_recognition">The text on these pages couldn\'t be read.</string>
     <string name="tools_error_memory">This PDF is too big for this phone.</string>
     <string name="tools_error_other">Something went wrong. The original is unchanged.</string>
     <string name="tools_partial">Scanned pages are left out. Reading text from scans isn\'t ready on this phone yet.</string>
