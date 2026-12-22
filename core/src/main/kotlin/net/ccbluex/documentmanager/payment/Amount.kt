@@ -37,3 +37,11 @@ public data class Amount(val cents: Long, val currency: String = "EUR") {
         }
     }
 }
+
+/** @agent claude-opus-5-6 */
+public fun List<Amount>.sums(): List<Amount> = groupBy {
+    it.currency
+}
+    .toList()
+    .sortedByDescending { (_, amounts) -> amounts.size }
+    .map { (currency, amounts) -> Amount(amounts.sumOf { it.cents }, currency) }

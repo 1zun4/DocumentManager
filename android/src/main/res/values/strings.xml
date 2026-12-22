@@ -48,6 +48,7 @@
     <string name="document_waiting">Your changes are kept on this phone. They\'re saved once the connection is back.</string>
     <string name="document_kept">%s Your changes are kept on this phone.</string>
     <string name="document_open_with">Open with another app</string>
+    <string name="document_same_sender">Show everything from this sender</string>
     <string name="contact_link">Link contact</string>
     <string name="contact_remove">Remove contact</string>
     <string name="contact_missing">No contacts app found.</string>
@@ -177,6 +178,11 @@
     <string name="search_hint">Search documents</string>
     <string name="search_empty">Search titles, senders, amounts and text.</string>
     <string name="search_none">Nothing found.</string>
+    <string name="search_total">%1$s from %2$d of them</string>
+    <string name="search_titles_only">%s Only titles, senders and amounts were searched.</string>
+    <string name="filter_year">Year</string>
+    <string name="filter_year_hint">Paid bills count in the year they were paid.</string>
+    <string name="filter_all">All</string>
     <plurals name="selected">
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>

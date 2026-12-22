@@ -7,7 +7,7 @@ Android app: capture with the phone camera or an eSCL scanner, sort with AI, fil
 Follow dependency direction strictly; `core` never imports Android or UI code.
 
 - `core` (Kotlin/JVM, shared with desktop and iOS later)
-  - `archive/`: `Archive` is one library. `FolderArchive` works on any `Files` (`webdav/WebDav`, `smb/Share`, `Directory`, `Subfolder`, Android's `DocumentTree`): projects are subfolders, details live in one `.document-manager/<key>.json` per document (`Register`), deleted files and earlier versions in `.trash/` for 30 days, file names `YYYY-MM-DD Sender - Title.pdf`. `Index` only takes over libraries of 0.1.0
+  - `archive/`: `Archive` is one library. `FolderArchive` works on any `Files` (`webdav/WebDav`, `smb/Share`, `Directory`, `Subfolder`, Android's `DocumentTree`): projects are subfolders, details live in one `.document-manager/<key>.json` per document (`Register`), deleted files and earlier versions in `.trash/` for 30 days, file names `YYYY-MM-DD Sender - Title.pdf`. `Index` only takes over libraries of 0.1.0. `Contents.search` filters, counts and adds up (`Filter`, `Results`)
   - `paperless/`: API client, custom fields (payment, contact, paid, paid on, reminder), `PaperlessArchive` with projects as nested tags
   - `scan/`: eSCL client, OCR page model with printed page numbers, `Raster` (receipt regions, page fingerprints)
   - `payment/`: IBAN, amounts, GiroCode (EPC069-12), BezahlCode, e-invoices (CII and UBL)
@@ -53,6 +53,8 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 - `androidx.pdf` 1.0.0-beta01: its service fails calls that overlap while a page is open, and `PdfView` swallows that and leaves the page blank or square (`SequentialDocument` lets one call through at a time); it draws no underline annotations (the reader draws them) and needs Android 11 plus a current system PDF module for forms. `PdfRenderer` draws no annotations at all; the engine flattens them into a copy before rasterising.
 - Replace a PDF only with `Shelf.rewrite(document, size)`, where `size` is the length of the file the change was made on. `Outbox` keeps the new file on disk at once, delivers it after 2 s of quiet (uploads stay rare) and again through WorkManager; `Shelf.read`, `copy` and `local` hand out the waiting file until then. If the stored file has another size by then, both versions stay (`DocumentChangedException`).
 - The id of a document can change with its file (Paperless 2.x). `Shelf.document(id)` follows it (`renewed`), in this process only.
+- A document counts in the year of `Document.countsOn`: the day of payment, otherwise its date. A payment with nothing but an amount is a receipt (`Payment.isReceipt`): it counts as paid and is never "to pay".
+- `Archive.search` only adds what the server finds in texts the phone doesn't have (Paperless); everything else is searched in the cached list, so it works offline.
 - `Archive.current` looks up one document; the document screen calls it on every resume to notice changes from elsewhere. Archives without it only notice them on refresh.
 - pdfbox-android knows only Gray and RGB; Make smaller and Black and white skip ICC, indexed and CMYK pictures.
 - Folder libraries: `Document.id` is the key of the details file and survives renames and moves; a file nobody edited has a key derived from its path. Use `Document.path` for the file.

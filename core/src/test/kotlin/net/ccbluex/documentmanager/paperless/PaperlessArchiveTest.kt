@@ -471,7 +471,15 @@ class PaperlessArchiveTest {
     }
 
     @Test
-    fun `keeps a due date without a payee and a long reference`() {
+    fun `asks the server for words in the text`() = runBlocking {
+        PaperlessServer().use { server ->
+            assertEquals(setOf("7"), server.archive.search("Kaution & Miete"))
+            assertEquals(1, server.sent("GET", "/api/documents/?query=Kaution%20%26%20Miete").size)
+        }
+    }
+
+    @Test
+    fun `keeps a due date or an amount without a payee and a long reference`() {
         val fields = Fields(Field.entries.associateWith { it.ordinal })
         fun kept(payment: Payment) =
             fields.payment(
@@ -479,8 +487,10 @@ class PaperlessArchiveTest {
             )
         val due = Payment("", null, due = LocalDate.of(2027, 1, 15))
         val long = Payment("Telekom", null, amount = Amount(5495), reference = "RG 4711 ".repeat(18).take(140))
+        val receipt = Payment("", null, amount = Amount(3490))
 
         assertEquals(due, kept(due))
+        assertEquals(receipt, kept(receipt))
         assertEquals(long, kept(long))
         assertNull(fields.payment(Document(1)))
     }

@@ -55,7 +55,7 @@ public interface Archive {
 
     public suspend fun group(project: List<String>, heading: String?)
 
-    public suspend fun search(query: String, contents: Contents): List<Document> = contents.search(query)
+    public suspend fun search(query: String): Set<String> = emptySet()
 }
 
 /** @agent claude-opus-5-6 */

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.AlertDialog
@@ -194,6 +195,10 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                     sheet = false
                     open(Screen.Edit(library, model.id))
                 },
+                onSender = {
+                    sheet = false
+                    open(Screen.Search(library, it))
+                },
                 onContact = model::link,
                 onRemind = {
                     sheet = false
@@ -302,12 +307,16 @@ private fun Overflow(isPdf: Boolean, actions: List<Action>, reader: ReaderState,
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailsSheet(
     document: Document,
     onEdit: () -> Unit,
+    onSender: (String) -> Unit,
     onContact: (Contact?) -> Unit,
     onRemind: () -> Unit,
     onDismiss: () -> Unit,
@@ -315,7 +324,7 @@ private fun DetailsSheet(
     val details = document.details
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
-            Detail(Icons.Outlined.Storefront, R.string.review_correspondent, details.correspondent)
+            details.correspondent?.ifBlank { null }?.let { SenderRow(it, onSender) }
             Detail(Icons.Outlined.CalendarToday, R.string.review_date, document.date.formatted())
             Detail(Icons.AutoMirrored.Outlined.Label, R.string.review_type, details.type)
             Detail(
@@ -338,6 +347,19 @@ private fun Detail(icon: ImageVector, label: Int, value: String?) {
     if (value.isNullOrBlank()) return
     ListItem(leadingContent = { Icon(icon, null) }, supportingContent = { Text(stringResource(label)) }) {
         Text(value)
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun SenderRow(sender: String, onSender: (String) -> Unit) {
+    ListItem(
+        onClick = { onSender(sender) },
+        leadingContent = { Icon(Icons.Outlined.Storefront, null) },
+        trailingContent = { Icon(Icons.Outlined.Search, stringResource(R.string.document_same_sender)) },
+        supportingContent = { Text(stringResource(R.string.review_correspondent)) },
+    ) {
+        Text(sender)
     }
 }
 

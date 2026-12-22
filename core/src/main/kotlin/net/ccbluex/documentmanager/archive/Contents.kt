@@ -39,8 +39,14 @@ public data class Document(
     public val date: LocalDate
         get() = details.created ?: day(modified)
 
+    public val countsOn: LocalDate
+        get() = details.paidOn ?: date
+
+    public val isPaid: Boolean?
+        get() = details.payment?.let { details.isPaid || it.isReceipt }
+
     public val isUnpaid: Boolean
-        get() = details.payment != null && !details.isPaid
+        get() = isPaid == false
 
     public val isEarlierVersion: Boolean
         get() = deleted != null && id.length > 36 && Regex("""-\d{4}-\d{2}-\d{2}$""") in id
@@ -48,25 +54,25 @@ public data class Document(
     internal fun isLongOverdue(today: LocalDate): Boolean =
         details.payment?.due?.let { it < today.minusDays(60) } == true
 
-    internal val words: String
-        get() =
-            listOfNotNull(
-                    title,
-                    name,
-                    project.joinToString(" "),
-                    details.correspondent,
-                    details.type,
-                    details.payment?.recipient,
-                    details.payment?.reference,
-                    details.payment?.amount?.plain,
-                    details.payment?.iban?.value,
-                    details.contact?.name,
-                    details.reminder?.note,
-                    details.text,
-                )
-                .joinToString(" ")
-                .lowercase()
-                .replace(',', '.')
+    internal val words: String by lazy {
+        listOfNotNull(
+                title,
+                name,
+                project.joinToString(" "),
+                details.correspondent,
+                details.type,
+                details.payment?.recipient,
+                details.payment?.reference,
+                details.payment?.amount?.plain,
+                details.payment?.iban?.value,
+                details.contact?.name,
+                details.reminder?.note,
+                details.text,
+            )
+            .joinToString(" ")
+            .lowercase()
+            .replace(',', '.')
+    }
 }
 
 /** @agent claude-opus-5-6 */
@@ -182,11 +188,5 @@ public data class Contents(
                 marks(stored).containsAll(marks) &&
                 overlap(words, words(stored)) >= SAME_PAGE
         }
-    }
-
-    public fun search(query: String): List<Document> {
-        val words = query.lowercase().replace(',', '.').split(Regex("""\s+""")).filter { it.isNotBlank() }
-        if (words.isEmpty()) return emptyList()
-        return documents.filter { document -> words.all { it in document.words } }.sortedByDescending { it.date }
     }
 }

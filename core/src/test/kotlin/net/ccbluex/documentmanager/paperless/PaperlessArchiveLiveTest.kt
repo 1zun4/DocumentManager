@@ -43,7 +43,7 @@ class PaperlessArchiveLiveTest {
             val first = contents.documents.first()
             val pdf = archive.read(first)
             println("read ${first.id} ${pdf.size} bytes, starts with ${pdf.copyOf(5).decodeToString()}")
-            val found = archive.search("rechnung", contents)
+            val found = archive.search("rechnung")
             println("search rechnung=${found.size}")
         }
 

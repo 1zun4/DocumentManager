@@ -105,9 +105,28 @@ class ContentsTest {
 
     @Test
     fun `finds documents by words, amounts and their text`() {
-        assertEquals(listOf("Gas"), contents.search("42,10").map { it.id })
-        assertEquals(listOf("Vertrag"), contents.search("kaution miet").map { it.id })
-        assertEquals(4, contents.search("stadtwerke").size)
+        assertEquals(listOf("Gas"), contents.search("42,10").documents.map { it.id })
+        assertEquals(listOf("Vertrag"), contents.search("kaution miet").documents.map { it.id })
+        assertEquals(4, contents.search("stadtwerke").documents.size)
+    }
+
+    @Test
+    fun `a receipt with nothing but an amount is never to pay`() {
+        val today = LocalDate.of(2026, 12, 22)
+        val payments =
+            mapOf(
+                "Kassenbon" to Payment("", null, amount = Amount(3490)),
+                "Mit Empfänger" to Payment("Baumarkt", null, amount = Amount(3490)),
+                "Mit Zweck" to Payment("", null, amount = Amount(3490), reference = "RG 7"),
+                "Mit Frist" to Payment("", null, amount = Amount(3490), due = today),
+            )
+        val documents = payments.map { (id, payment) ->
+            Document(id, "$id.pdf", details = Details(id, today, payment = payment))
+        }
+        assertEquals(payments.keys - "Kassenbon", Contents(documents).unpaid.map { it.id }.toSet())
+        assertEquals(3, Contents(documents).due(today).size)
+        assertEquals(listOf(true, false, false, false), documents.map { it.isPaid })
+        assertNull(Document("Brief", "Brief.pdf").isPaid)
     }
 
     @Test
