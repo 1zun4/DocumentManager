@@ -186,11 +186,12 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
 
     private suspend fun deliver(key: String, shelf: Shelf?): Boolean =
         withContext(NonCancellable) {
+            val pending = taken(key) ?: return@withContext true
             if (shelf == null) {
-                discard(key)
+                val isKnown = app.settings.data.first().libraries.any { it.id == pending.library }
+                if (isKnown) failed(pending, app.getString(R.string.library_lost)) else discard(key)
                 return@withContext true
             }
-            val pending = taken(key) ?: return@withContext true
             try {
                 val change = pending.change
                 val pdf = File(pending.pdf)

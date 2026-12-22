@@ -175,6 +175,24 @@ class OutboxTest {
     }
 
     @Test
+    fun aChangeWaitsWhileItsLibraryCannotBeOpened() = runBlocking {
+        val opened = opened()
+        val document = opened.save(emptyList(), bill, "a".toByteArray())
+        app.settings.updateData { it.copy(libraries = it.libraries + library) }
+        try {
+            shelf = null
+            opened.rewrite(document, 1, "ab")
+            outbox.deliver()
+            assertEquals(app.getString(R.string.library_lost), waiting().single().error)
+            shelf = opened
+            assertTrue(outbox.deliver())
+            assertEquals("ab", stored(document))
+        } finally {
+            app.settings.updateData { it.copy(libraries = it.libraries - library) }
+        }
+    }
+
+    @Test
     fun theTrashShowsTheEarlierVersionAndNotTheLatest() = runBlocking {
         val shelf = opened()
         val document = shelf.save(emptyList(), bill, "a".toByteArray())
