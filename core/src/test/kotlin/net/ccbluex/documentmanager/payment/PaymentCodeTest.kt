@@ -78,6 +78,13 @@ class PaymentCodeTest {
     }
 
     @Test
+    fun `writes no code for other currencies`() {
+        val payment = Payment("Swiss Post", Iban.parse("DE89370400440532013000"), amount = Amount(12000, "CHF"))
+        assertNull(PaymentCode.encode(payment))
+        assertEquals("SCT", PaymentCode.encode(payment.copy(amount = null))?.lines()?.get(3))
+    }
+
+    @Test
     fun `puts a creditor reference into the structured field`() {
         val payment = Payment("Stadtwerke", Iban.parse("DE89370400440532013000"), reference = "RF18539007547034")
         assertEquals("RF18539007547034", PaymentCode.encode(payment)?.lines()?.get(9))

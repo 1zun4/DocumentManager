@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.paperless
 
+import java.time.LocalDate
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -12,7 +13,10 @@ import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Iban
 import net.ccbluex.documentmanager.payment.Payment
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public enum class Field(public val label: String, public val dataType: String) {
     RECIPIENT("Recipient", "string"),
     IBAN("IBAN", "string"),
@@ -21,6 +25,7 @@ public enum class Field(public val label: String, public val dataType: String) {
     REFERENCE("Reference", "string"),
     DUE("Due date", "date"),
     PAID("Paid", "boolean"),
+    PAID_ON("Paid on", "date"),
     CONTACT("Contact", "string"),
     REMINDER("Reminder", "date"),
     NOTE("Reminder note", "string");
@@ -31,6 +36,7 @@ public enum class Field(public val label: String, public val dataType: String) {
             contact: Contact?,
             paid: Boolean? = null,
             reminder: Reminder? = null,
+            paidOn: LocalDate? = null,
         ): Map<Field, JsonElement> = buildMap {
             if (payment != null) {
                 put(RECIPIENT, JsonPrimitive(payment.recipient.take(128)))
@@ -40,6 +46,7 @@ public enum class Field(public val label: String, public val dataType: String) {
                 payment.reference?.let { put(REFERENCE, JsonPrimitive(it.take(128))) }
                 payment.due?.let { put(DUE, JsonPrimitive(it.toString())) }
                 put(PAID, JsonPrimitive(paid ?: false))
+                paidOn?.takeIf { paid == true }?.let { put(PAID_ON, JsonPrimitive(it.toString())) }
             }
             contact?.let { put(CONTACT, JsonPrimitive(it.text.take(128))) }
             reminder?.date?.let { date ->
@@ -50,7 +57,10 @@ public enum class Field(public val label: String, public val dataType: String) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class Fields(private val ids: Map<Field, Int>) {
     public fun ids(values: Map<Field, JsonElement>): Map<Int, JsonElement> =
         values.mapNotNull { (field, value) -> ids[field]?.let { it to value } }.toMap()
@@ -73,6 +83,9 @@ public class Fields(private val ids: Map<Field, Int>) {
     public fun contact(document: Document): Contact? = text(document, Field.CONTACT)?.let(Contact::parse)
 
     public fun isPaid(document: Document): Boolean = value(document, Field.PAID)?.booleanOrNull ?: false
+
+    public fun paidOn(document: Document): LocalDate? =
+        text(document, Field.PAID_ON)?.let(::date).takeIf { isPaid(document) }
 
     public fun reminder(document: Document): Reminder? =
         text(document, Field.REMINDER)?.let(::date)?.let { Reminder(it, text(document, Field.NOTE).orEmpty()) }
