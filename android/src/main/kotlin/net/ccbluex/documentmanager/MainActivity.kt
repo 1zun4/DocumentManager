@@ -35,6 +35,7 @@ import net.ccbluex.documentmanager.document.DocumentScreen
 import net.ccbluex.documentmanager.edit.EditScreen
 import net.ccbluex.documentmanager.home.HomeScreen
 import net.ccbluex.documentmanager.home.SearchScreen
+import net.ccbluex.documentmanager.home.TrashScreen
 import net.ccbluex.documentmanager.home.UnpaidScreen
 import net.ccbluex.documentmanager.library.AddLibraryScreen
 import net.ccbluex.documentmanager.library.EditLibraryScreen
@@ -162,6 +163,7 @@ private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Bool
                 entry<Screen.EditLibrary> { EditLibraryScreen(it.id, back = backStack::back) }
                 entry<Screen.Search> { SearchScreen(it.library, open = backStack::open, back = backStack::back) }
                 entry<Screen.Unpaid> { UnpaidScreen(it.library, open = backStack::open, back = backStack::back) }
+                entry<Screen.Trash> { TrashScreen(it.library, open = backStack::open, back = backStack::back) }
                 entry<Screen.Project> {
                     ProjectScreen(it.library, it.path, open = backStack::open, back = backStack::back)
                 }

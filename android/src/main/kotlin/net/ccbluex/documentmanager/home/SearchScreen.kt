@@ -2,6 +2,7 @@ package net.ccbluex.documentmanager.home
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,6 +15,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -42,7 +45,10 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.library.describe
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun SearchScreen(library: String, open: (Screen) -> Unit, back: () -> Unit) {
@@ -53,8 +59,11 @@ fun SearchScreen(library: String, open: (Screen) -> Unit, back: () -> Unit) {
     var results by remember { mutableStateOf<List<Document>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    LaunchedEffect(query) {
+    val contents by shelf.contents.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    UndoDelete(shelf, snackbar)
+    LaunchedEffect(Unit) { if (query.text.isEmpty()) focus.requestFocus() }
+    LaunchedEffect(query, contents) {
         snapshotFlow { query.text.toString().trim() }
             .debounce(250)
             .collect { text ->
@@ -75,6 +84,7 @@ fun SearchScreen(library: String, open: (Screen) -> Unit, back: () -> Unit) {
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding()) },
         topBar = {
             TopAppBar(
                 title = {
@@ -98,12 +108,12 @@ fun SearchScreen(library: String, open: (Screen) -> Unit, back: () -> Unit) {
                     }
                 },
             )
-        }
+        },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
             problem?.let { item { Notice(it) } }
-            val found = results
+            val found = results?.mapNotNull { contents?.document(it.id) }
             when {
                 found == null -> item { Notice(stringResource(R.string.search_empty)) }
                 found.isEmpty() -> item { Notice(stringResource(R.string.search_none)) }

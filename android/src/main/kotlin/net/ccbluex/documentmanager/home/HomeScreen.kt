@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
@@ -27,6 +28,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -155,7 +157,10 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Listing(model: HomeModel, shelf: Shelf, open: (Screen) -> Unit, modifier: Modifier) {
@@ -179,17 +184,32 @@ private fun Listing(model: HomeModel, shelf: Shelf, open: (Screen) -> Unit, modi
                         open(Screen.Document(library, it.id))
                     }
                 projects(loaded, shelf.library.inbox) { open(Screen.Project(library, it.path)) }
-                val loose = loaded.documents(emptyList()).filterNot { it in shown }
-                if (loose.isNotEmpty()) {
-                    item { Header(stringResource(R.string.home_loose)) }
-                    items(loose, key = { "loose-${it.id}" }) { document ->
-                        DocumentItem(document) { open(Screen.Document(library, document.id)) }
-                    }
-                }
                 if (loaded.documents.isEmpty() && pending.isEmpty()) {
                     item { Notice(stringResource(R.string.home_empty, shelf.name)) }
                 }
+                rest(loaded, shown, library, open)
             }
+        }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+private fun LazyListScope.rest(contents: Contents, shown: Set<Document>, library: String, open: (Screen) -> Unit) {
+    val loose = contents.documents(emptyList()).filterNot { it in shown }
+    if (loose.isNotEmpty()) {
+        item { Header(stringResource(R.string.home_loose)) }
+        items(loose, key = { "loose-${it.id}" }) { document ->
+            DocumentItem(document) { open(Screen.Document(library, document.id)) }
+        }
+    }
+    if (contents.documents.isEmpty() && contents.absent.none { it.deleted != null }) return
+    item(key = "trash") {
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        ListItem(
+            onClick = { open(Screen.Trash(library)) },
+            leadingContent = { Tile(Icons.Outlined.Delete) },
+        ) {
+            Text(stringResource(R.string.trash))
         }
     }
 }

@@ -35,6 +35,9 @@ private val light =
         surfaceContainerHighest = Color(0xFFE0DED8),
         outline = Color(0xFF85867F),
         outlineVariant = Color(0xFFD6D5CE),
+        inverseSurface = Color(0xFF30312E),
+        inverseOnSurface = Color(0xFFF2F1EC),
+        inversePrimary = Color(0xFF8CCBB9),
     )
 
 private val dark =
@@ -64,6 +67,9 @@ private val dark =
         surfaceContainerHighest = Color(0xFF393B37),
         outline = Color(0xFF8E8F88),
         outlineVariant = Color(0xFF3F413D),
+        inverseSurface = Color(0xFFECECE7),
+        inverseOnSurface = Color(0xFF2E302D),
+        inversePrimary = Color(0xFF245C4F),
     )
 
 /** @agent claude-opus-5-5 */

@@ -41,6 +41,9 @@ public data class Document(
     public val isUnpaid: Boolean
         get() = details.payment != null && !details.isPaid
 
+    public val isEarlierVersion: Boolean
+        get() = deleted != null && id.length > 36 && Regex("""-\d{4}-\d{2}-\d{2}$""") in id
+
     internal fun isLongOverdue(today: LocalDate): Boolean =
         details.payment?.due?.let { it < today.minusDays(60) } == true
 
