@@ -58,6 +58,7 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 - Folder libraries: `Document.id` is the key of the details file and survives renames and moves; a file nobody edited has a key derived from its path. Use `Document.path` for the file.
 - Every change in `FolderArchive` writes the details file first, with the new `path` and the old one in `from`, then moves the file (`place`), so a stop in between loses nothing; `linked` matches files and details again on load. `StoppedTest` stops at every write; extend it with every new change.
 - `Files.write` goes through a hidden part file with a random name and `Files.move` never overwrites. Never write into the folder another way. Phone storage can't replace in one step: `DocumentTree` moves the old file aside as `.<name>.dm-replaced`, and `list` puts it back. Android 9 renames a file and then throws `FileNotFoundException` all the same.
+- ML Kit reports usage to Google through `datatransport`. The manifest removes `TransportBackendDiscovery`, so there is nothing to send with; check the merged manifest after an ML Kit update.
 - R8 full mode strips ML Kit's `ComponentRegistrar` constructors and smbj's `@Handler` event methods; keep the rules in `android/proguard-rules.pro`.
 - pdfbox-android brings `bcprov-jdk15to18`, smbj `bcprov-jdk18on`; the first is excluded in `android/build.gradle.kts`.
 - WebDAV: Apache answers a folder URL without trailing slash with 301, and OkHttp turns the redirected MOVE/DELETE into a GET; `WebDav` looks the type up first.
