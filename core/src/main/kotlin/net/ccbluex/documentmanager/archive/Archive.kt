@@ -1,7 +1,11 @@
 package net.ccbluex.documentmanager.archive
 
+import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * @agent claude-opus-5-5
@@ -19,6 +23,13 @@ public interface Archive {
 
     public suspend fun original(document: Document): Original? = null
 
+    public suspend fun copy(document: Document, to: File) {
+        val bytes = read(document)
+        withContext(Dispatchers.IO) { to.writeBytes(bytes) }
+    }
+
+    public suspend fun current(document: Document): Document = document
+
     public suspend fun save(
         project: List<String>,
         details: Details,
@@ -31,6 +42,8 @@ public interface Archive {
         pdf: ByteArray? = null,
         change: (Details) -> Details = { it },
     ): Document
+
+    public suspend fun replace(document: Document, pdf: File): Document = update(document, pdf.whole())
 
     public suspend fun move(document: Document, project: List<String>): Document
 
@@ -50,3 +63,16 @@ public class DocumentGoneException(path: String) : FileNotFoundException(path)
 
 /** @agent claude-opus-5-6 */
 public class Original(public val name: String, public val bytes: ByteArray)
+
+/** @agent claude-opus-5-6 */
+public class TooLargeException(name: String) : IOException("$name doesn't fit into memory")
+
+/** @agent claude-opus-5-6 */
+public suspend fun File.whole(): ByteArray =
+    withContext(Dispatchers.IO) {
+        if (length() > Runtime.getRuntime().maxMemory() / 3) throw TooLargeException(name)
+        readBytes()
+    }
+
+/** @agent claude-opus-5-6 */
+public class DocumentChangedException(path: String) : IOException("$path was changed somewhere else")

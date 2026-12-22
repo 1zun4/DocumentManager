@@ -1,6 +1,13 @@
 package net.ccbluex.documentmanager.archive
 
-/** @agent claude-opus-5-5 */
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public interface Files {
     public val name: String
 
@@ -8,7 +15,14 @@ public interface Files {
 
     public suspend fun read(path: String): ByteArray
 
+    public suspend fun copy(path: String, to: File) {
+        val bytes = read(path)
+        withContext(Dispatchers.IO) { to.writeBytes(bytes) }
+    }
+
     public suspend fun write(path: String, bytes: ByteArray)
+
+    public suspend fun write(path: String, from: File): Unit = write(path, from.whole())
 
     public suspend fun createFolder(path: String)
 

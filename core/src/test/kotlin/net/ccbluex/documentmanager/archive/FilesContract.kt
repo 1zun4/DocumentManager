@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.archive
 
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID
@@ -29,6 +30,14 @@ abstract class FilesContract {
         assertEquals(Entry(path, 5, entry.modified), entry)
         assertTrue(abs(entry.modified - System.currentTimeMillis()) < 3_600_000, "modified ${entry.modified}")
         assertContentEquals("first".toByteArray(), read(path))
+        val copy = File.createTempFile("copy", ".pdf").apply { writeText("something longer") }
+        copy(path, copy)
+        assertEquals("first", copy.readText())
+        write("$folder/b.pdf", copy)
+        assertContentEquals("first".toByteArray(), read("$folder/b.pdf"))
+        delete("$folder/b.pdf")
+        assertFailsWith<FileNotFoundException> { copy("$folder/missing.pdf", copy) }
+        copy.delete()
         assertTrue(Entry(folder, isFolder = true) in list("").map { it.copy(modified = 0) })
     }
 

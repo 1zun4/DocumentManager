@@ -14,8 +14,10 @@ import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.common.SMBRuntimeException
 import com.hierynomus.smbj.share.DiskShare
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.OutputStream
 import java.util.EnumSet
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -61,20 +63,17 @@ public class Share(
         }
 
     override suspend fun read(path: String): ByteArray =
-        access(path) { disk ->
-            disk
-                .openFile(
-                    path,
-                    EnumSet.of(AccessMask.GENERIC_READ),
-                    null,
-                    SMB2ShareAccess.ALL,
-                    SMB2CreateDisposition.FILE_OPEN,
-                    null,
-                )
-                .use { file -> ByteArrayOutputStream().also { file.read(it) }.toByteArray() }
-        }
+        access(path) { disk -> ByteArrayOutputStream().also { disk.read(path, it) }.toByteArray() }
 
-    override suspend fun write(path: String, bytes: ByteArray): Unit =
+    override suspend fun copy(path: String, to: File): Unit =
+        access(path) { disk -> to.outputStream().use { disk.read(path, it) } }
+
+    override suspend fun write(path: String, bytes: ByteArray): Unit = write(path) { it.write(bytes) }
+
+    override suspend fun write(path: String, from: File): Unit =
+        write(path) { to -> from.inputStream().use { it.copyTo(to) } }
+
+    private suspend fun write(path: String, fill: (OutputStream) -> Unit): Unit =
         access(path) { disk ->
             disk
                 .openFile(
@@ -86,7 +85,7 @@ public class Share(
                     null,
                 )
                 .use { file ->
-                    file.write(bytes, 0)
+                    file.outputStream.use(fill)
                     file.rename(path.replace('/', '\\'), true)
                 }
         }
@@ -167,6 +166,18 @@ public class Share(
         } catch (_: TransportException) {
             block(connect())
         }
+    }
+
+    private fun DiskShare.read(path: String, to: OutputStream) {
+        openFile(
+                path,
+                EnumSet.of(AccessMask.GENERIC_READ),
+                null,
+                SMB2ShareAccess.ALL,
+                SMB2CreateDisposition.FILE_OPEN,
+                null,
+            )
+            .use { it.read(to) }
     }
 
     private fun connect(): DiskShare {
