@@ -1,6 +1,7 @@
 package net.ccbluex.documentmanager.archive
 
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -36,3 +37,17 @@ public data class Entry(val path: String, val size: Long = 0, val modified: Long
     public val name: String
         get() = path.substringAfterLast('/')
 }
+
+/** @agent claude-opus-5-6 */
+internal suspend fun Files.sweep(listed: List<Entry>) {
+    val newest = listed.maxOfOrNull { it.modified } ?: return
+    listed
+        .filter { part.matches(it.name) && it.modified in 1..<newest - 24 * 60 * 60 * 1000 }
+        .forEach { leftover ->
+            try {
+                delete(leftover.path)
+            } catch (_: IOException) {}
+        }
+}
+
+private val part = Regex("""\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.part""")

@@ -279,6 +279,25 @@ class FolderArchiveTest {
     }
 
     @Test
+    fun `clears away what a killed save left, but nothing that may still be written`() = runBlocking {
+        archive.delete(archive.save(listOf("Wohnung"), titled("Alt"), byteArrayOf(1)))
+        val saved = archive.save(listOf("Wohnung"), bill, byteArrayOf(1))
+        val old = listOf("", "Wohnung/", ".trash/", ".document-manager/").map { "$it.${UUID.randomUUID()}.part" }
+        val young = "Wohnung/.${UUID.randomUUID()}.part"
+        val foreign = "Wohnung/.movie.part"
+        (old + young + foreign).forEach { files.write(it, byteArrayOf(1)) }
+        val aged =
+            object : Files by files {
+                override suspend fun list(path: String): List<Entry> =
+                    files.list(path).map { entry ->
+                        entry.copy(modified = if (entry.path in old + foreign) 1 else entry.modified + 2 * day)
+                    }
+            }
+        assertEquals(listOf(saved.id), archive(aged).load().documents.map { it.id })
+        assertEquals(setOf(young, foreign), files.files.keys.filter { it.endsWith(".part") }.toSet())
+    }
+
+    @Test
     fun `knows a file again that was renamed or moved outside the app`() = runBlocking {
         val bills = (1..3).map { archive.save(listOf("Strom"), titled("Rechnung $it"), byteArrayOf(it.toByte(), 0)) }
         val letter = archive.save(emptyList(), titled("Brief"), ByteArray(7))

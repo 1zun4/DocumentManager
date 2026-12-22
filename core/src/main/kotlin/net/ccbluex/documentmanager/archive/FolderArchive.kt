@@ -33,8 +33,12 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
 
     override suspend fun load(known: Contents?): Contents {
         val root = files.list("")
-        val shown = walk(root).filter { it.name.substringAfterLast('.', "").lowercase() in kinds }
+        val listed = walk(root)
+        val shown = listed.filter {
+            !it.name.startsWith(".") && it.name.substringAfterLast('.', "").lowercase() in kinds
+        }
         val trash = if (root.any { it.path == TRASH }) files.list(TRASH) else emptyList()
+        files.sweep(listed + trash)
         val all = (shown + trash).associateBy { it.path }
         val stored = register.load(root.any { it.path == Register.FOLDER }, known)
         headings =
@@ -200,9 +204,8 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         val found = mutableListOf<Entry>()
         var level = root
         while (level.isNotEmpty()) {
-            val children = level.filterNot { it.name.startsWith(".") }
-            found += children.filterNot { it.isFolder }
-            level = children.filter { it.isFolder }.mapAtOnce { files.list(it.path) }.flatten()
+            found += level.filterNot { it.isFolder }
+            level = level.filter { it.isFolder && !it.name.startsWith(".") }.mapAtOnce { files.list(it.path) }.flatten()
         }
         return found
     }
