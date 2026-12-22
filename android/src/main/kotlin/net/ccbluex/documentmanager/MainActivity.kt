@@ -161,7 +161,9 @@ private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Bool
                 entry<Screen.Settings> { SettingsScreen(open = backStack::open, back = backStack::back) }
                 entry<Screen.AddLibrary> { AddLibraryScreen(it.kind, done = backStack::added, back = backStack::back) }
                 entry<Screen.EditLibrary> { EditLibraryScreen(it.id, back = backStack::back) }
-                entry<Screen.Search> { SearchScreen(it.library, open = backStack::open, back = backStack::back) }
+                entry<Screen.Search> {
+                    SearchScreen(it.library, it.sender, open = backStack::open, back = backStack::back)
+                }
                 entry<Screen.Unpaid> { UnpaidScreen(it.library, open = backStack::open, back = backStack::back) }
                 entry<Screen.Trash> { TrashScreen(it.library, open = backStack::open, back = backStack::back) }
                 entry<Screen.Project> {

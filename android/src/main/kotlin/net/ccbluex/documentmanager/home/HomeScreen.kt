@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -464,7 +465,7 @@ fun DocumentItem(
             }
         },
         leadingContent = { Tile(if (document.isPdf) Icons.Outlined.Description else Icons.Outlined.Image) },
-        trailingContent = details.payment?.let { payment -> { Due(payment, document.details.isPaid) } },
+        trailingContent = details.payment?.let { payment -> { Due(payment, details.isPaid, details.paidOn) } },
     ) {
         Text(document.title)
     }
@@ -475,17 +476,19 @@ fun DocumentItem(
  * @agent claude-opus-5-6
  */
 @Composable
-private fun Due(payment: Payment, isPaid: Boolean) {
+private fun Due(payment: Payment, isPaid: Boolean, paidOn: LocalDate?) {
     val due = payment.due
-    Column(horizontalAlignment = Alignment.End) {
+    Column(Modifier.widthIn(max = 128.dp), horizontalAlignment = Alignment.End) {
         payment.amount?.let { Text(it.formatted(), style = MaterialTheme.typography.bodyMedium.figures) }
         Row {
             when {
                 isPaid ->
                     Text(
-                        stringResource(R.string.payment_paid),
-                        style = MaterialTheme.typography.labelSmall,
+                        paidOn?.let { stringResource(R.string.payment_paid_on, it.formatted()) }
+                            ?: stringResource(R.string.payment_paid),
+                        style = MaterialTheme.typography.labelSmall.figures,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
                     )
                 due != null ->
                     Text(
@@ -497,6 +500,7 @@ private fun Due(payment: Payment, isPaid: Boolean) {
                             } else {
                                 MaterialTheme.colorScheme.tertiary
                             },
+                        textAlign = TextAlign.End,
                     )
             }
         }

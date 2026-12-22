@@ -230,8 +230,6 @@ class Shelf(
         }
     }
 
-    suspend fun search(query: String): List<Document> = archive.search(query, state.value ?: Contents())
-
     private suspend fun <T> edit(block: suspend () -> T): T =
         try {
             withContext(NonCancellable) { block() }

@@ -1,0 +1,79 @@
+package net.ccbluex.documentmanager.home
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import net.ccbluex.documentmanager.App
+import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.archive.Filter
+import net.ccbluex.documentmanager.archive.Results
+import net.ccbluex.documentmanager.archive.search
+import net.ccbluex.documentmanager.library.LibraryModel
+import net.ccbluex.documentmanager.library.describe
+import net.ccbluex.documentmanager.payment.contents
+
+/** @agent claude-opus-5-6 */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchModel(app: App, library: String) : LibraryModel(app, library) {
+    private val contents = shelf.filterNotNull().flatMapLatest(app::contents).filterNotNull()
+    private val words = MutableStateFlow("")
+    private val filter = MutableStateFlow(Filter())
+
+    var isBusy by mutableStateOf(false)
+        private set
+
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    val results: StateFlow<Results?> =
+        words
+            .flatMapLatest { words ->
+                combine(contents, filter, found(words)) { contents, filter, found ->
+                    contents.search(words, filter, found)
+                }
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun search(words: String, filter: Filter) {
+        this.words.value = words.trim()
+        this.filter.value = filter
+    }
+
+    private fun found(words: String): Flow<Set<String>> =
+        contents.mapLatest { ask(words) }.filterNotNull().onStart { emit(emptySet()) }.distinctUntilChanged()
+
+    private suspend fun ask(words: String): Set<String>? {
+        if (words.isEmpty()) {
+            problem = null
+            return null
+        }
+        delay(300)
+        isBusy = true
+        return try {
+            opening.await()?.archive?.search(words).also { problem = null }
+        } catch (e: IOException) {
+            problem = app.getString(R.string.search_titles_only, describe(app, e))
+            null
+        } finally {
+            isBusy = false
+        }
+    }
+}

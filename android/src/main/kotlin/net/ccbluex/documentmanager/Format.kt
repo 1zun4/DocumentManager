@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Currency
 import net.ccbluex.documentmanager.payment.Amount
+import net.ccbluex.documentmanager.payment.sums
 
 /**
  * @agent claude-opus-5-5
@@ -22,11 +23,7 @@ fun Amount.number(): String =
     if (DecimalFormatSymbols.getInstance().decimalSeparator == ',') plain.replace('.', ',') else plain
 
 /** @agent claude-opus-5-6 */
-fun List<Amount>.total(): String = groupBy {
-    it.currency
-}
-    .map { (currency, amounts) -> Amount(amounts.sumOf { it.cents }, currency).formatted() }
-    .joinToString(" + ")
+fun List<Amount>.total(): String = sums().joinToString(" + ") { it.formatted() }
 
 /** @agent claude-opus-5-5 */
 fun LocalDate.formatted(): String = format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))

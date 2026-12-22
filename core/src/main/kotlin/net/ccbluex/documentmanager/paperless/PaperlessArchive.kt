@@ -117,8 +117,7 @@ public class PaperlessArchive(
 
     override suspend fun group(project: List<String>, heading: String?): Unit = Unit
 
-    override suspend fun search(query: String, contents: Contents): List<Item> =
-        paperless.search(query).mapNotNull { contents.document(it.toString()) }
+    override suspend fun search(query: String): Set<String> = paperless.search(query).map { it.toString() }.toSet()
 
     private suspend fun documents(): List<Document> {
         val known = journal.read().documents.associateBy { it.id }
