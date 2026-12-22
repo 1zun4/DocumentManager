@@ -25,6 +25,7 @@ public data class Document(
     val modified: Long = 0,
     val deleted: Long? = null,
     val revision: String? = null,
+    val progress: Progress? = null,
 ) {
     public val path: String
         get() = (project + name).joinToString("/")
@@ -70,6 +71,13 @@ public data class Document(
 
 /** @agent claude-opus-5-6 */
 private fun day(time: Long): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
+
+/** @agent claude-opus-5-6 */
+@Serializable
+public enum class Progress {
+    WAITING,
+    REFUSED,
+}
 
 /** @agent claude-opus-5-5 */
 public data class Project(val path: List<String>, val count: Int, val heading: String?) {

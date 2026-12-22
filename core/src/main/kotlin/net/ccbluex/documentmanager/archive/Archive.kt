@@ -17,6 +17,8 @@ public interface Archive {
 
     public suspend fun read(document: Document): ByteArray
 
+    public suspend fun original(document: Document): Original? = null
+
     public suspend fun save(
         project: List<String>,
         details: Details,
@@ -45,3 +47,6 @@ public interface Archive {
 
 /** @agent claude-opus-5-6 */
 public class DocumentGoneException(path: String) : FileNotFoundException(path)
+
+/** @agent claude-opus-5-6 */
+public class Original(public val name: String, public val bytes: ByteArray)

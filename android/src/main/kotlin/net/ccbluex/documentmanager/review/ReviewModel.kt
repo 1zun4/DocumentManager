@@ -518,7 +518,7 @@ class ReviewModel(
                     shelf.save(item.project.orEmpty(), details(item), pdf, key)
                 } catch (e: IOException) {
                     if (shelf.library.location is Location.Phone) throw e
-                    app.outbox.add(shelf.library.id, item.project.orEmpty(), details(item), pdf, key)
+                    app.outbox.add(shelf.library.id, item.project.orEmpty(), details(item), pdf, key, e)
                 }
             } catch (_: IOException) {
                 return items.drop(index)

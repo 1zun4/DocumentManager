@@ -38,6 +38,7 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
     private val edits = AtomicInteger()
     private val caching = Mutex()
     private var writing: Job? = null
+    private var following: Job? = null
 
     val contents: StateFlow<Contents?> = state.asStateFlow()
 
@@ -160,12 +161,27 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
         edits.incrementAndGet()
         state.update { transform(it ?: Contents()) }
         write()
+        follow()
     }
 
     private fun publish(contents: Contents) {
         state.value = contents
         write()
+        follow()
     }
+
+    @Synchronized
+    private fun follow() {
+        if (following?.isActive == true || !isWaiting()) return
+        following = scope.launch {
+            while (isWaiting()) {
+                delay(30_000)
+                refresh()
+            }
+        }
+    }
+
+    private fun isWaiting(): Boolean = state.value?.documents.orEmpty().any { it.progress == Progress.WAITING }
 
     private fun read(): Contents? =
         try {

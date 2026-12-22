@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -115,7 +116,12 @@ class App : Application() {
                     )
                 FolderArchive(if (location.folder.isEmpty()) share else Subfolder(share, location.folder))
             }
-            is Location.Paperless -> PaperlessArchive(Paperless(location.url, location.token, http), library.name)
+            is Location.Paperless ->
+                PaperlessArchive(
+                    Paperless(location.url, location.token, http),
+                    library.name,
+                    File(filesDir, "libraries/${library.id}.paperless.json"),
+                )
         }
 
     @Synchronized

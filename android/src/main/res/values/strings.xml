@@ -41,6 +41,7 @@
 
     <string name="document_gone">This document was moved or deleted somewhere else.</string>
     <string name="document_failed">This document can\'t be shown.</string>
+    <string name="document_other_app">This kind of file can\'t be shown here. Open it with another app from the menu.</string>
     <string name="document_open_with">Open with another app</string>
     <string name="contact_link">Link contact</string>
     <string name="contact_remove">Remove contact</string>
@@ -250,6 +251,14 @@
     <string name="library_remove_text">The documents stay where they are. The app only forgets this library.</string>
     <string name="library_lost">This library can\'t be opened anymore. Add it again in Settings.</string>
     <string name="library_unavailable">This library can\'t be reached right now.</string>
+    <string name="server_working">The server is still working on this document.</string>
+    <string name="change_waiting">The server is still working on your change</string>
+    <string name="change_refused">The server didn\'t accept your last change</string>
+    <string name="refused">The server didn\'t accept this document.</string>
+    <string name="refused_duplicate">This document is already in the library or in its trash.</string>
+    <string name="refused_too_large">This document is too large for the server.</string>
+    <string name="refused_not_allowed">Your account on the server isn\'t allowed to do this.</string>
+    <string name="refused_full">The server has no space left.</string>
     <string name="library_missing_folder">This folder doesn\'t exist.</string>
     <string name="setup_address">Address</string>
     <string name="setup_username">User name</string>

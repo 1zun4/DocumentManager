@@ -20,6 +20,7 @@ import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.document.local
+import net.ccbluex.documentmanager.document.original
 import net.ccbluex.documentmanager.document.share
 import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.payment.contents
@@ -62,7 +63,7 @@ class ProjectModel(private val app: App, library: String, val path: List<String>
 
     fun share(context: Context) = attempt {
         val shelf = shelf ?: return@attempt
-        share(context, chosen().map { shelf.local(app, it) })
+        share(context, chosen().map { shelf.original(app, it) ?: shelf.local(app, it) })
         clear()
     }
 

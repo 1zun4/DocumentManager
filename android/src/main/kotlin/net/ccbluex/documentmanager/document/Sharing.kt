@@ -12,22 +12,44 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.MainActivity
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.scan.isPdf
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 suspend fun Shelf.local(context: Context, document: Document): Uri {
     uri(document)?.let {
         return it
     }
-    val file = File(context.cacheDir, "shared/${document.id.hashCode().toUInt()}/${document.name}")
-    if (!file.exists() || file.length() != document.size) {
-        val bytes = read(document)
-        withContext(Dispatchers.IO) {
-            file.parentFile?.mkdirs()
-            file.writeBytes(bytes)
-        }
-    }
-    return FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val folder = File(context.cacheDir, "shared/${document.id.hashCode().toUInt()}")
+    val file = File(folder, document.name)
+    if (file.exists() && file.length() == document.size) return provided(context, file)
+    val bytes = read(document)
+    val isRenamed = !document.isPdf && isPdf(bytes.inputStream())
+    val name = if (isRenamed) "${document.name.substringBeforeLast('.')}.pdf" else document.name
+    return stored(context, File(folder, name), bytes)
 }
+
+/** @agent claude-opus-5-6 */
+suspend fun Shelf.original(context: Context, document: Document): Uri? {
+    val original = archive.original(document) ?: return null
+    val folder = File(context.cacheDir, "shared/${document.id.hashCode().toUInt()}/original")
+    return stored(context, File(folder, File(original.name).name.ifBlank { document.name }), original.bytes)
+}
+
+/** @agent claude-opus-5-6 */
+private suspend fun stored(context: Context, file: File, bytes: ByteArray): Uri {
+    withContext(Dispatchers.IO) {
+        file.parentFile?.mkdirs()
+        file.writeBytes(bytes)
+    }
+    return provided(context, file)
+}
+
+/** @agent claude-opus-5-6 */
+private fun provided(context: Context, file: File): Uri =
+    FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 
 /** @agent claude-opus-5-5 */
 fun share(context: Context, uris: List<Uri>, title: String? = null) {

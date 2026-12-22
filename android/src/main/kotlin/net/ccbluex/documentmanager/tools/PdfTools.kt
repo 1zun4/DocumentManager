@@ -17,16 +17,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.document.share
 import net.ccbluex.documentmanager.library.describe
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 fun PdfTools(library: String, ids: List<String>, back: () -> Unit, moved: (String, String) -> Unit) {
     val context = LocalContext.current
@@ -55,7 +60,15 @@ fun PdfTools(library: String, ids: List<String>, back: () -> Unit, moved: (Strin
             }
             is ToolResult.SaveAsNew -> {
                 val source = documents.firstOrNull() ?: return
-                result.documents.forEach { made -> shelf.save(source.project, details(source, made.title), made.pdf) }
+                result.documents.forEach { made ->
+                    val key = UUID.randomUUID().toString()
+                    val details = details(source, made.title)
+                    try {
+                        shelf.save(source.project, details, made.pdf, key)
+                    } catch (e: StillWorkingException) {
+                        app.outbox.add(shelf.library.id, source.project, details, made.pdf, key, e)
+                    }
+                }
             }
             is ToolResult.Share -> {
                 val folder = File(app.cacheDir, "shared/tools").apply { mkdirs() }

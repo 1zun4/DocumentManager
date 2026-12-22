@@ -23,6 +23,7 @@ public enum class Field(public val label: String, public val dataType: String) {
     BIC("BIC", "string"),
     AMOUNT("Amount", "monetary"),
     REFERENCE("Reference", "string"),
+    REFERENCE_REST("Reference, continued", "string"),
     DUE("Due date", "date"),
     PAID("Paid", "boolean"),
     PAID_ON("Paid on", "date"),
@@ -44,6 +45,7 @@ public enum class Field(public val label: String, public val dataType: String) {
                 payment.bic?.let { put(BIC, JsonPrimitive(it)) }
                 payment.amount?.let { put(AMOUNT, JsonPrimitive(it.paperless)) }
                 payment.reference?.let { put(REFERENCE, JsonPrimitive(it.take(128))) }
+                payment.reference?.drop(128)?.ifEmpty { null }?.let { put(REFERENCE_REST, JsonPrimitive(it.take(128))) }
                 payment.due?.let { put(DUE, JsonPrimitive(it.toString())) }
                 put(PAID, JsonPrimitive(paid ?: false))
                 paidOn?.takeIf { paid == true }?.let { put(PAID_ON, JsonPrimitive(it.toString())) }
@@ -66,18 +68,16 @@ public class Fields(private val ids: Map<Field, Int>) {
         values.mapNotNull { (field, value) -> ids[field]?.let { it to value } }.toMap()
 
     public fun payment(document: Document): Payment? {
-        val iban = text(document, Field.IBAN)?.let(Iban::parse)
-        val amount = text(document, Field.AMOUNT)?.let(Amount::paperless)
-        val recipient = text(document, Field.RECIPIENT)
-        if (iban == null && amount == null && recipient == null) return null
-        return Payment(
-            recipient = recipient.orEmpty(),
-            iban = iban,
-            bic = text(document, Field.BIC),
-            amount = amount,
-            reference = text(document, Field.REFERENCE),
-            due = text(document, Field.DUE)?.let(::date),
-        )
+        val payment =
+            Payment(
+                recipient = text(document, Field.RECIPIENT).orEmpty(),
+                iban = text(document, Field.IBAN)?.let(Iban::parse),
+                bic = text(document, Field.BIC),
+                amount = text(document, Field.AMOUNT)?.let(Amount::paperless),
+                reference = text(document, Field.REFERENCE)?.plus(text(document, Field.REFERENCE_REST).orEmpty()),
+                due = text(document, Field.DUE)?.let(::date),
+            )
+        return payment.takeIf { it != Payment(recipient = "", iban = null) }
     }
 
     public fun contact(document: Document): Contact? = text(document, Field.CONTACT)?.let(Contact::parse)
@@ -115,15 +115,10 @@ public class Fields(private val ids: Map<Field, Int>) {
                     .toMap()
             )
 
-        public suspend fun of(paperless: Paperless): Fields {
-            val existing = paperless.customFields()
-            val ids =
-                Field.entries.associateWith { field ->
-                    existing
-                        .firstOrNull { it.name.equals(field.label, ignoreCase = true) && it.dataType == field.dataType }
-                        ?.id ?: paperless.createCustomField(field.label, field.dataType).id
-                }
-            return Fields(ids)
+        public suspend fun of(paperless: Paperless, needed: Collection<Field> = Field.entries): Fields {
+            val found = of(paperless.customFields())
+            val missing = needed.filter { found.id(it) == null }
+            return Fields(found.ids + missing.associateWith { paperless.createCustomField(it.label, it.dataType).id })
         }
     }
 }

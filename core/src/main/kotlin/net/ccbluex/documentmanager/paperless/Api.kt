@@ -2,6 +2,7 @@ package net.ccbluex.documentmanager.paperless
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
 import okhttp3.ResponseBody
@@ -20,9 +21,11 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 import retrofit2.http.Streaming
 
-/** @agent claude-opus-5-5 */
-@Serializable
-internal data class Listing<T>(val count: Int = 0, val next: String? = null, val results: List<T> = emptyList())
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+@Serializable internal data class Listing<T>(val count: Int = 0, val next: String? = null, val results: List<T>)
 
 /** @agent claude-opus-5-5 */
 @Serializable internal data class NewTag(val name: String, val parent: Int? = null)
@@ -38,6 +41,12 @@ internal data class Listing<T>(val count: Int = 0, val next: String? = null, val
 
 /** @agent claude-opus-5-5 */
 @Serializable internal data class TrashAction(val documents: List<Int>, val action: String)
+
+/** @agent claude-opus-5-6 */
+@Serializable internal data class TrashResult(val result: String)
+
+/** @agent claude-opus-5-6 */
+@Serializable internal data class NewNote(val note: String)
 
 /**
  * @agent claude-opus-5-5
@@ -69,22 +78,31 @@ internal interface Api {
 
     @GET("api/documents/") suspend fun documents(@QueryMap filters: Map<String, String>): Listing<Document>
 
-    @GET("api/documents/{id}/") suspend fun document(@Path("id") id: Int): Document
+    @GET("api/documents/{id}/")
+    suspend fun document(@Path("id") id: Int, @Query("full_perms") permissions: Boolean = true): Document
 
     @PATCH("api/documents/{id}/") suspend fun update(@Path("id") id: Int, @Body changes: JsonObject): Document
 
     @GET("api/documents/{id}/suggestions/") suspend fun suggestions(@Path("id") id: Int): Suggestions
 
-    @Streaming @GET("api/documents/{id}/download/") suspend fun download(@Path("id") id: Int): ResponseBody
+    @Streaming
+    @GET("api/documents/{id}/download/")
+    suspend fun download(@Path("id") id: Int, @Query("original") original: Boolean?): Response<ResponseBody>
 
     @Multipart @POST("api/documents/post_document/") suspend fun upload(@Part parts: List<MultipartBody.Part>): String
 
-    @GET("api/tasks/") suspend fun tasks(@Query("task_id") id: String): Listing<Task>
+    @Multipart
+    @POST("api/documents/{id}/update_version/")
+    suspend fun addVersion(@Path("id") id: Int, @Part document: MultipartBody.Part): String
+
+    @POST("api/documents/{id}/notes/") suspend fun addNote(@Path("id") id: Int, @Body note: NewNote): List<Note>
+
+    @GET("api/tasks/") suspend fun tasks(@Query("task_id") id: String): JsonElement
 
     @DELETE("api/documents/{id}/") suspend fun delete(@Path("id") id: Int): Response<Unit>
 
     @GET("api/trash/")
-    suspend fun trashed(@Query("page") page: Int, @Query("page_size") size: Int = 100): Listing<Document>
+    suspend fun trashed(@Query("page") page: Int, @Query("page_size") size: Int = 1000): Listing<Document>
 
-    @POST("api/trash/") suspend fun trash(@Body action: TrashAction): Response<Unit>
+    @POST("api/trash/") suspend fun trash(@Body action: TrashAction): TrashResult
 }
