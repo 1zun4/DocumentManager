@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
@@ -26,20 +25,23 @@ import net.ccbluex.documentmanager.edit.Transfer
 import net.ccbluex.documentmanager.payment.Invoice
 import net.ccbluex.documentmanager.pdf.LockedPdfException
 import net.ccbluex.documentmanager.pdf.Page as PdfPage
+import net.ccbluex.documentmanager.pdf.Recognition
 import net.ccbluex.documentmanager.pdf.ScannedPage
 import net.ccbluex.documentmanager.pdf.WrongPasswordException
 import net.ccbluex.documentmanager.pdf.append
 import net.ccbluex.documentmanager.pdf.arrange
 import net.ccbluex.documentmanager.pdf.attachments
+import net.ccbluex.documentmanager.pdf.isScanned
 import net.ccbluex.documentmanager.pdf.merge
+import net.ccbluex.documentmanager.pdf.text
 import net.ccbluex.documentmanager.pdf.unlock
+import net.ccbluex.documentmanager.pdf.withText
 import net.ccbluex.documentmanager.scan.Page
 import net.ccbluex.documentmanager.scan.Recognizer
 import net.ccbluex.documentmanager.scan.fingerprint
 import net.ccbluex.documentmanager.scan.isPdf
 import net.ccbluex.documentmanager.scan.pages
 import net.ccbluex.documentmanager.scan.split
-import net.ccbluex.documentmanager.scan.writePdf
 import net.ccbluex.documentmanager.settings.Location
 import net.ccbluex.documentmanager.settings.Settings
 import net.ccbluex.documentmanager.sorting.Catalog
@@ -156,11 +158,13 @@ class ReviewModel(
         private set
 
     private var recognized: List<Page> = emptyList()
+    private var readings: List<Recognition?> = emptyList()
     private var prints: List<Long?> = emptyList()
     private val inputs = mutableListOf<File>()
     private val origins = mutableMapOf<Int, Origin>()
     private val sources = mutableMapOf<String, File>()
     private val counts = mutableMapOf<String, Int>()
+    private val texts = mutableMapOf<String, List<String>>()
     private val invoices = mutableMapOf<String, Invoice>()
     private val received = mutableListOf<Document>()
     private val waiting = ArrayDeque<Arrival>()
@@ -229,6 +233,7 @@ class ReviewModel(
 
     private suspend fun kept(arrival: Arrival, count: Int): List<Origin> {
         sources[arrival.key] = arrival.file
+        texts[arrival.key] = texts(arrival.file)
         invoice(arrival.file)?.let { invoices[arrival.key] = it }
         counts[arrival.key] = count
         return List(count) { Origin(arrival.key, it, isWhole = !arrival.isLoose) }
@@ -287,6 +292,18 @@ class ReviewModel(
         hasLeftOut = true
         isWrongPassword = false
         locked = waiting.firstOrNull()?.file?.name
+    }
+
+    private suspend fun texts(file: File): List<String> =
+        try {
+            app.pdf.text(withContext(Dispatchers.IO) { file.readBytes() })
+        } catch (_: IOException) {
+            emptyList()
+        }
+
+    private fun known(page: Int): String? {
+        val origin = origins[page] ?: return null
+        return texts[origin.source]?.getOrNull(origin.page ?: return null)?.takeUnless { it.isScanned }
     }
 
     private suspend fun invoice(file: File): Invoice? =
@@ -352,13 +369,16 @@ class ReviewModel(
         from.forEachIndexed { index, origin -> origin?.let { origins[offset + index] = it } }
         viewModelScope.launch {
             stage = Stage.READING
-            val pages =
+            val read =
                 withContext(Dispatchers.Default) {
-                        Recognizer().use { recognizer -> scanned.map { recognizer.read(app, File(it)) } }
+                    Recognizer().use { recognizer ->
+                        scanned.mapIndexed { index, path -> recognizer.read(app, File(path), known(offset + index)) }
                     }
-                    .mapIndexed { index, page ->
-                        origins[offset + index]?.let { page.from(it.source, it.isWhole) } ?: page
-                    }
+                }
+            readings = readings + read.map { it.recognition }
+            val pages = read.mapIndexed { index, reading ->
+                origins[offset + index]?.let { reading.page.from(it.source, it.isWhole) } ?: reading.page
+            }
             recognized = recognized + pages
             prints = prints + withContext(Dispatchers.Default) { scanned.map(::fingerprint) }
             if (target != null) {
@@ -482,8 +502,7 @@ class ReviewModel(
         target?.let { document ->
             return try {
                 val pdf = shelf.read(document)
-                val pages = items.flatMap { it.pages }.map { File(files[it]).readBytes() }
-                shelf.update(document, document.details, app.pdf.append(pdf, pages.map { ScannedPage(it) }))
+                shelf.update(document, document.details, app.pdf.append(pdf, scans(items.flatMap { it.pages })))
                 emptyList()
             } catch (_: IOException) {
                 items
@@ -491,7 +510,7 @@ class ReviewModel(
         }
         items.forEachIndexed { index, item ->
             try {
-                val pdf = withContext(Dispatchers.IO) { original(item) } ?: pdf(item)
+                val pdf = withContext(Dispatchers.IO) { original(item) }?.let { readable(it, item.pages) } ?: pdf(item)
                 try {
                     shelf.save(item.project.orEmpty(), details(item), pdf)
                 } catch (e: IOException) {
@@ -534,14 +553,20 @@ class ReviewModel(
     private fun source(page: Int): File? = origins[page]?.source?.let(sources::get)
 
     private suspend fun part(pages: List<Int>): ByteArray {
-        val source =
-            source(pages.first())
-                ?: return withContext(Dispatchers.IO) {
-                    val images = pages.map { File(files[it]).readBytes() }
-                    ByteArrayOutputStream().also { writePdf(images, it) }.toByteArray()
-                }
+        val source = source(pages.first()) ?: return app.pdf.append(null, scans(pages))
         val pdf = withContext(Dispatchers.IO) { source.readBytes() }
-        return app.pdf.arrange(pdf, pages.mapNotNull { origins[it]?.page }.map { PdfPage(it) })
+        return readable(app.pdf.arrange(pdf, pages.mapNotNull { origins[it]?.page }.map { PdfPage(it) }), pages)
+    }
+
+    private suspend fun scans(pages: List<Int>): List<ScannedPage> =
+        withContext(Dispatchers.IO) {
+            pages.map { ScannedPage(File(files[it]).readBytes(), readings[it]?.lines.orEmpty()) }
+        }
+
+    private suspend fun readable(pdf: ByteArray, pages: List<Int>): ByteArray {
+        val texts = texts[origins[pages.first()]?.source].orEmpty()
+        val read = pages.withIndex().mapNotNull { (index, page) -> readings[page]?.let { index to it } }.toMap()
+        return if (texts.all { it.isBlank() } && read.isNotEmpty()) app.pdf.withText(pdf, read) else pdf
     }
 
     private fun details(item: Item): Details =

@@ -3,6 +3,7 @@ package net.ccbluex.documentmanager.pdf
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
 import android.media.ExifInterface
@@ -27,9 +28,13 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -44,8 +49,29 @@ enum class Paper(val width: Float, val height: Float) {
     LEGAL(612f, 1008f),
 }
 
-/** @agent claude-opus-5-5 */
-data class TextLine(val text: String, val box: Rect)
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+data class TextLine(val text: String, val words: List<Word>) {
+    constructor(
+        text: String,
+        box: Rect,
+    ) : this(
+        text,
+        listOf(
+            Word(
+                text,
+                start = PointF(box.left.toFloat(), box.bottom.toFloat()),
+                end = PointF(box.right.toFloat(), box.bottom.toFloat()),
+                height = box.height().toFloat(),
+            )
+        ),
+    )
+}
+
+/** @agent claude-opus-5-6 */
+data class Word(val text: String, val start: PointF, val end: PointF, val height: Float)
 
 /** @agent claude-opus-5-5 */
 class ScannedPage(val jpeg: ByteArray, val lines: List<TextLine> = emptyList())
@@ -201,25 +227,35 @@ internal fun PDDocument.addImagePage(image: PDImageXObject, width: Float, height
         }
     }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 internal fun PDPage.writeText(document: PDDocument, font: PDFont, lines: List<TextLine>, scale: Float) {
     stamp(document) { size ->
         beginText()
         setRenderingMode(RenderingMode.NEITHER)
-        lines.forEach { line ->
-            val text = font.printable(line.text).trim()
-            val box = line.box
-            if (text.isEmpty() || box.width() <= 0 || box.height() <= 0) return@forEach
-            val fontSize = box.height() * scale
-            val width = font.getStringWidth(text) / 1000 * fontSize
-            if (width <= 0f) return@forEach
-            setFont(font, fontSize)
-            setHorizontalScaling(box.width() * scale / width * 100)
-            setTextMatrix(
-                Matrix.getTranslateInstance(box.left * scale, size.height - box.bottom * scale + fontSize / 5)
-            )
-            showText(text)
-        }
+        lines
+            .flatMap { it.words }
+            .forEach { word ->
+                val text = font.printable(word.text).trim()
+                val across = word.end.x - word.start.x
+                val up = word.start.y - word.end.y
+                val fontSize = word.height * scale
+                val width = font.getStringWidth(text) / 1000 * fontSize
+                if (text.isEmpty() || width <= 0f || hypot(across, up) <= 0f) return@forEach
+                val angle = atan2(up, across).takeIf { abs(it) > 0.1f } ?: 0f
+                setFont(font, fontSize)
+                setHorizontalScaling(hypot(across, up) * scale / width * 100)
+                setTextMatrix(
+                    Matrix.getRotateInstance(
+                        angle.toDouble(),
+                        word.start.x * scale - sin(angle) * fontSize / 5,
+                        size.height - word.start.y * scale + cos(angle) * fontSize / 5,
+                    )
+                )
+                showText("$text ")
+            }
         endText()
     }
 }
