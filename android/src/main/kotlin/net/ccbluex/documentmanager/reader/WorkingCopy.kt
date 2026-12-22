@@ -1,6 +1,14 @@
 package net.ccbluex.documentmanager.reader
 
 import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.ext.SdkExtensions
+import androidx.pdf.EditablePdfDocument
+import androidx.pdf.PdfDocument
+import androidx.pdf.RenderParams
+import androidx.pdf.SandboxedPdfLoader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -9,12 +17,15 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.pdf.burnMarks
 
 /** @agent claude-opus-5-6 */
 internal class Marked(val file: File, val notes: List<StickyNote>, val underlines: List<Area>)
 
 /** @agent claude-opus-5-6 */
 internal class WorkingCopy(private val context: Context) {
+    private val loader = SandboxedPdfLoader(context)
+
     var file: File? = null
         private set
 
@@ -46,9 +57,49 @@ internal class WorkingCopy(private val context: Context) {
         return marked
     }
 
-    suspend fun <T> read(block: (PDDocument) -> T): T? {
-        val file = file ?: return null
-        return withContext(Dispatchers.IO) {
+    suspend fun open(copy: File): PdfDocument {
+        val shown = shown(copy)
+        try {
+            val descriptor =
+                withContext(Dispatchers.IO) { ParcelFileDescriptor.open(shown, ParcelFileDescriptor.MODE_READ_ONLY) }
+            val opened =
+                loader.openDocument(
+                    uri = Uri.fromFile(shown),
+                    fileDescriptor = descriptor,
+                    password = null,
+                    renderParams =
+                        RenderParams(
+                            RenderParams.RENDER_MODE_FOR_DISPLAY,
+                            RenderParams.FLAG_RENDER_TEXT_ANNOTATIONS or
+                                RenderParams.FLAG_RENDER_HIGHLIGHT_ANNOTATIONS or
+                                RenderParams.FLAG_RENDER_STAMP_ANNOTATIONS or
+                                RenderParams.FLAG_RENDER_FREETEXT,
+                            RenderParams.RENDER_FORM_CONTENT_ENABLED,
+                        ),
+                )
+            return (opened as? EditablePdfDocument)?.let(::SequentialDocument) ?: opened
+        } finally {
+            if (shown != copy) shown.delete()
+        }
+    }
+
+    private suspend fun shown(copy: File): File {
+        if (drawsMarks) return copy
+        val flat = next()
+        val isFlat =
+            read(copy) { document ->
+                if (document.isEncrypted) document.isAllSecurityToBeRemoved = true
+                document.burnMarks().also { if (it) document.save(flat) }
+            }
+        if (isFlat == true) return flat
+        flat.delete()
+        return copy
+    }
+
+    suspend fun <T> read(block: (PDDocument) -> T): T? = file?.let { read(it, block) }
+
+    private suspend fun <T> read(file: File, block: (PDDocument) -> T): T? =
+        withContext(Dispatchers.IO) {
             PDFBoxResourceLoader.init(context)
             try {
                 PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly().setTempDir(context.cacheDir)).use(block)
@@ -60,8 +111,10 @@ internal class WorkingCopy(private val context: Context) {
                 null
             }
         }
-    }
 }
+
+internal val drawsMarks: Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13
 
 /** @agent claude-opus-5-6 */
 private fun isSame(first: File, second: File): Boolean {
