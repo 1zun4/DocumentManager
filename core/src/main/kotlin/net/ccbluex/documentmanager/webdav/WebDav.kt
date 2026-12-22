@@ -14,6 +14,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Entry
 import net.ccbluex.documentmanager.archive.Files
@@ -131,7 +132,10 @@ public class WebDav(address: String, user: String, password: String, private val
         throw when {
             isRedirected -> ServiceException(SERVICE, reply.code, "The server redirected the request elsewhere")
             reply.code == 404 -> FileNotFoundException(path)
-            else -> ServiceException(SERVICE, reply.code, reply.message.ifBlank { "HTTP ${reply.code}" })
+            else -> {
+                val message = reply.message.ifBlank { "HTTP ${reply.code}" }
+                ServiceException(SERVICE, reply.code, message, refusal = Refusal.of(reply.code))
+            }
         }
     }
 

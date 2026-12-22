@@ -81,22 +81,34 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         return document(key, stored.copy(path = file.path, size = file.size), file.modified)
     }
 
-    override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Document = edit {
+    override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Document =
+        save(project, details, key, pdf.size.toLong()) { files.write(it, pdf) }
+
+    override suspend fun save(project: List<String>, details: Details, pdf: File, key: String): Document =
+        save(project, details, key, pdf.length()) { files.write(it, pdf) }
+
+    private suspend fun save(
+        project: List<String>,
+        details: Details,
+        key: String,
+        size: Long,
+        write: suspend (String) -> Unit,
+    ): Document = edit {
         require(isKey(key)) { "$key can't be a file name" }
         val now = clock()
         saved(key)?.let {
             return@edit document(key, it, now)
         }
         val folder = folder(project)
-        val part = Filed(partName(folder, key), pdf.size.toLong(), details.copy(added = details.added ?: now))
-        files.write(part.path, pdf)
+        val part = Filed(partName(folder, key), size, details.copy(added = details.added ?: now))
+        write(part.path)
         document(key, place(key, part, folder, details.fileName(LocalDate.now())), now)
     }
 
     override suspend fun update(document: Document, pdf: ByteArray?, change: (Details) -> Details): Document =
         update(document, change, pdf?.size?.toLong()) { path -> if (pdf != null) files.write(path, pdf) }
 
-    override suspend fun replace(document: Document, pdf: File): Document =
+    override suspend fun replace(document: Document, pdf: File, key: String): Document =
         update(document, { it }, pdf.length()) { files.write(it, pdf) }
 
     private suspend fun update(

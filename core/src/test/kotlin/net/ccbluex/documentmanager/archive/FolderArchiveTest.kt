@@ -65,6 +65,9 @@ class FolderArchiveTest {
         val contents = archive.load()
         assertEquals(2, contents.documents.size)
         assertEquals(bill.copy(added = now), contents.document(saved.id)?.details)
+        val pdf = File.createTempFile("scan", ".pdf").apply { writeBytes(byteArrayOf(5, 6)) }
+        val third = archive.save(emptyList(), bill, pdf, UUID.randomUUID().toString()).also { pdf.delete() }
+        assertContentEquals(byteArrayOf(5, 6), archive.read(third))
         assertEquals(listOf("Business" to 2, "Business / Telekom" to 2), contents.projects.map { it.label to it.count })
         assertContentEquals(byteArrayOf(1, 2, 3), archive.read(saved))
     }
@@ -496,8 +499,8 @@ class FolderArchiveTest {
         val current = archive.current(mine)
         assertEquals(listOf(mine.id, 2L, "Mahnung"), current.run { listOf(id, size, details.type) })
         val pdf = File.createTempFile("theirs", ".pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        assertFailsWith<DocumentChangedException> { archive.replace(mine, pdf) }
-        val replaced = archive.replace(current, pdf).also { pdf.delete() }
+        assertFailsWith<DocumentChangedException> { archive.replace(mine, pdf, "key") }
+        val replaced = archive.replace(current, pdf, "key").also { pdf.delete() }
         assertContentEquals(byteArrayOf(1, 2, 3), archive.read(mine))
         assertEquals(replaced, archive.current(mine))
     }

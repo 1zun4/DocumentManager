@@ -38,12 +38,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,7 +103,10 @@ fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditLibraryScreen(id: String, back: () -> Unit) {
@@ -112,10 +115,10 @@ fun EditLibraryScreen(id: String, back: () -> Unit) {
     val library = settings?.libraries?.firstOrNull { it.id == id } ?: return
     val shelf = app.shelves.collectAsStateWithLifecycle().value.firstOrNull { it.library.id == id }
     val contents = shelf?.contents?.collectAsStateWithLifecycle()?.value
-    val scope = rememberCoroutineScope()
     val name = rememberTextFieldState(library.name)
     var inbox by remember { mutableStateOf(library.inbox) }
     var removing by remember { mutableStateOf(false) }
+    val waiting = app.outbox.items.collectAsStateWithLifecycle(emptyList()).value.count { it.library == id }
     fun leave() {
         val renamed = name.text.toString().trim()
         app.scope.launch {
@@ -193,16 +196,16 @@ fun EditLibraryScreen(id: String, back: () -> Unit) {
         AlertDialog(
             onDismissRequest = { removing = false },
             title = { Text(stringResource(R.string.library_remove_title, library.name)) },
-            text = { Text(stringResource(R.string.library_remove_text)) },
+            text = {
+                val kept = pluralStringResource(R.plurals.library_remove_waiting, waiting, waiting)
+                val text = stringResource(R.string.library_remove_text)
+                Text(if (waiting > 0) "$text\n\n$kept" else text)
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        scope.launch {
-                            app.settings.updateData { settings ->
-                                settings.copy(libraries = settings.libraries.filterNot { it.id == id })
-                            }
-                            back()
-                        }
+                        app.scope.launch { app.remove(library) }
+                        back()
                     }
                 ) {
                     Text(stringResource(R.string.library_remove))

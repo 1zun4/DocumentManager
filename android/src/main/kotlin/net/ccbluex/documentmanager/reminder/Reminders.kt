@@ -38,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.MainActivity
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.app
@@ -196,6 +197,15 @@ private fun tag(library: String, document: String?): String = "$library/${docume
 /** @agent claude-opus-5-6 */
 fun dismiss(context: Context, library: String, document: String, about: About) {
     context.getSystemService<NotificationManager>()?.cancel(tag(library, document), about.ordinal)
+}
+
+/** @agent claude-opus-5-6 */
+suspend fun forget(app: App, library: String) {
+    app.shown.updateData { it - library }
+    val manager = app.getSystemService<NotificationManager>() ?: return
+    manager.activeNotifications
+        .filter { it.tag.orEmpty().startsWith(tag(library, null)) }
+        .forEach { manager.cancel(it.tag, it.id) }
 }
 
 /** @agent claude-opus-5-6 */

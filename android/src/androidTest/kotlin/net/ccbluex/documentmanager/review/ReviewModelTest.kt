@@ -1,0 +1,198 @@
+package net.ccbluex.documentmanager.review
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.core.graphics.createBitmap
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.UUID
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.archive.Details
+import net.ccbluex.documentmanager.archive.Pending
+import net.ccbluex.documentmanager.pdf.ScannedPage
+import net.ccbluex.documentmanager.pdf.append
+import net.ccbluex.documentmanager.pdf.protect
+import net.ccbluex.documentmanager.settings.Library
+import net.ccbluex.documentmanager.settings.Location
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** @agent claude-opus-5-6 */
+@RunWith(AndroidJUnit4::class)
+class ReviewModelTest {
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext.app
+    private val scratch = File(app.cacheDir, "test-${UUID.randomUUID()}").apply { mkdirs() }
+    private val ids = mutableListOf<String>()
+    private var store = ViewModelStore()
+
+    @After
+    fun tearDown() {
+        store.clear()
+        ids.forEach(app.reviews::remove)
+        scratch.deleteRecursively()
+    }
+
+    private fun letter(text: String): File {
+        val page = createBitmap(1240, 1754)
+        val canvas = Canvas(page)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 44f }
+        repeat(12) { canvas.drawText("$text Zeile ${it + 1}", 100f, 200f + it * 90, paint) }
+        val file = File(scratch, "${UUID.randomUUID()}.jpg")
+        file.outputStream().use { page.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        return file
+    }
+
+    private fun started(vararg arrivals: Arrival): String =
+        app.reviews.start(Review(arrivals = arrivals.toList())).also { ids += it }
+
+    private suspend fun opened(id: String): ReviewModel =
+        withContext(Dispatchers.Main) {
+            store.clear()
+            store = ViewModelStore()
+            val review = assertNotNull(app.reviews.find(id))
+            val factory = viewModelFactory { initializer { ReviewModel(app, id, review) } }
+            ViewModelProvider(store, factory)[ReviewModel::class.java]
+        }
+
+    private suspend fun ready(model: ReviewModel) =
+        withTimeout(60_000) {
+            delay(100)
+            while (model.stage != Stage.READY) delay(50)
+        }
+
+    @Test
+    fun goesOnWhereItWasLeft() = runBlocking {
+        val pages = listOf("Strom", "Gas", "Wasser").map { Arrival(letter(it).path, isPage = true) }
+        val id = started(*pages.toTypedArray())
+        val first = opened(id)
+        ready(first)
+        withContext(Dispatchers.Main) {
+            first.merge()
+            first.splitAt(0, 1)
+            first.splitAt(1, 1)
+            first.update(0) { it.copy(title = "Mein Strom") }
+        }
+        ready(first)
+        delay(1_000)
+        val left = first.items
+        assertEquals(listOf(listOf(0), listOf(1), listOf(2)), left.map { it.pages })
+
+        val again = opened(id)
+        assertEquals(left, again.items)
+        ready(again)
+        assertEquals(left, again.items)
+        assertEquals("Mein Strom", again.items.first().title)
+        assertTrue(pages.none { File(it.file).exists() })
+        assertTrue((0..2).all { again.file(it).exists() })
+    }
+
+    @Test
+    fun aScanAddedWhileReadingIsNotForgotten() = runBlocking {
+        val id = started(Arrival(letter("Strom").path, isPage = true))
+        val first = opened(id)
+        withContext(Dispatchers.Main) { first.add(listOf(letter("Gas").path)) }
+        val again = opened(id)
+        ready(again)
+        assertEquals(setOf(0, 1), again.items.flatMap { it.pages }.toSet())
+    }
+
+    @Test
+    fun leavingWhileAFileIsReadKeepsTheFile() = runBlocking {
+        val scan = ScannedPage(letter("Strom").readBytes())
+        val pdf = File(scratch, "Vertrag.pdf").apply { writeBytes(app.pdf.append(null, List(8) { scan })) }
+        val id = started(Arrival(pdf.path))
+        repeat(6) {
+            opened(id)
+            delay(150L * it)
+        }
+        val again = opened(id)
+        ready(again)
+        assertEquals(emptyList(), again.unread)
+        assertEquals(listOf((0..7).toList()), again.items.map { it.pages })
+        assertEquals(8, File(app.reviews.folder(id), Reviews.PAGES).list()?.size)
+    }
+
+    private suspend fun savedAgain(pending: Pending, edit: (ReviewModel) -> Unit): Pending {
+        val pdf = File(scratch, "${UUID.randomUUID()}.pdf")
+        File(pending.pdf).copyTo(pdf)
+        val id = app.reviews.start(Review.of(pending.copy(pdf = pdf.path))).also { ids += it }
+        val model = opened(id)
+        ready(model)
+        withContext(Dispatchers.Main) {
+            edit(model)
+            model.save {}
+        }
+        val saved =
+            withTimeout(20_000) {
+                app.outbox.items.mapNotNull { items -> items.find { it.library == pending.library } }.first()
+            }
+        withTimeout(20_000) { app.reviews.unfinished.first { id !in it } }
+        app.outbox.discard(saved.key)
+        return saved
+    }
+
+    @Test
+    fun aDocumentWithOtherPagesIsAnotherDocument() = runBlocking {
+        val pages = listOf("Strom", "Gas").map { ScannedPage(letter(it).readBytes()) }
+        val pdf = File(scratch, "Vertrag.pdf").apply { writeBytes(app.pdf.append(null, pages)) }
+        val nowhere = Library("test-${UUID.randomUUID()}", "Test", Location.WebDav("http://localhost:1", "", ""))
+        val first = Pending(UUID.randomUUID().toString(), nowhere.id, emptyList(), Details("Vertrag"), pdf.path)
+        app.settings.updateData { it.copy(libraries = it.libraries + nowhere) }
+        try {
+            val renamed = savedAgain(first) { model -> model.update(0) { it.copy(title = "Mietvertrag") } }
+            assertEquals(first.key to "Mietvertrag", renamed.key to renamed.details.title)
+            assertTrue(renamed.wasSent)
+            val shorter = savedAgain(first) { it.remove(0, 1) }
+            assertNotEquals(first.key, shorter.key)
+            assertFalse(shorter.wasSent)
+        } finally {
+            app.remove(nowhere)
+        }
+    }
+
+    @Test
+    fun keepsTheRestWhenFilesAreDamagedHalfWrittenOrLocked() = runBlocking {
+        val pdf = app.pdf.append(null, listOf(ScannedPage(letter("Strom").readBytes())))
+        val open = File(scratch, "Strom.pdf").apply { writeBytes(pdf) }
+        val locked = File(scratch, "Lohn.pdf").apply { writeBytes(app.pdf.protect(pdf, "secret")) }
+        val damaged = File(scratch, "Kaputt.pdf").apply { writeText("%PDF-1.4 nothing") }
+        val whole = letter("Gas").readBytes()
+        val half = File(scratch, "photo.jpg").apply { writeBytes(whole.copyOf(whole.size / 2)) }
+        val id = started(Arrival(damaged.path), Arrival(half.path), Arrival(locked.path), Arrival(open.path))
+        ready(opened(id))
+
+        val again = opened(id)
+        ready(again)
+        assertEquals(listOf("Kaputt.pdf", "photo.jpg"), again.unread)
+        assertEquals("Lohn.pdf", again.locked)
+        assertEquals(1, again.items.size)
+        withContext(Dispatchers.Main) { again.open("wrong", remember = false) }
+        ready(again)
+        assertTrue(again.isWrongPassword)
+        withContext(Dispatchers.Main) { again.open("secret", remember = false) }
+        ready(again)
+        assertEquals(null, again.locked)
+        assertEquals(2, again.items.size)
+    }
+}

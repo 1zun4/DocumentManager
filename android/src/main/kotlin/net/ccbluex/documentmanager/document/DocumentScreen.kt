@@ -84,6 +84,7 @@ import net.ccbluex.documentmanager.reader.ReaderSearchBar
 import net.ccbluex.documentmanager.reader.ReaderState
 import net.ccbluex.documentmanager.reader.rememberReaderState
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
+import net.ccbluex.documentmanager.review.Review
 
 /** @agent claude-opus-5-5 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -144,7 +145,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                                             moving = true
                                         },
                                         Action(R.string.add_pages, Icons.Outlined.AddAPhoto, pdfOnly = true) {
-                                            open(Screen.Review(emptyList(), library, append = model.id))
+                                            open(Screen.Review(app.reviews.start(Review(library, model.id))))
                                         },
                                         Action(R.string.reminder_set, Icons.Outlined.Alarm) { reminding = true },
                                         Action(R.string.tools, Icons.Outlined.Build, pdfOnly = true) {

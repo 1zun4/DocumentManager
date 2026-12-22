@@ -61,6 +61,7 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.TooLargeException
+import net.ccbluex.documentmanager.isFull
 import net.ccbluex.documentmanager.isReadableByOthers
 import net.ccbluex.documentmanager.paperless.Paperless
 import net.ccbluex.documentmanager.settings.Library
@@ -87,7 +88,7 @@ fun AddLibraryScreen(kind: String, done: () -> Unit, back: () -> Unit) {
                     done()
                     null
                 } catch (e: IOException) {
-                    if (e.isUnanswered) app.getString(R.string.setup_unreachable) else describe(app, e)
+                    reason(app, e)
                 } catch (e: SecurityException) {
                     e.message ?: app.getString(R.string.library_unavailable)
                 }
@@ -147,7 +148,10 @@ private fun PhoneForm(busy: Boolean, onPicked: (Uri) -> Unit) {
     Button(onClick = pick, enabled = !busy) { Text(stringResource(R.string.welcome_choose)) }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun PaperlessForm(busy: Boolean, onConnect: (String, String, String, Boolean) -> Unit) {
     val address = rememberTextFieldState("https://")
@@ -166,7 +170,7 @@ private fun PaperlessForm(busy: Boolean, onConnect: (String, String, String, Boo
     }
     Button(
         onClick = { onConnect(address.text.toString(), user.text.toString(), secret.text.toString(), isToken) },
-        enabled = !busy && address.text.length > "https://".length && secret.text.isNotEmpty(),
+        enabled = !busy && address.isFilled && secret.text.isNotEmpty(),
     ) {
         Text(stringResource(R.string.setup_connect))
     }
@@ -212,7 +216,10 @@ private fun SmbForm(busy: Boolean, onConnect: (Location.Smb) -> Unit) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun WebDavForm(busy: Boolean, onConnect: (Location.WebDav) -> Unit) {
     val address = rememberTextFieldState("https://")
@@ -230,11 +237,15 @@ private fun WebDavForm(busy: Boolean, onConnect: (Location.WebDav) -> Unit) {
             val url = address.text.toString().trim().let { if (it.endsWith('/')) it else "$it/" }
             onConnect(Location.WebDav(url, user.text.toString().trim(), password.text.toString()))
         },
-        enabled = !busy && address.text.length > "https://".length,
+        enabled = !busy && address.isFilled,
     ) {
         Text(stringResource(R.string.setup_connect))
     }
 }
+
+/** @agent claude-opus-5-6 */
+private val TextFieldState.isFilled: Boolean
+    get() = text.toString().substringAfter("://").isNotBlank()
 
 /** @agent claude-opus-5-6 */
 @Composable
@@ -302,6 +313,7 @@ private fun id(): String = UUID.randomUUID().toString()
  */
 fun describe(app: App, e: Exception): String =
     when {
+        e is IOException && app.isFull(e) -> app.getString(R.string.storage_full)
         e is StillWorkingException -> app.getString(R.string.server_working)
         e is ServiceException && e.refusal != null -> app.getString(e.refusal.text)
         e is ServiceException && e.isRejectedKey -> app.getString(R.string.setup_wrong_login)
@@ -313,10 +325,12 @@ fun describe(app: App, e: Exception): String =
     }
 
 /** @agent claude-opus-5-6 */
-private val IOException.isUnanswered: Boolean
-    get() =
-        generateSequence<Throwable>(this) { it.cause }
+private fun reason(app: App, e: IOException): String {
+    val isUnanswered =
+        generateSequence<Throwable>(e) { it.cause }
             .any { it is UnknownHostException || it is SocketException || it is SocketTimeoutException }
+    return if (isUnanswered) app.getString(R.string.setup_unreachable) else describe(app, e)
+}
 
 /** @agent claude-opus-5-6 */
 private val Refusal?.text: Int

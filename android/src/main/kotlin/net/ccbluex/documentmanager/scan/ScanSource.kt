@@ -25,8 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import java.io.IOException
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.ServiceException
+import net.ccbluex.documentmanager.hasRoom
 
 /**
  * @agent claude-opus-5-5
@@ -40,7 +42,10 @@ fun ScanSource(
     onStart: () -> Unit = {},
     button: @Composable (onClick: () -> Unit) -> Unit,
 ) {
-    val camera = rememberScanner(onScanned, onPhoto = onPrinted)
+    val context = LocalContext.current
+    var isFull by remember { mutableStateOf(false) }
+    val scanner = rememberScanner(onFull = { isFull = true }, onPhoto = onPrinted, onScanned)
+    fun camera() = if (context.hasRoom(100)) scanner() else isFull = true
     LaunchedEffect(start) {
         if (start) {
             onStart()
@@ -83,22 +88,37 @@ fun ScanSource(
             onDismiss = { printing = null },
         )
     }
+    if (isFull) {
+        AlertDialog(
+            onDismissRequest = { isFull = false },
+            title = { Text(stringResource(R.string.scan_no_room)) },
+            text = { Text(stringResource(R.string.scan_no_room_text)) },
+            confirmButton = { TextButton(onClick = { isFull = false }) { Text(stringResource(R.string.done)) } },
+        )
+    }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun PrinterDialog(printer: Printer, onDone: (List<String>) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var problem by remember { mutableStateOf<Int?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    var scanned by remember { mutableStateOf<List<ByteArray>?>(null) }
     LaunchedEffect(attempt) {
         problem = null
         problem =
             try {
-                onDone(keep(context, printer.scan()))
+                val pages = scanned ?: printer.scan().also { scanned = it }
+                onDone(keep(context, pages))
                 null
             } catch (e: ServiceException) {
                 if (e.status == 409 || e.status == 503) R.string.scan_printer_busy else R.string.scan_printer_failed
+            } catch (_: IOException) {
+                R.string.storage_full
             }
     }
     AlertDialog(

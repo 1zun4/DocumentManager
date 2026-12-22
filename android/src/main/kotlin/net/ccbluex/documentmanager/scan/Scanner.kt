@@ -12,10 +12,10 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.core.graphics.scale
+import androidx.core.net.toFile
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -32,10 +32,11 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.fill
+import net.ccbluex.documentmanager.hasRoom
 import net.ccbluex.documentmanager.payment.PaymentCode
 import net.ccbluex.documentmanager.pdf.Recognition
 import net.ccbluex.documentmanager.pdf.RecognitionUnavailableException
@@ -47,18 +48,23 @@ import net.ccbluex.documentmanager.pdf.lines
  * @agent claude-opus-5-6
  */
 @Composable
-fun rememberScanner(onScanned: (List<String>) -> Unit, onPhoto: (List<String>) -> Unit): () -> Unit {
+fun rememberScanner(
+    onFull: () -> Unit,
+    onPhoto: (List<String>) -> Unit,
+    onScanned: (List<String>) -> Unit,
+): () -> Unit {
     val activity = LocalActivity.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 val pages = GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pages.orEmpty()
-                scope.launch { onScanned(keep(context, pages.map { it.imageUri })) }
+                onScanned(pages.map { it.imageUri.toFile().path })
+            } else if (!context.hasRoom(20)) {
+                onFull()
             }
         }
-    val camera = rememberCamera(onPhoto)
+    val camera = rememberCamera(onFull, onPhoto)
     return scan@{
         val host = activity ?: return@scan
         val options =
@@ -76,23 +82,17 @@ fun rememberScanner(onScanned: (List<String>) -> Unit, onPhoto: (List<String>) -
 
 /** @agent claude-opus-5-6 */
 @Composable
-private fun rememberCamera(onPhoto: (List<String>) -> Unit): () -> Unit {
+private fun rememberCamera(onFull: () -> Unit, onPhoto: (List<String>) -> Unit): () -> Unit {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val photo = remember { File(context.cacheDir, "shared/photo.jpg") }
     val uri = remember { FileProvider.getUriForFile(context, "${context.packageName}.files", photo) }
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { isTaken ->
-            if (isTaken) {
-                scope.launch {
-                    val kept = keep(context, listOf(uri))
-                    photo.delete()
-                    if (kept.isNotEmpty()) onPhoto(kept)
-                }
-            }
+            if (isTaken) onPhoto(listOf(photo.path)) else if (!context.hasRoom(20)) onFull()
         }
     return {
         photo.parentFile?.mkdirs()
+        photo.delete()
         try {
             launcher.launch(uri)
         } catch (_: ActivityNotFoundException) {
@@ -101,26 +101,17 @@ private fun rememberCamera(onPhoto: (List<String>) -> Unit): () -> Unit {
     }
 }
 
-/** @agent claude-opus-5-5 */
-private suspend fun keep(context: Context, images: List<Uri>): List<String> =
-    withContext(Dispatchers.IO) {
-        images.mapNotNull { uri ->
-            val file = page(context)
-            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use(input::copyTo) }
-            file.path.takeIf { file.length() > 0 }
-        }
-    }
-
-/** @agent claude-opus-5-5 */
-@JvmName("keepBytes")
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 suspend fun keep(context: Context, images: List<ByteArray>): List<String> =
     withContext(Dispatchers.IO) {
-        images.map { bytes -> page(context).apply { writeBytes(bytes) }.path }
+        val folder = File(context.cacheDir, "received").apply { mkdirs() }
+        images.map { bytes ->
+            File(folder, "${UUID.randomUUID()}.jpg").apply { fill { it.writeBytes(bytes) } }.path
+        }
     }
-
-/** @agent claude-opus-5-5 */
-private fun page(context: Context): File =
-    File(File(context.filesDir, "scans").apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
 
 /** @agent claude-opus-5-6 */
 class Reading(val page: Page, val recognition: Recognition? = null)

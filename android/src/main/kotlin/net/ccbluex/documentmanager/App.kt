@@ -2,6 +2,7 @@ package net.ccbluex.documentmanager
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Process
 import android.widget.Toast
@@ -32,9 +33,13 @@ import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.archive.Subfolder
 import net.ccbluex.documentmanager.paperless.Paperless
 import net.ccbluex.documentmanager.paperless.PaperlessArchive
+import net.ccbluex.documentmanager.payment.Settlement
 import net.ccbluex.documentmanager.pdf.Pdf
+import net.ccbluex.documentmanager.reader.preferences
 import net.ccbluex.documentmanager.reminder.ReminderWorker
+import net.ccbluex.documentmanager.reminder.forget
 import net.ccbluex.documentmanager.reminder.shownStore
+import net.ccbluex.documentmanager.review.Reviews
 import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
 import net.ccbluex.documentmanager.settings.Settings
@@ -83,6 +88,10 @@ class App : Application() {
 
     val backlog: Backlog by lazy { Backlog(this) { shelves() } }
 
+    val reviews: Reviews by lazy { Reviews(filesDir, scope) { outbox.keys() } }
+
+    private var leftovers: List<File> = emptyList()
+
     val shown: DataStore<Map<String, List<Notice>>> by lazy { shownStore(this) }
 
     val pdf: Pdf by lazy { Pdf(this) }
@@ -106,6 +115,40 @@ class App : Application() {
 
     suspend fun add(library: Library) {
         settings.updateData { it.copy(libraries = it.libraries + library, current = library.id) }
+    }
+
+    suspend fun remove(library: Library) {
+        settings.updateData { settings ->
+            settings.copy(libraries = settings.libraries.filterNot { it.id == library.id })
+        }
+        val shelf = synchronized(this) { opened.remove(library.id) }
+        val documents = shelf?.contents?.value?.run { documents + absent }.orEmpty().map { it.id }.toSet()
+        preferences(this).updateData { it.copy(pages = it.pages - documents) }
+        forget(this, library.id)
+        Settlement.forget(this, library.id)
+        shelf?.close()
+        dropCopies()
+        val kept = shelves().flatMap { it.copied }.toSet()
+        withContext(Dispatchers.IO) {
+            val copies = File(cacheDir, "shared").listFiles().orEmpty()
+            copies.filterNot { it.name in kept }.forEach { it.deleteRecursively() }
+        }
+        if (library.location is Location.Phone) giveBack(library.location)
+    }
+
+    private suspend fun dropCopies() =
+        withContext(Dispatchers.IO) {
+            val known = settings.data.first().libraries.map { it.id }
+            val copies = File(filesDir, "libraries").listFiles().orEmpty()
+            copies.filter { it.name.substringBefore('.') !in known }.forEach { it.delete() }
+        }
+
+    private suspend fun giveBack(folder: Location.Phone) {
+        if (settings.data.first().libraries.any { it.location == folder }) return
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        try {
+            contentResolver.releasePersistableUriPermission(folder.uri.toUri(), flags)
+        } catch (_: SecurityException) {}
     }
 
     fun archive(library: Library): Archive? =
@@ -142,9 +185,19 @@ class App : Application() {
         contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
     }
 
+    fun tidy() {
+        val gone = leftovers.mapNotNull { file -> File(cacheDir, "${UUID.randomUUID()}").takeIf(file::renameTo) }
+        leftovers = emptyList()
+        scope.launch(Dispatchers.IO) {
+            gone.forEach { it.deleteRecursively() }
+            dropCopies()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (Process.isIsolated()) return
+        leftovers = cacheDir.leftovers()
         PDFBoxResourceLoader.init(this)
         ReminderWorker.schedule(this)
         backlog.start()
@@ -155,7 +208,6 @@ class App : Application() {
                 val library = Library(UUID.randomUUID().toString(), name, Location.Phone(settings.folder))
                 settings.copy(libraries = listOf(library), current = library.id, folder = "")
             }
-            outbox.deliverSoon()
         }
     }
 }

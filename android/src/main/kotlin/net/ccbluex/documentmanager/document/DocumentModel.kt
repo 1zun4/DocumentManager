@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -33,6 +33,7 @@ import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.DocumentGoneException
+import net.ccbluex.documentmanager.archive.Hold
 import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.archive.changes
 import net.ccbluex.documentmanager.library.LibraryModel
@@ -102,17 +103,14 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
         }
         viewModelScope.launch {
             waiting
-                .map { item -> item?.takeIf { it.change?.isTried == true }?.let { it.error.orEmpty() } }
-                .distinctUntilChanged()
+                .map { item -> item?.takeIf { it.hold in setOf(Hold.CONNECTION, Hold.REFUSED) } }
+                .distinctUntilChangedBy { it?.error to it?.hold }
                 .filterNotNull()
-                .collect { error ->
+                .collect { item ->
                     val text =
-                        if (error.isEmpty()) {
-                            app.getString(R.string.document_waiting)
-                        } else {
-                            app.getString(R.string.document_kept, error)
-                        }
-                    message = Message(text, app.outbox::deliverSoon)
+                        item.error?.let { app.getString(R.string.document_kept, it) }
+                            ?: app.getString(R.string.document_waiting)
+                    message = Message(text) { app.scope.launch { app.outbox.retry(item.key) } }
                 }
         }
     }
