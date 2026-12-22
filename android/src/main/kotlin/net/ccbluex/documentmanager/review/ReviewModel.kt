@@ -11,6 +11,8 @@ import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.App
@@ -82,7 +84,10 @@ private class Origin(val source: String, val page: Int)
 /** @agent claude-opus-5-5 */
 class Cut(val original: String, val parts: List<String>)
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class ReviewModel(
     private val app: App,
     scanned: List<String>,
@@ -137,6 +142,11 @@ class ReviewModel(
 
     init {
         viewModelScope.launch {
+            val current = app.shelf.filterNotNull().first()
+            if (this@ReviewModel.library.isBlank()) choose(current.library.id)
+        }
+        viewModelScope.launch {
+            app.shelves()
             val paths = scanned.toMutableList()
             val from = MutableList<Origin?>(scanned.size) { null }
             inbox.forEach { id ->
