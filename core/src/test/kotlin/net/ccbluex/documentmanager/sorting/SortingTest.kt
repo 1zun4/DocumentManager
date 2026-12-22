@@ -61,10 +61,11 @@ class SortingTest {
 
     private val describing = FakeModel {
         """{"documents": [
-            {"date": "2026-12-03", "sender": "Telekom Deutschland GmbH", "title": "Rechnung Dezember 2026",
+            {"number": 1, "date": "2026-12-03", "sender": "Telekom Deutschland GmbH", "title": "Rechnung Dezember 2026",
              "payment": {"recipient": "Telekom", "iban": "DE00 0000", "bic": null, "amount": "54,95", "currency": "EUR",
                          "reference": null, "due": "2027-01-15"}},
-            {"date": "2026-11-10", "sender": "Finanzamt Bonn", "title": "Bescheid 2025", "payment": null}]}"""
+            {"number": 2, "date": "2026-11-10", "sender": "Finanzamt Bonn", "title": "Bescheid 2025",
+             "payment": null}]}"""
     }
 
     private fun FakeServer.decisions() =
@@ -120,6 +121,27 @@ class SortingTest {
     }
 
     @Test
+    fun `leaves a document the model skipped empty`() = runBlocking {
+        FakeServer().use { server ->
+            server.decisions()
+            val model = FakeModel {
+                """{"documents": [{"number": 2, "date": null, "sender": "Finanzamt", "title": "Bescheid",
+                    "payment": {"recipient": "Finanzamt", "iban": "DE89370400440532013000", "bic": null, "amount": "54.95",
+                        "currency": "EUR", "reference": null, "due": null}}]}"""
+            }
+            val shared = listOf(pages[1], pages[2])
+            val (bill, notice) =
+                Sorting(Decisions("key", client, server.url), model)
+                    .sort(shared.map { it.from(it.text, isWhole = true) }, catalog, LocalDate.of(2026, 12, 21))
+                    .drafts
+            assertEquals("", bill.title)
+            assertNull(bill.payment)
+            assertEquals("Bescheid", notice.title)
+            assertEquals(Amount(5495), notice.payment?.amount)
+        }
+    }
+
+    @Test
     fun `falls back to the language model when decisions fail`() = runBlocking {
         FakeServer().use { server ->
             server.route("/v1beta/decisions", status = 403) { """{"error": {"message": "API key not valid"}}""" }
@@ -159,6 +181,44 @@ class SortingTest {
         val proposal = Sorting(null, null).sort(pages, catalog, LocalDate.of(2026, 12, 21))
         assertEquals(listOf(0, 1, 2), proposal.drafts.single().pages)
         assertEquals("DE89370400440532013000", proposal.drafts.single().payment?.iban?.value)
+    }
+
+    @Test
+    fun `makes one document per file when nothing is configured`() = runBlocking {
+        val files = listOf(Page("a", file = "1.pdf"), Page("b", file = "2.pdf"), Page("c", file = "2.pdf"))
+        val photos = listOf(Page("d"), Page("e"))
+        val proposal = Sorting(null, null).sort(files + photos, catalog, LocalDate.of(2026, 12, 21))
+        assertEquals(listOf(listOf(0), listOf(1, 2), listOf(3, 4)), proposal.drafts.map { it.pages })
+    }
+
+    @Test
+    fun `never asks where a shared pdf ends`() = runBlocking {
+        FakeServer().use { server ->
+            server.decisions()
+            val shared =
+                listOf(pages[2], pages[0], pages[1]).mapIndexed { index, page ->
+                    page.from(file = if (index == 0) "notice.pdf" else "bill.pdf", isWhole = true)
+                }
+            val proposal =
+                Sorting(Decisions("key", client, server.url), null).sort(shared, catalog, LocalDate.of(2026, 12, 21))
+            assertEquals(listOf(listOf(0), listOf(1, 2)), proposal.drafts.map { it.pages })
+            assertTrue(server.requests.none { "page_2" in it.text || "same_1_2" in it.text })
+        }
+    }
+
+    @Test
+    fun `takes shared pdfs apart when the model joins them`() = runBlocking {
+        val model = FakeModel {
+            """{"documents": [{"pages": [1, 3, 2], "project": null, "type": "Rechnung", "date": null,
+                "sender": "Telekom", "title": "Rechnung", "payment": null}]}"""
+        }
+        val shared = listOf(pages[0], pages[1], pages[2])
+        val files = listOf("bill.pdf", "bill.pdf", "notice.pdf")
+        val whole = shared.zip(files) { page, file -> page.from(file, isWhole = true) }
+        val proposal = Sorting(null, model).sort(whole, catalog, LocalDate.of(2026, 12, 21))
+        assertEquals(listOf(listOf(0, 1), listOf(2)), proposal.drafts.map { it.pages })
+        assertEquals(listOf("Rechnung", ""), proposal.drafts.map { it.title })
+        assertTrue("Page 3 of file 2:" in model.inputs.single())
     }
 }
 
@@ -211,6 +271,14 @@ class RepeatsTest {
             assertEquals(mapOf(1 to 0), proposal.repeats)
             assertTrue(server.requests.any { "same_1_2" in it.text })
         }
+    }
+
+    @Test
+    fun `keeps every page of a shared pdf`() = runBlocking {
+        val twice = List(2) { Page(invoice).from("contract.pdf", isWhole = true) }
+        val proposal = Sorting(null, null).sort(twice, Catalog(), LocalDate.of(2026, 12, 21))
+        assertEquals(emptyMap(), proposal.repeats)
+        assertEquals(listOf(listOf(0, 1)), proposal.drafts.map { it.pages })
     }
 
     @Test

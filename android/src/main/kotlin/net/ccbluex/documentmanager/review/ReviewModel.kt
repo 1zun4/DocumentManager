@@ -25,10 +25,13 @@ import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.edit.Transfer
 import net.ccbluex.documentmanager.payment.Invoice
 import net.ccbluex.documentmanager.pdf.LockedPdfException
+import net.ccbluex.documentmanager.pdf.Page as PdfPage
 import net.ccbluex.documentmanager.pdf.ScannedPage
 import net.ccbluex.documentmanager.pdf.WrongPasswordException
 import net.ccbluex.documentmanager.pdf.append
+import net.ccbluex.documentmanager.pdf.arrange
 import net.ccbluex.documentmanager.pdf.attachments
+import net.ccbluex.documentmanager.pdf.merge
 import net.ccbluex.documentmanager.pdf.unlock
 import net.ccbluex.documentmanager.scan.Page
 import net.ccbluex.documentmanager.scan.Recognizer
@@ -81,8 +84,11 @@ enum class Stage {
     READY,
 }
 
-/** @agent claude-opus-5-5 */
-private class Origin(val source: String, val page: Int)
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+private class Origin(val source: String, val page: Int? = null, val isWhole: Boolean = false)
 
 /** @agent claude-opus-5-5 */
 class Cut(val original: String, val parts: List<String>)
@@ -164,6 +170,12 @@ class ReviewModel(
     val isSplit: Boolean
         get() = suggested.size > 1 && items.size > 1
 
+    val isGuess: Boolean
+        get() {
+            val files = suggested.flatMap { item -> item.pages.map { origins[it]?.source }.distinct() }
+            return files.size != files.distinct().size
+        }
+
     init {
         viewModelScope.launch {
             val current = app.shelf.filterNotNull().first()
@@ -206,21 +218,26 @@ class ReviewModel(
     }
 
     private suspend fun collect(arrival: Arrival, paths: MutableList<String>, from: MutableList<Origin?>) {
-        val file = arrival.file
         val pages = read(arrival) ?: return
         arrival.document?.let { received += it }
         val parts = pages.map { page -> if (arrival.isLoose) split(app, page) else listOf(page) }
         parts.forEachIndexed { index, part -> if (part.size > 1) cuts = cuts + Cut(pages[index], part) }
-        if (isPdf(file) && parts.all { it.size == 1 }) {
-            sources[arrival.key] = file
-            invoice(file)?.let { invoices[arrival.key] = it }
-            counts[arrival.key] = pages.size
-            from += pages.indices.map { Origin(arrival.key, it) }
-        } else {
-            inputs += file
-            from += parts.flatten().map { null }
-        }
+        val isWhole = isPdf(arrival.file) && parts.all { it.size == 1 }
+        from += if (isWhole) kept(arrival, pages.size) else pictures(arrival, parts)
         paths += parts.flatten()
+    }
+
+    private suspend fun kept(arrival: Arrival, count: Int): List<Origin> {
+        sources[arrival.key] = arrival.file
+        invoice(arrival.file)?.let { invoices[arrival.key] = it }
+        counts[arrival.key] = count
+        return List(count) { Origin(arrival.key, it, isWhole = !arrival.isLoose) }
+    }
+
+    private fun pictures(arrival: Arrival, parts: List<List<String>>): List<Origin?> {
+        inputs += arrival.file
+        val file = if (arrival.document != null || isPdf(arrival.file)) Origin(arrival.key) else null
+        return parts.flatMap { part -> part.map { if (part.size > 1) Origin(it) else file } }
     }
 
     private suspend fun read(arrival: Arrival): List<String>? =
@@ -283,9 +300,10 @@ class ReviewModel(
 
     private fun prefill(item: Item): Item {
         val source = origins[item.pages.firstOrNull() ?: return item]?.source ?: return item
-        val invoice = invoices[source] ?: return item
+        val named = item.copy(title = item.title.ifBlank { sources[source]?.let { Details.title(it.name) }.orEmpty() })
+        val invoice = invoices[source] ?: return named
         return item.copy(
-            title = item.title.ifBlank { invoice.title },
+            title = item.title.ifBlank { invoice.title }.ifBlank { named.title },
             correspondent = item.correspondent.ifBlank { invoice.seller.orEmpty() },
             created = invoice.created ?: item.created,
             transfer = invoice.payment?.let(Transfer::of) ?: item.transfer,
@@ -336,8 +354,11 @@ class ReviewModel(
             stage = Stage.READING
             val pages =
                 withContext(Dispatchers.Default) {
-                    Recognizer().use { recognizer -> scanned.map { recognizer.read(app, File(it)) } }
-                }
+                        Recognizer().use { recognizer -> scanned.map { recognizer.read(app, File(it)) } }
+                    }
+                    .mapIndexed { index, page ->
+                        origins[offset + index]?.let { page.from(it.source, it.isWhole) } ?: page
+                    }
             recognized = recognized + pages
             prints = prints + withContext(Dispatchers.Default) { scanned.map(::fingerprint) }
             if (target != null) {
@@ -470,7 +491,7 @@ class ReviewModel(
         }
         items.forEachIndexed { index, item ->
             try {
-                val pdf = withContext(Dispatchers.IO) { original(item) ?: pdf(item) }
+                val pdf = withContext(Dispatchers.IO) { original(item) } ?: pdf(item)
                 try {
                     shelf.save(item.project.orEmpty(), details(item), pdf)
                 } catch (e: IOException) {
@@ -501,10 +522,27 @@ class ReviewModel(
         return if (whole.all { it == true } && item.pages.size == counts[first.source]) source.readBytes() else null
     }
 
-    private fun pdf(item: Item): ByteArray =
-        ByteArrayOutputStream()
-            .also { out -> writePdf(item.pages.map { File(files[it]).readBytes() }, out) }
-            .toByteArray()
+    private suspend fun pdf(item: Item): ByteArray {
+        val runs = mutableListOf<MutableList<Int>>()
+        item.pages.forEach { page ->
+            val last = runs.lastOrNull()
+            if (last != null && source(last.last()) == source(page)) last += page else runs += mutableListOf(page)
+        }
+        return app.pdf.merge(runs.map { part(it) })
+    }
+
+    private fun source(page: Int): File? = origins[page]?.source?.let(sources::get)
+
+    private suspend fun part(pages: List<Int>): ByteArray {
+        val source =
+            source(pages.first())
+                ?: return withContext(Dispatchers.IO) {
+                    val images = pages.map { File(files[it]).readBytes() }
+                    ByteArrayOutputStream().also { writePdf(images, it) }.toByteArray()
+                }
+        val pdf = withContext(Dispatchers.IO) { source.readBytes() }
+        return app.pdf.arrange(pdf, pages.mapNotNull { origins[it]?.page }.map { PdfPage(it) })
+    }
 
     private fun details(item: Item): Details =
         Details(

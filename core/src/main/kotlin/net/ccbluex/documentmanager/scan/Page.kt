@@ -2,9 +2,20 @@ package net.ccbluex.documentmanager.scan
 
 import net.ccbluex.documentmanager.payment.Payment
 
-/** @agent claude-opus-5-5 */
-public class Page(public val text: String, public val code: Payment? = null, public val preview: ByteArray? = null) {
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+public class Page(
+    public val text: String,
+    public val code: Payment? = null,
+    public val preview: ByteArray? = null,
+    public val file: String? = null,
+    public val isWhole: Boolean = false,
+) {
     public val number: PageNumber? by lazy { PageNumber.find(text) }
+
+    public fun from(file: String?, isWhole: Boolean): Page = Page(text, code, preview, file, isWhole)
 }
 
 /** @agent claude-opus-5-5 */

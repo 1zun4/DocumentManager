@@ -20,9 +20,11 @@ import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Iban
 import net.ccbluex.documentmanager.payment.Payment
 import net.ccbluex.documentmanager.scan.Page
-import net.ccbluex.documentmanager.scan.PageNumber
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class Sorting(private val decisions: Decisions?, private val model: LanguageModel?) {
     public val isAvailable: Boolean
         get() = decisions != null || model != null
@@ -35,10 +37,19 @@ public class Sorting(private val decisions: Decisions?, private val model: Langu
         val shown = kept.map(pages::get)
         val drafts =
             decisions?.let { decide(it, shown, catalog, today, failures) }
-                ?: model?.let { attempt(failures) { ask(it, shown, catalog, today) } }
-                ?: listOf(Draft(shown.indices.toList()))
+                ?: model?.let { attempt(failures) { whole(ask(it, shown, catalog, today), shown) } }
+                ?: shown.indices.groupBy { shown[it].file }.values.map { Draft(it) }
         val distinct = failures.distinctBy { it.service to it.status }
         return Proposal(drafts.map { it.copy(pages = it.pages.map(kept::get)).withCode(pages) }, distinct, repeats)
+    }
+
+    private fun whole(drafts: List<Draft>, pages: List<Page>): List<Draft> {
+        val files = pages.indices.filter { pages[it].isWhole }.groupBy { pages[it].file }.values
+        val whole = files.map { file ->
+            drafts.firstOrNull { it.pages.firstOrNull() in file }?.copy(pages = file) ?: Draft(file)
+        }
+        val loose = drafts.map { draft -> draft.copy(pages = draft.pages.filterNot { pages[it].isWhole }) }
+        return (whole + loose.filter { it.pages.isNotEmpty() }).sortedBy { it.pages.min() }
     }
 
     private suspend fun repeats(
@@ -47,9 +58,10 @@ public class Sorting(private val decisions: Decisions?, private val model: Langu
         failures: MutableList<ServiceException>,
     ): Map<Int, Int> {
         val words = pages.map { page -> words(page.text) }
+        val loose = pages.indices.filterNot { pages[it].isWhole }
         val candidates =
-            pages.indices
-                .flatMap { first -> (first + 1 until pages.size).map { first to it } }
+            loose
+                .flatMapIndexed { index, first -> loose.drop(index + 1).map { first to it } }
                 .filter { (first, second) ->
                     (decisions != null && pages.size <= MAX_COMPARED) ||
                         overlap(words[first], words[second]) >= CANDIDATE
@@ -153,37 +165,43 @@ public class Sorting(private val decisions: Decisions?, private val model: Langu
         if (pages.size == 1) return listOf(listOf(0))
         val input =
             pages.mapIndexed { index, page -> "Page ${index + 1}:\n${page.text.take(PAGE_LIMIT)}" }.joinToString("\n\n")
+        val known = (1 until pages.size).associateWith { index -> continues(pages[index - 1], pages[index]) }
         val questions =
-            (1 until pages.size).associate { index ->
-                "page_${index + 1}" to
-                    Question.yesNo(
-                        "Page $index and page ${index + 1} are part of the same letter, invoice or document."
-                    )
-            }
-        val answers = decisions.ask(input, questions)
+            known
+                .filterValues { it == null }
+                .keys
+                .associate { index ->
+                    "page_${index + 1}" to
+                        Question.yesNo(
+                            "Page $index and page ${index + 1} are part of the same letter, invoice or document."
+                        )
+                }
+        val answers = if (questions.isEmpty()) emptyMap() else decisions.ask(input, questions)
         val groups = mutableListOf(mutableListOf(0))
         for (index in 1 until pages.size) {
-            val continues =
-                continues(pages[index - 1].number, pages[index].number)
-                    ?: ((answers["page_${index + 1}"]?.noul ?: 0.0) >= THRESHOLD)
+            val continues = known[index] ?: ((answers["page_${index + 1}"]?.noul ?: 0.0) >= THRESHOLD)
             if (continues) groups.last() += index else groups += mutableListOf(index)
         }
         return groups
     }
 
-    private fun continues(previous: PageNumber?, current: PageNumber?): Boolean? =
-        when {
-            previous != null &&
-                current != null &&
-                previous.total != null &&
-                previous.total == current.total &&
-                abs(previous.number - current.number) == 1 -> true
-            current?.number == 1 -> false
+    private fun continues(previous: Page, current: Page): Boolean? {
+        if (previous.isWhole || current.isWhole) return previous.file == current.file
+        val before = previous.number
+        val after = current.number
+        return when {
+            before != null &&
+                after != null &&
+                before.total != null &&
+                before.total == after.total &&
+                abs(before.number - after.number) == 1 -> true
+            after?.number == 1 -> false
             else -> null
         }
+    }
 
     private fun order(group: List<Int>, pages: List<Page>): List<Int>? {
-        if (group.size < 2) return group
+        if (group.size < 2 || pages[group.first()].isWhole) return group
         val numbers = group.mapNotNull { pages[it].number?.number }
         if (numbers.size != group.size || numbers.toSet().size != numbers.size) return null
         return group.sortedBy { pages[it].number?.number }
@@ -246,10 +264,16 @@ public class Sorting(private val decisions: Decisions?, private val model: Langu
     private fun options(choices: Map<String, String>): Map<String, String>? =
         choices.takeIf { it.isNotEmpty() && it.size < MAX_OPTIONS }?.plus(NONE to "None of the other options fits")
 
-    private suspend fun describe(model: LanguageModel, texts: List<String>, today: LocalDate): List<Description> {
+    private suspend fun describe(model: LanguageModel, texts: List<String>, today: LocalDate): List<Description?> {
         val input = texts.mapIndexed { index, text -> "Document ${index + 1}:\n$text" }.joinToString("\n\n")
-        val answer = model.complete(instructions(today), input, schema(DESCRIBED, described))
-        return documents(answer).map(::description)
+        val answer =
+            model.complete(
+                instructions(today) + NUMBER_INSTRUCTIONS,
+                input,
+                schema(NUMBERED, listOf("number") + described),
+            )
+        val found = documents(answer).associateBy { (it["number"] as? JsonPrimitive)?.intOrNull }
+        return texts.indices.map { index -> found[index + 1]?.let(::description) }
     }
 
     private suspend fun ask(model: LanguageModel, pages: List<Page>, catalog: Catalog, today: LocalDate): List<Draft> {
@@ -257,9 +281,12 @@ public class Sorting(private val decisions: Decisions?, private val model: Langu
             appendLine("Projects: ${catalog.projects.joinToString("; ", transform = ::label)}")
             appendLine("Document types: ${catalog.types.joinToString("; ")}")
             appendLine("Correspondents: ${catalog.correspondents.joinToString("; ")}")
+            val files = pages.filter { it.isWhole }.map { it.file }.distinct()
             pages.forEachIndexed { index, page ->
                 appendLine()
-                appendLine("Page ${index + 1}:")
+                append("Page ${index + 1}")
+                if (page.isWhole) append(" of file ${files.indexOf(page.file) + 1}")
+                appendLine(":")
                 appendLine(page.text.take(PAGE_LIMIT))
             }
         }
@@ -364,6 +391,8 @@ public class Sorting(private val decisions: Decisions?, private val model: Langu
             "sender": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "title": {"type": "string"},
             "payment": $PAYMENT"""
 
+        const val NUMBERED = """"number": {"type": "integer"}, $DESCRIBED"""
+
         const val SORTED =
             """"pages": {"type": "array", "items": {"type": "integer"}},
             "project": {"anyOf": [{"type": "string"}, {"type": "null"}]},
@@ -371,11 +400,14 @@ public class Sorting(private val decisions: Decisions?, private val model: Langu
 
         val described = listOf("date", "sender", "title", "payment")
 
+        const val NUMBER_INSTRUCTIONS =
+            "\nnumber: the number the document has in the input. Return every document once."
+
         const val SORT_INSTRUCTIONS =
             """
 The pages come from one scanning session and can hold several documents. Return one entry per document with
 its page numbers in reading order; pages may have been scanned out of order, and every page belongs to exactly
-one document. project: the matching project from the list, or null. type: the matching document type from the
+one document. Pages of the same file are one document, pages of different files never are. project: the matching project from the list, or null. type: the matching document type from the
 list, or null. sender: the exact name of a listed correspondent when it is the same organisation or person."""
 
         fun schema(properties: String, required: List<String>): JsonObject =

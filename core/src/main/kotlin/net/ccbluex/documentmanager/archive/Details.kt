@@ -31,6 +31,42 @@ public data class Details(
 
     private fun clean(text: String): String =
         text.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), " ").replace(Regex("""\s+"""), " ").trim().trimEnd('.')
+
+    public companion object {
+        private val meaningless =
+            setOf(
+                "scan",
+                "scanned",
+                "image",
+                "img",
+                "foto",
+                "photo",
+                "dokument",
+                "document",
+                "doc",
+                "datei",
+                "file",
+                "download",
+                "pdf",
+                "unbenannt",
+                "untitled",
+                "screenshot",
+                "bildschirmfoto",
+                "neu",
+                "new",
+                "at",
+                "um",
+            )
+
+        public fun title(fileName: String): String {
+            val words = fileName.substringBeforeLast('.').split(' ', '_').filter { it.isNotBlank() }
+            val parts = words.flatMap { it.split(Regex("""[^\p{L}\p{N}]+""")) }.map { it.lowercase() }
+            return if (parts.all { it in meaningless || isNumber(it) }) "" else words.joinToString(" ")
+        }
+
+        private fun isNumber(part: String): Boolean =
+            part.all { it.isDigit() } || part.any { it.isDigit() } && part.all { it.digitToIntOrNull(16) != null }
+    }
 }
 
 /** @agent claude-opus-5-5 */
