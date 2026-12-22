@@ -34,6 +34,8 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.payment.PaymentCode
+import net.ccbluex.documentmanager.pdf.Recognition
+import net.ccbluex.documentmanager.pdf.lines
 
 /** @agent claude-opus-5-5 */
 @Composable
@@ -84,6 +86,9 @@ suspend fun keep(context: Context, images: List<ByteArray>): List<String> =
 private fun page(context: Context): File =
     File(File(context.filesDir, "scans").apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
 
+/** @agent claude-opus-5-6 */
+class Reading(val page: Page, val recognition: Recognition? = null)
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
@@ -93,17 +98,18 @@ class Recognizer : Closeable {
     private val codes =
         BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
 
-    suspend fun read(context: Context, file: File): Page {
+    suspend fun read(context: Context, file: File, known: String? = null): Reading {
         val image =
             try {
                 InputImage.fromFilePath(context, Uri.fromFile(file))
             } catch (_: IOException) {
-                return Page("")
+                return Reading(Page(known.orEmpty()))
             }
-        val words = attempt { text.process(image).await().text }
+        val words = if (known == null) attempt { text.process(image).await() } else null
         val found = attempt { codes.process(image).await() }
         val payment = found.orEmpty().firstNotNullOfOrNull { code -> code.rawValue?.let(PaymentCode::parse) }
-        return Page(words.orEmpty(), payment, preview(file))
+        val page = Page(known ?: words?.text.orEmpty(), payment, preview(file))
+        return Reading(page, words?.let { Recognition(image.width, it.lines) })
     }
 
     private suspend fun <T> attempt(read: suspend () -> T): T? =

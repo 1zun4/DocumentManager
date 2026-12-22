@@ -1,6 +1,6 @@
 package net.ccbluex.documentmanager.pdf
 
-import android.util.Log
+import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
@@ -10,7 +10,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -22,7 +21,7 @@ class TextTest {
     @Test
     fun recognizesScannedPages() = runBlocking {
         val scanned = engine.append(sample(pages = 1), listOf(ScannedPage(scan(words).jpeg())))
-        val text = recognized { engine.text(scanned, recognize = true) }
+        val text = engine.text(scanned, recognize = true)
         assertContains(text[0], "Page 1")
         assertContains(text[1], "INVOICE")
         assertContains(text[1], "123.45")
@@ -32,9 +31,18 @@ class TextTest {
     fun makesScansSearchable() = runBlocking {
         assertNull(engine.searchable(sample()))
         val scanned = engine.append(null, listOf(ScannedPage(scan(words).jpeg())))
-        val searchable = assertNotNull(recognized { engine.searchable(scanned) })
+        val searchable = assertNotNull(engine.searchable(scanned))
         val text = engine.text(searchable).single()
         assertContains(text, "Thank you for your order")
+    }
+
+    @Test
+    fun writesRecognizedTextBehindThePage() = runBlocking {
+        val scanned = engine.append(null, listOf(ScannedPage(scan(words).jpeg())))
+        val line = TextLine("Rechnung für März", Rect(100, 160, 640, 215))
+        val searchable = engine.withText(scanned, mapOf(0 to Recognition(1240, listOf(line))))
+        assertContains(engine.text(searchable).single(), "Rechnung für März")
+        assertTrue(searchable.size - scanned.size in 1..60_000)
     }
 
     @Test
@@ -45,7 +53,7 @@ class TextTest {
                 null,
                 listOf(ScannedPage(scan(words.take(1) + "Total amount 150.00 EUR" + words.drop(2)).jpeg())),
             )
-        val changes = recognized { engine.compare(before, after) }
+        val changes = engine.compare(before, after)
         assertEquals(1, changes.size)
         assertEquals(listOf("Total amount 123.45 EUR"), changes[0].removed)
         assertEquals(listOf("Total amount 150.00 EUR"), changes[0].added)
@@ -68,13 +76,4 @@ class TextTest {
             }
         assertEquals(listOf("a.pdf", "b.txt"), names)
     }
-
-    private suspend fun <T> recognized(block: suspend () -> T): T =
-        try {
-            block()
-        } catch (e: RecognitionUnavailableException) {
-            Log.w("TextTest", "Text recognition unavailable on this device", e)
-            assumeTrue("Text recognition unavailable: ${e.cause}", false)
-            throw e
-        }
 }

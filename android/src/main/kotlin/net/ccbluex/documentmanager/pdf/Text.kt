@@ -1,7 +1,10 @@
 package net.ccbluex.documentmanager.pdf
 
+import android.graphics.Point
+import android.graphics.PointF
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -11,6 +14,7 @@ import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationFileAttac
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.IOException
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -33,19 +37,28 @@ suspend fun Pdf.text(pdf: ByteArray, recognize: Boolean = false, onProgress: (Fl
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 suspend fun Pdf.searchable(pdf: ByteArray, onProgress: (Float) -> Unit = {}): ByteArray? {
     val scanned = read(pdf) { pageTexts() }.withIndex().filter { it.value.isScanned }.map { it.index }
     if (scanned.isEmpty()) return null
-    val recognized = recognize(pdf, scanned, onProgress)
-    return edit(pdf) {
+    return withText(pdf, recognize(pdf, scanned, onProgress))
+}
+
+/** @agent claude-opus-5-6 */
+suspend fun Pdf.withText(pdf: ByteArray, recognized: Map<Int, Recognition>): ByteArray =
+    read(pdf) {
+        if (signatureDictionaries.isNotEmpty()) return@read pdf
+        if (isEncrypted) isAllSecurityToBeRemoved = true
         val font = font()
         recognized.forEach { (index, recognition) ->
             val page = getPage(index)
             page.writeText(this, font, recognition.lines, page.shown.width / recognition.width)
         }
+        bytes()
     }
-}
 
 /** @agent claude-opus-5-5 */
 suspend fun Pdf.outline(pdf: ByteArray): List<OutlineItem> =
@@ -87,8 +100,11 @@ suspend fun Pdf.compare(
 /** @agent claude-opus-5-5 */
 internal class Line(val text: String, val page: Int)
 
-/** @agent claude-opus-5-5 */
-internal class Recognition(val width: Int, val lines: List<TextLine>)
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+class Recognition(val width: Int, val lines: List<TextLine>)
 
 /** @agent claude-opus-5-5 */
 internal fun PDDocument.pageTexts(): List<String> {
@@ -104,7 +120,10 @@ internal fun PDDocument.pageTexts(): List<String> {
 internal val String.isScanned: Boolean
     get() = count { it.isLetterOrDigit() } < 40
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 internal suspend fun Pdf.recognize(
     pdf: ByteArray,
     pages: List<Int>,
@@ -124,18 +143,37 @@ internal suspend fun Pdf.recognize(
                         } catch (e: MlKitException) {
                             throw RecognitionUnavailableException(e)
                         }
-                    val lines =
-                        text.textBlocks
-                            .flatMap { it.lines }
-                            .mapNotNull { line -> line.boundingBox?.let { TextLine(line.text, it) } }
                     onProgress((done + 1f) / pages.size)
-                    (index to Recognition(bitmap.width, lines)).also { bitmap.recycle() }
+                    (index to Recognition(bitmap.width, text.lines)).also { bitmap.recycle() }
                 }
             }
         }
     } finally {
         recognizer.close()
     }
+}
+
+/** @agent claude-opus-5-6 */
+val Text.lines: List<TextLine>
+    get() = textBlocks.flatMap { it.lines }.mapNotNull { it.placed() }
+
+/** @agent claude-opus-5-6 */
+private fun Text.Line.placed(): TextLine? {
+    val (topLeft, _, end, start) = cornerPoints ?: return null
+    val across = (end.x - start.x).toFloat()
+    val down = (end.y - start.y).toFloat()
+    val length = hypot(across, down)
+    if (length == 0f) return null
+    fun onLine(point: Point): PointF {
+        val distance = ((point.x - start.x) * across + (point.y - start.y) * down) / length
+        return PointF(start.x + across * distance / length, start.y + down * distance / length)
+    }
+    val height = hypot((start.x - topLeft.x).toFloat(), (start.y - topLeft.y).toFloat())
+    val words = elements.mapNotNull { element ->
+        val (_, _, right, left) = element.cornerPoints ?: return@mapNotNull null
+        Word(element.text, onLine(left), onLine(right), height)
+    }
+    return TextLine(text, words)
 }
 
 /** @agent claude-opus-5-5 */
