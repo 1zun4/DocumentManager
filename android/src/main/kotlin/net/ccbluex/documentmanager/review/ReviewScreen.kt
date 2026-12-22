@@ -20,8 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.Close
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,6 +64,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,8 +85,12 @@ import net.ccbluex.documentmanager.library.KindDialog
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.scan.ScanSource
 import net.ccbluex.documentmanager.sorting.Catalog
+import net.ccbluex.documentmanager.tools.PasswordField
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit) {
@@ -91,13 +99,19 @@ fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit
     val catalog = model.shelf?.contents?.collectAsStateWithLifecycle()?.value?.catalog
     var discarding by remember { mutableStateOf(false) }
     var filled by remember { mutableStateOf(false) }
-    BackHandler { discarding = true }
-    LaunchedEffect(model.stage, model.items.isEmpty()) {
+    fun leave() {
+        model.discard()
+        done()
+    }
+    fun close() {
+        if (model.items.isEmpty() && model.stage == Stage.READY) leave() else discarding = true
+    }
+    BackHandler(onBack = ::close)
+    LaunchedEffect(model.stage, model.items.isEmpty(), model.locked) {
         if (model.items.isNotEmpty()) {
             filled = true
-        } else if (filled && model.stage == Stage.READY) {
-            model.discard()
-            done()
+        } else if ((filled || model.hasLeftOut) && model.stage == Stage.READY && model.locked == null) {
+            leave()
         }
     }
 
@@ -106,7 +120,7 @@ fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit
             TopAppBar(
                 title = { Text(stringResource(R.string.review_title)) },
                 navigationIcon = {
-                    IconButton(onClick = { discarding = true }) {
+                    IconButton(onClick = ::close) {
                         Icon(Icons.Outlined.Close, stringResource(R.string.review_discard))
                     }
                 },
@@ -129,18 +143,18 @@ fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit
         }
     }
 
-    if (discarding) {
-        DiscardDialog(
-            onDiscard = {
-                model.discard()
-                done()
-            },
-            onKeep = { discarding = false },
-        )
-    }
+    if (discarding) DiscardDialog(onDiscard = ::leave, onKeep = { discarding = false })
+    model.locked
+        ?.takeIf { model.stage == Stage.READY && !discarding }
+        ?.let { name ->
+            PasswordDialog(name, model.isWrongPassword, onOpen = model::open, onLeaveOut = model::leaveOut)
+        }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 private fun LazyListScope.notices(model: ReviewModel) {
     if (model.stage != Stage.READY) {
         item {
@@ -153,6 +167,24 @@ private fun LazyListScope.notices(model: ReviewModel) {
         return
     }
     model.problem?.let { problem -> item { Note(problem) } }
+    if (model.unread.isNotEmpty()) {
+        item {
+            Note(
+                pluralStringResource(
+                    R.plurals.review_unread,
+                    model.unread.size,
+                    model.unread.size,
+                    model.unread.first(),
+                )
+            )
+        }
+    }
+    if (model.unlocked.isNotEmpty()) {
+        item {
+            val count = model.unlocked.size
+            Note(pluralStringResource(R.plurals.review_unlocked, count, count, model.unlocked.first()))
+        }
+    }
     if (model.repeats.isNotEmpty()) {
         item {
             val count = model.repeats.size
@@ -185,6 +217,50 @@ private fun DiscardDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
         title = { Text(stringResource(R.string.review_discard_title)) },
         confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(R.string.review_discard)) } },
         dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.review_keep)) } },
+    )
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun PasswordDialog(
+    name: String,
+    isWrong: Boolean,
+    onOpen: (String, Boolean) -> Unit,
+    onLeaveOut: () -> Unit,
+) {
+    val password = rememberTextFieldState()
+    var isRemembered by remember { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.review_locked_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(name, style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.review_locked_text))
+                PasswordField(
+                    state = password,
+                    label = stringResource(R.string.tools_password),
+                    problem = if (isWrong) stringResource(R.string.tools_error_password) else null,
+                )
+                Row(
+                    Modifier.fillMaxWidth()
+                        .toggleable(isRemembered, role = Role.Checkbox, onValueChange = { isRemembered = it }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = isRemembered, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+                    Text(stringResource(R.string.review_locked_remember))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onOpen(password.text.toString(), isRemembered) },
+                enabled = password.text.isNotEmpty(),
+            ) {
+                Text(stringResource(R.string.tools_password_open))
+            }
+        },
+        dismissButton = { TextButton(onClick = onLeaveOut) { Text(stringResource(R.string.review_leave_out)) } },
     )
 }
 
@@ -367,10 +443,10 @@ private fun SaveBar(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit
                 val target = model.target
                 val count = model.items.sumOf { it.pages.size }
                 Text(
-                    if (target != null) {
-                        pluralStringResource(R.plurals.review_append, count, count, target.title)
-                    } else {
-                        pluralStringResource(R.plurals.review_save, model.items.size, model.items.size)
+                    when {
+                        model.items.isEmpty() -> stringResource(R.string.save)
+                        target != null -> pluralStringResource(R.plurals.review_append, count, count, target.title)
+                        else -> pluralStringResource(R.plurals.review_save, model.items.size, model.items.size)
                     }
                 )
             }

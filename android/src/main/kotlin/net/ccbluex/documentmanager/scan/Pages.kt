@@ -13,14 +13,18 @@ import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.pdf.LockedPdfException
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 suspend fun pages(context: Context, file: File): List<String> =
     withContext(Dispatchers.IO) {
         val folder = File(context.cacheDir, "scans").apply { mkdirs() }
         if (isPdf(file)) {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-                PdfRenderer(descriptor).use { renderer ->
+                renderer(descriptor).use { renderer ->
                     (0 until renderer.pageCount).map { index ->
                         renderer.openPage(index).use { page ->
                             val width = 1654
@@ -44,6 +48,14 @@ suspend fun pages(context: Context, file: File): List<String> =
                 }
             listOf(jpeg(bitmap, File(folder, "${UUID.randomUUID()}.jpg")).also { bitmap.recycle() })
         }
+    }
+
+/** @agent claude-opus-5-6 */
+private fun renderer(descriptor: ParcelFileDescriptor): PdfRenderer =
+    try {
+        PdfRenderer(descriptor)
+    } catch (e: SecurityException) {
+        throw LockedPdfException(e)
     }
 
 /** @agent claude-opus-5-5 */
