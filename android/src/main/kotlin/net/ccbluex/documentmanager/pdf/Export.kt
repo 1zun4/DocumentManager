@@ -9,29 +9,10 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
-import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-/** @agent claude-opus-5-5 */
-suspend fun Pdf.zip(files: Map<String, ByteArray>): ByteArray =
-    withContext(Dispatchers.IO) {
-        ByteArrayOutputStream()
-            .also { out ->
-                ZipOutputStream(out).use { zip ->
-                    files.forEach { (name, bytes) ->
-                        zip.putNextEntry(ZipEntry(name))
-                        zip.write(bytes)
-                        zip.closeEntry()
-                    }
-                }
-            }
-            .toByteArray()
-    }
 
 /** @agent claude-opus-5-5 */
 suspend fun Pdf.print(activity: Context, title: String, pdf: ByteArray) {

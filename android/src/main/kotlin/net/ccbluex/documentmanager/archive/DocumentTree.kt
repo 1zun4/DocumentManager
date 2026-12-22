@@ -3,6 +3,7 @@ package net.ccbluex.documentmanager.archive
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document as Column
 import java.io.File
@@ -75,7 +76,8 @@ class DocumentTree(context: Context, val uri: Uri) : Files {
             val isHidden = name.startsWith(".")
             val part = create(parent, if (isHidden) name else ".${UUID.randomUUID()}.part", "application/octet-stream")
             try {
-                fill(part, pour)
+                val file = resolver.openFileDescriptor(document(part), "wt") ?: throw IOException("Can't write $part")
+                file.fill(pour)
                 val isDone = isHidden && isNamed(part, name)
                 ids[path] = if (isDone) part else lock.withLock { replace(parent, part, path) }
             } catch (e: Exception) {
@@ -142,16 +144,6 @@ class DocumentTree(context: Context, val uri: Uri) : Files {
                 throw AccessDeniedException(path).apply { initCause(e) }
             }
         }
-
-    private fun fill(part: String, pour: (FileOutputStream) -> Unit) {
-        val file = resolver.openFileDescriptor(document(part), "wt") ?: throw IOException("Can't write $part")
-        file.use {
-            pour(FileOutputStream(it.fileDescriptor))
-            try {
-                it.fileDescriptor.sync()
-            } catch (_: SyncFailedException) {}
-        }
-    }
 
     private fun replace(parent: String, part: String, path: String): String {
         val name = name(path)
@@ -300,4 +292,17 @@ class DocumentTree(context: Context, val uri: Uri) : Files {
     private companion object {
         const val REPLACED = ".dm-replaced"
     }
+}
+
+/** @agent claude-opus-5-6 */
+fun ParcelFileDescriptor.fill(pour: (FileOutputStream) -> Unit) = use {
+    try {
+        pour(FileOutputStream(fileDescriptor))
+    } catch (e: Exception) {
+        closeWithError("Not complete")
+        throw e
+    }
+    try {
+        fileDescriptor.sync()
+    } catch (_: SyncFailedException) {}
 }

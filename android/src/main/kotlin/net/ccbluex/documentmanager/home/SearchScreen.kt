@@ -2,9 +2,11 @@ package net.ccbluex.documentmanager.home
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -37,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -55,6 +59,9 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Filter
 import net.ccbluex.documentmanager.archive.Results
+import net.ccbluex.documentmanager.library.Messages
+import net.ccbluex.documentmanager.selection.SelectionBar
+import net.ccbluex.documentmanager.selection.SelectionWork
 import net.ccbluex.documentmanager.theme.figures
 import net.ccbluex.documentmanager.total
 
@@ -75,6 +82,8 @@ fun SearchScreen(library: String, sender: String?, open: (Screen) -> Unit, back:
     val focus = remember { FocusRequester() }
     val snackbar = remember { SnackbarHostState() }
     shelf?.let { UndoDelete(it, snackbar) }
+    Messages(model, snackbar)
+    SelectionWork(model)
     LaunchedEffect(Unit) { if (query.text.isEmpty() && filter == Filter()) focus.requestFocus() }
     LaunchedEffect(model) {
         snapshotFlow { query.text.toString() to filter }.collect { (words, filter) -> model.search(words, filter) }
@@ -82,14 +91,16 @@ fun SearchScreen(library: String, sender: String?, open: (Screen) -> Unit, back:
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding()) },
-        topBar = { SearchBar(query, focus, back) },
+        topBar = {
+            if (model.selected.isEmpty()) SearchBar(query, focus, back) else SelectionBar(model, library, null, open)
+        },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            Filters(filter, results) { filter = it }
+            Filters(filter, results.takeIf { model.selected.isEmpty() }) { filter = it }
             Box(Modifier.height(4.dp)) { if (model.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
             model.problem?.let { Notice(it) }
             LazyColumn(Modifier.fillMaxSize(), state = list) {
-                results?.let { found(it) { document -> open(Screen.Document(library, document.id)) } }
+                results?.let { found(it, model) { document -> open(Screen.Document(library, document.id)) } }
             }
         }
     }
@@ -124,15 +135,19 @@ private fun SearchBar(query: TextFieldState, focus: FocusRequester, back: () -> 
 }
 
 /** @agent claude-opus-5-6 */
-private fun LazyListScope.found(results: Results, onOpen: (Document) -> Unit) {
+private fun LazyListScope.found(results: Results, model: SearchModel, onOpen: (Document) -> Unit) {
     if (!results.isNarrowed) return item { Notice(stringResource(R.string.search_empty)) }
     if (results.documents.isEmpty()) return item { Notice(stringResource(R.string.search_none)) }
     item(key = "total") {
-        Text(
-            total(results),
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            style = MaterialTheme.typography.labelLarge.figures,
-        )
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(total(results), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.figures)
+            if (model.selected.size < results.documents.size) {
+                TextButton(onClick = model::selectAll) { Text(stringResource(R.string.select_all)) }
+            }
+        }
     }
     val months = results.months ?: mapOf(null to results.documents)
     months.forEach { (month, documents) ->
@@ -142,7 +157,14 @@ private fun LazyListScope.found(results: Results, onOpen: (Document) -> Unit) {
             }
         }
         items(documents, key = { it.id }) { document ->
-            DocumentItem(document, showPlace = true) { onOpen(document) }
+            DocumentItem(
+                document,
+                showPlace = true,
+                selected = document.id in model.selected,
+                onLongClick = { model.toggle(document) },
+            ) {
+                if (model.selected.isEmpty()) onOpen(document) else model.toggle(document)
+            }
         }
     }
 }

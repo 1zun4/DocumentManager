@@ -17,7 +17,6 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Difference
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.FilterBAndW
-import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Healing
@@ -94,10 +93,9 @@ enum class Tool(val group: Group?, @StringRes val title: Int, @StringRes val sum
     OVERVIEW(Group.EXPORT, R.string.tools_overview, R.string.tools_overview_summary, Icons.Outlined.GridView),
     PRINT(Group.EXPORT, R.string.tools_print, R.string.tools_print_summary, Icons.Outlined.Print),
     MERGE(null, R.string.tools_merge, R.string.tools_merge_summary, Icons.AutoMirrored.Outlined.CallMerge),
-    ZIP(null, R.string.tools_zip, R.string.tools_zip_summary, Icons.Outlined.FolderZip),
     COMPARE(null, R.string.tools_compare, R.string.tools_compare_summary, Icons.Outlined.Difference);
 
     companion object {
-        val forSeveral: List<Tool> = listOf(MERGE, ZIP, COMPARE, OVERVIEW)
+        val forSeveral: List<Tool> = listOf(MERGE, COMPARE, OVERVIEW)
     }
 }
