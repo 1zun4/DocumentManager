@@ -10,32 +10,59 @@ private val fillers = "der die das des dem den und fur the of and for e v a g".s
 /** @agent claude-opus-5-6 */
 internal class Senders(library: List<Document>) {
     private val earlier =
-        library.filter { !it.details.correspondent.isNullOrBlank() }.groupBy { it.details.correspondent }
+        library.filter { !it.details.correspondent.isNullOrBlank() }.groupBy { it.details.correspondent.orEmpty() }
 
-    private val names =
-        earlier.map { (name, documents) -> Name(name.orEmpty(), documents) }.filter { it.words.isNotEmpty() }
+    private val names = earlier.map { (name, documents) -> Name(name, documents) }.filter { it.words.isNotEmpty() }
 
     private val shared: Set<String> =
         names.flatMap { it.words.toSet() }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+
+    private val mentions = Mentions(earlier)
 
     fun documents(sender: String): List<Document> = earlier[sender].orEmpty()
 
     fun of(letter: Letter): String? {
         val head = Letterhead(letter)
-        val scores =
+        val seen =
             names
                 .filterNot { name -> name.words.any { it in letter.readers } }
-                .map { it to head.score(it, shared) }
-                .filter { it.second >= 4 }
-                .sortedWith(compareBy({ -it.second }, { -it.first.words.size }, { -it.first.documents.size }))
-        val (best, score) = scores.firstOrNull() ?: return head.name
-        val rival = scores.drop(1).firstOrNull { (other, _) -> !best.words.containsAll(other.words) }
-        return best.name.takeIf { rival == null || score >= rival.second * 1.25 }
+                .map { it to head.sight(it, shared) }
+                .filter { (_, sight) -> sight.score >= 4 }
+        val (common, known) = seen.partition { (name, _) -> mentions.isCommon(name.printed) }
+        val (best, sight) = first(known) ?: (null to null)
+        if (best != null && sight?.isSure == true) return best.name
+        val printed = head.name?.takeIf { name -> common.none { nameWords(name).containsAll(it.first.words) } }
+        val traced = traced(head.marks + listOfNotNull(printed), common.map { it.first.name })
+        return when {
+            traced != null -> traced
+            best != null -> best.name.takeIf { !mentions.isEmpty || letter.isReceipt || sight?.isAnchored == true }
+            printed != null -> printed.takeUnless(mentions::isPrinted)
+            else -> common.singleOrNull { it.second.isSure }?.first?.name
+        }
     }
+
+    private fun first(seen: List<Pair<Name, Sight>>): Pair<Name, Sight>? {
+        val best = seen.maxWithOrNull(compareBy({ it.second.score }, { it.first.words.size })) ?: return null
+        val rivals = seen.filter { (name, sight) ->
+            sight.score * 2 >= best.second.score && !best.first.words.containsAll(name.words)
+        }
+        return (rivals + best).minBy { it.second.line }
+    }
+
+    private fun traced(marks: List<String>, common: List<String>): String? {
+        val owners =
+            marks.distinct().mapNotNull(mentions::owner).filterNot { it in common }.groupingBy { it }.eachCount()
+        val best = owners.maxByOrNull { it.value } ?: return null
+        return best.key.takeIf { best.value * 2 > owners.values.sum() }
+    }
+
+    /** @agent claude-opus-5-6 */
+    class Sight(val score: Double, val line: Int, val isSure: Boolean, val isAnchored: Boolean)
 
     /** @agent claude-opus-5-6 */
     class Name(val name: String, val documents: List<Document>) {
         val words: List<String> = nameWords(name)
+        val printed: String = short(name)
         val aliases: List<List<String>> =
             (listOf(words) + documents.mapNotNull { it.details.payment?.recipient }.distinct().map(::nameWords))
                 .filter {
@@ -49,6 +76,14 @@ internal class Senders(library: List<Document>) {
 private fun nameWords(name: String): List<String> = plainWords(name).filter { it !in legalForms && it !in fillers }
 
 /** @agent claude-opus-5-6 */
+private fun short(name: String): String =
+    name
+        .split(' ')
+        .dropLastWhile { word -> plainWords(word).all { it in legalForms || it.length == 1 } }
+        .joinToString(" ")
+        .trim(' ', ',', '&', '·', '-')
+
+/** @agent claude-opus-5-6 */
 private class Letterhead(private val letter: Letter) {
     private val lines = letter.wordsByLine.map { line -> line.filter { it !in fillers } }
     private val end = letter.salutation ?: minOf(20, lines.size)
@@ -57,24 +92,54 @@ private class Letterhead(private val letter: Letter) {
     private val domains = letter.plain.flatMap { web.findAll(it).map { found -> flat(found.value) } }
     private val accounts = letter.plain.joinToString("").filter { it.isLetterOrDigit() }.uppercase()
 
-    fun score(name: Senders.Name, shared: Set<String>): Double {
-        val whole = name.aliases.maxOf(::seen)
+    val marks: List<String> by lazy {
+        val firms = letter.lines.flatMap { line -> firm.findAll(line).map { it.groupValues[1].trim() } }
+        val numbers =
+            letter.lines.indices.mapNotNull { index ->
+                val label = customer.find(letter.plain[index]) ?: return@mapNotNull null
+                val rest = letter.lines[index].drop(label.range.last + 1).ifBlank { letter.value(index).orEmpty() }
+                number.find(rest)?.value?.trim()?.takeIf { text -> text.count { it.isDigit() } >= 6 }
+            }
+        val signs = letter.lines.flatMap { line -> sign.findAll(line).map { it.value.trimEnd('.') } }
+        (firms + numbers + signs).distinct().take(24)
+    }
+
+    fun sight(name: Senders.Name, shared: Set<String>): Senders.Sight {
+        val whole = name.aliases.map(::seen).maxBy { it.score }
         val rare = name.words.filter { it.length >= 5 && it !in shared && it !in places }
-        val part = if (rare.isEmpty()) 0.0 else seen(listOf(rare.maxBy { it.length })) / 2
-        val site = if ((rare + name.words.joinToString("")).any { word -> isSite(word) }) 3.0 else 0.0
+        val part = rare.maxByOrNull { it.length }?.let { seen(listOf(it)) }
+        val best = if (part != null && part.score / 2 > whole.score) part else whole
+        val score = if (best === whole) whole.score else best.score / 2
+        val site = if (score > 0 && (rare + name.words.joinToString("")).any(::isSite)) 3.0 else 0.0
         val account = if (name.accounts.any { it in accounts }) 5.0 else 0.0
-        return maxOf(whole, part) + account + if (maxOf(whole, part) > 0) site else 0.0
+        return Senders.Sight(
+            score = score + account + site,
+            line = best.line,
+            isSure = best === whole && best.isSure || account > 0,
+            isAnchored = best.isAnchored || site > 0 || account > 0,
+        )
     }
 
     private fun isSite(word: String): Boolean = word.length >= 5 && domains.any { flat(word) in it }
 
-    private fun seen(words: List<String>): Double {
-        val places = lines.indices.mapNotNull { index -> position(words, lines[index])?.let { index to it } }
+    private fun seen(words: List<String>): Senders.Sight {
+        val name = words.joinToString("")
+        val places = lines.indices.mapNotNull { index -> position(words, lines[index], name)?.let { index to it } }
         val (addressed, others) = places.partition { addresses[it.first] }
         val (top, body) = others.partition { it.first < end }
         val isAddressee = addressed.isEmpty() && body.isEmpty() && !letter.isReceipt && top.all { isAddress(it.first) }
-        if (isAddressee || addressed.isEmpty() && top.isEmpty()) return 0.0
-        return best(addressed, 4.0, 1.5) + best(top, 4.0, 1.5) + best(body, 1.5, 0.5)
+        if (isAddressee || addressed.isEmpty() && top.isEmpty()) {
+            return Senders.Sight(0.0, lines.size, isSure = false, isAnchored = false)
+        }
+        val address = best(addressed, 4.0, 1.5)
+        val head = best(top, 4.0, 1.5)
+        val line = (addressed + top).minOf { it.first }
+        return Senders.Sight(
+            score = address + head + best(body, 1.5, 0.5),
+            line = line,
+            isSure = address + head >= 8,
+            isAnchored = address > 0 || top.any { !isAddress(it.first) },
+        )
     }
 
     private fun best(places: List<Pair<Int, Int>>, atStart: Double, later: Double): Double =
@@ -83,8 +148,8 @@ private class Letterhead(private val letter: Letter) {
     private fun isAddress(index: Int): Boolean =
         (index + 1..index + 3).any { city.containsMatchIn(letter.plain.getOrNull(it).orEmpty()) }
 
-    private fun position(words: List<String>, line: List<String>): Int? =
-        line.indices.firstOrNull { start -> isSpread(words, line, start) || isTorn(words, line, start) }
+    private fun position(words: List<String>, line: List<String>, name: String): Int? =
+        line.indices.firstOrNull { start -> isSpread(words, line, start) || isTorn(name, words.size, line, start) }
 
     private fun isSpread(words: List<String>, line: List<String>, start: Int): Boolean {
         if (!isAlike(line[start], words.first())) return false
@@ -92,14 +157,13 @@ private class Letterhead(private val letter: Letter) {
         return words.all { word -> rest.asSequence().any { isAlike(it, word) } }
     }
 
-    private fun isTorn(words: List<String>, line: List<String>, start: Int): Boolean {
-        val name = words.joinToString("")
+    private fun isTorn(name: String, count: Int, line: List<String>, start: Int): Boolean {
         if (name.length < 6 || !name.startsWith(line[start]) && !line[start].startsWith(name)) return false
-        return line.drop(start).take(words.size + 2).joinToString("").startsWith(name)
+        return line.drop(start).take(count + 2).joinToString("").startsWith(name)
     }
 
     val name: String?
-        get() = (returned() ?: paid() ?: shop())?.let(::short)
+        get() = (returned() ?: paid() ?: shop())?.let(::short)?.ifEmpty { null }
 
     private fun returned(): String? {
         val others = letter.lines.indices.filterNot { addresses[it] }.map { words(letter.lines[it]) }
@@ -141,14 +205,6 @@ private class Letterhead(private val letter: Letter) {
             words.none { it in letter.readers }
     }
 
-    private fun short(name: String): String? =
-        name
-            .split(' ')
-            .dropLastWhile { word -> plainWords(word).all { it in legalForms || it.length == 1 } }
-            .joinToString(" ")
-            .trim(' ', ',', '&', '·', '-')
-            .ifEmpty { null }
-
     private fun flat(text: String): String =
         plain(text).replace("ae", "a").replace("oe", "o").replace("ue", "u").filter { it.isLetterOrDigit() }
 
@@ -157,6 +213,24 @@ private class Letterhead(private val letter: Letter) {
         val zip = Regex("""(?<!\d)\d{5} \p{L}""")
         val address = Regex("""(?<!\d)\d{5,8} \p{L}""")
         val place = Regex("""(?<!\d)\d{5} (\p{L}+)""")
+        val firm =
+            Regex(
+                """((?:\p{Lu}[\p{L}\d\&.-]*,? (?:& |und |and |für |of )?){1,5})""" +
+                    """(?=(?:GmbH|AG|KG|SE|UG|Ltd|Limited|Inc|LLC|PLC|B\.V\.|S\.à|S\.A\.|""" +
+                    """e\. ?V\.|eG|GbR|mbH)(?!\p{L}))"""
+            )
+        val customer =
+            Regex(
+                """(kunden|vertrags|mitglieds|versicherungs|customer|account|contract|""" +
+                    """client)\p{L}*[ -]?(nummer|nr\.?|no\.?|number|konto)?\s?:?"""
+            )
+        val number = Regex("""[\p{Lu}\d][\p{Lu}\d ./-]{5,}""")
+        val sign =
+            Regex(
+                """\b[A-Z]{2}U?\d{8,10}\b|\bHR[AB] ?\d{3,6}\b|""" +
+                    """\b[A-Z]{2}\d{2}(?: ?[\dA-Z]{4}){3,7}(?: ?[\dA-Z]{1,3})?\b|""" +
+                    """(?<=@|www\.)[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}"""
+            )
         val web = Regex("""(?<=@|www\.)[\w.-]+""")
     }
 }

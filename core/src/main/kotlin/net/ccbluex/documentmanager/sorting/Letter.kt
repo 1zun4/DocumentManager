@@ -76,7 +76,7 @@ public class Letter(private val text: String, private val today: LocalDate) {
         val date = draft.created ?: date
         val senders = Senders(library)
         val sender = draft.correspondent ?: senders.of(this)
-        val earlier = Precedents(sender?.let(senders::documents).orEmpty(), this, date)
+        val earlier = Precedents(sender?.let(senders::documents).orEmpty(), this, date, folders(library))
         val types = library.mapNotNull { it.details.type }.toSet()
         val type = draft.type ?: earlier.type(types)
         return draft.copy(
@@ -92,23 +92,31 @@ public class Letter(private val text: String, private val today: LocalDate) {
         )
     }
 
+    private fun folders(library: List<Document>): Set<List<String>> =
+        library.map { it.project }.toSet().flatMap { path -> path.indices.map { path.take(it + 1) } }.toSet()
+
     private fun dated(known: Payment): Payment =
         known.copy(due = known.due ?: payment?.takeIf { it.iban == known.iban }?.due)
 
     private fun issued(): LocalDate? {
+        val all = plain.indices.flatMap { index -> PrintedDate.all(plain[index]).map { index to it } }
         val found =
-            plain.indices.flatMap { index ->
-                PrintedDate.all(plain[index])
-                    .filter { it.date <= today && it.date.year >= 1950 }
-                    .map { it.date to evidence(index, it) }
-            }
-        val sure =
-            listOf(Evidence.LABEL, Evidence.PLACE).firstNotNullOfOrNull { kind ->
-                found.firstOrNull { it.second == kind }?.first
-            }
+            all.filter { (_, printed) -> printed.date <= today && printed.date.year >= 1950 }
+                .groupBy(
+                    { (index, printed) -> evidence(index, printed) },
+                    { (index, printed) -> index to printed.date },
+                )
+        val sure = listOf(Evidence.LABEL, Evidence.PLACE).firstNotNullOfOrNull { found[it]?.first()?.second }
+        val placed = found[Evidence.POSITION].orEmpty()
+        val written = found[Evidence.WRITTEN].orEmpty()
+        val loose = placed + written + found[Evidence.LOOSE].orEmpty()
+        val head = loose.filter { (index, _) -> places[index] < 10 }
+        val only = loose.takeIf { all.distinctBy { it.second.date }.size == 1 }.orEmpty()
         val latest = year.findAll(plain.joinToString("\n")).map { it.value.toInt() }.filter { it <= today.year }
-        val likely = found.filter { it.second == Evidence.POSITION }.map { it.first }.distinct().singleOrNull()
-        return sure ?: likely?.takeIf { it.year >= (latest.maxOrNull() ?: it.year) - 1 }
+        return sure
+            ?: listOf(placed, written, only, head)
+                .firstNotNullOfOrNull { dates -> dates.map { it.second }.distinct().singleOrNull() }
+                ?.takeIf { it.year >= (latest.maxOrNull() ?: it.year) - 1 }
     }
 
     private fun evidence(index: Int, found: PrintedDate): Evidence {
@@ -127,7 +135,10 @@ public class Letter(private val text: String, private val today: LocalDate) {
             placed.matches(lines[index].take(before.length)) && after.length < 3 -> Evidence.PLACE
             isAlone && (hasRow || labels.isNotEmpty() && labels.all { it.length > 12 }) -> Evidence.POSITION
             time.containsMatchIn(after) || time.containsMatchIn(value(index).orEmpty()) -> Evidence.POSITION
-            else -> Evidence.NONE
+            told.containsMatchIn(before) || after.any { it.isLetter() } -> Evidence.NONE
+            starts[places[index]] == index && before.isEmpty() -> Evidence.NONE
+            places[index] < 15 && line.substring(found.range).any { it.isLetter() } -> Evidence.WRITTEN
+            else -> Evidence.LOOSE
         }
     }
 
@@ -143,6 +154,8 @@ public class Letter(private val text: String, private val today: LocalDate) {
         LABEL,
         PLACE,
         POSITION,
+        WRITTEN,
+        LOOSE,
         NONE,
     }
 
@@ -174,7 +187,15 @@ public class Letter(private val text: String, private val today: LocalDate) {
                     """date/datum)\s?[:.]?$"""
             )
         val combined = Regex("""rechnungs(datum)?-?\s?(/|und|=)\s?(liefer|leistungs)-?(datum|zeitpunkt)\s?:?$""")
-        val titled = Regex("""(ihre )?(rechnung|\p{L}*bescheid|invoice)( (nr|no)\.?)?[^a-z]{0,25} (vom|of|dated)""")
+        val told =
+            Regex(
+                """\b(am|um|on|bestellung|bestellt|order|behandlung|termin|einzug|abbuchung|vertrag|tel(efon)?|fax)$"""
+            )
+        val titled =
+            Regex(
+                """(ihre )?(\p{L}*(?:rechnung|bescheid|auszug|gutschrift|angebot|police|""" +
+                    """bestatigung)|invoice)( (nr|no)\.?)?[^a-z]{0,25} (vom|of|dated)"""
+            )
         val placed = Regex("""\p{Lu}[\p{L} ./()-]{1,40},( den| am)?""")
         val year = Regex("""\b(19|20)\d{2}\b""")
         val time = Regex("""^,?\s?(um )?\d{1,2}:\d{2}""")

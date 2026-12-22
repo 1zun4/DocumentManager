@@ -11,6 +11,7 @@ internal class Precedents(
     private val documents: List<Document>,
     private val letter: Letter,
     private val date: LocalDate?,
+    private val folders: Set<List<String>>,
 ) {
     private val subject = plainWords(letter.subject.orEmpty()).toSet()
 
@@ -54,20 +55,30 @@ internal class Precedents(
     private fun stem(title: String): List<String> = plainWords(Period.of(title)?.stem(title) ?: title)
 
     val project: List<String>? by lazy {
-        val projects = documents.map { it.project }.distinct()
+        val projects = documents.map { undated(it.project) }.distinct()
         val chosen =
-            projects.singleOrNull()
-                ?: shared(twins) { it.project }
-                ?: shared(namesakes) { it.project }
-                ?: numbered()
+            when {
+                projects.size < 2 -> projects.singleOrNull()
+                projects.size < 4 -> shared(twins, ::folder) ?: shared(namesakes, ::folder) ?: numbered()
+                else -> twins.map(::folder).distinct().singleOrNull()?.takeIf { twins.size > 1 }
+            }
                 ?: projects.reduceOrNull { all, path ->
                     all.zip(path).takeWhile { it.first == it.second }.map { it.first }
                 }
-        chosen?.ifEmpty { null }
+        chosen?.let(::dated)?.ifEmpty { null }
+    }
+
+    private fun folder(document: Document): List<String> = undated(document.project)
+
+    private fun undated(path: List<String>): List<String> = path.map { if (year.matches(it)) YEAR else it }
+
+    private fun dated(path: List<String>): List<String> {
+        val full = path.map { if (it == YEAR) "${date?.year}" else it }
+        return if (YEAR !in path || full in folders) full else full.take(path.indexOf(YEAR))
     }
 
     private fun numbered(): List<String>? {
-        val marks = documents.groupBy({ it.project }, ::numbers).mapValues { it.value.flatten().toSet() }
+        val marks = documents.groupBy(::folder, ::numbers).mapValues { it.value.flatten().toSet() }
         return marks.keys
             .filter { project ->
                 val others = marks.filterKeys { it != project }.values.flatten().toSet()
@@ -138,6 +149,8 @@ internal class Precedents(
     }
 
     private companion object {
+        const val YEAR = "*"
+        val year = Regex("""(19|20)\d{2}""")
         val alike =
             listOf(
                 setOf("rechnung", "invoice", "bill"),

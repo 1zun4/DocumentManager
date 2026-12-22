@@ -41,4 +41,13 @@ class LetterTest {
         assertEquals(LocalDate.of(2026, 12, 17), draft.payment?.due)
         assertEquals(LocalDate.of(2026, 12, 27), draft.deadline?.reminder)
     }
+
+    @Test
+    fun aLegalNameLeadsToTheBrand() {
+        val text = "Nordfunk Netzbetrieb GmbH · Turmallee 8 · 43020 Oberfeldingen\nNordfunk Netzbetrieb GmbH\nStörung"
+        val library =
+            listOf(Document("1", "1.pdf", details = Details("Tarif", correspondent = "Sternfunk", text = text)))
+        val draft = Letter(text, LocalDate.of(2026, 12, 6)).fill(Draft(listOf(0)), library)
+        assertEquals("Sternfunk", draft.correspondent)
+    }
 }

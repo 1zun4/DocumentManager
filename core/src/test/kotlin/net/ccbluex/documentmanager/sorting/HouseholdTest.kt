@@ -15,7 +15,9 @@ class HouseholdTest {
     @Test
     fun atMostOneInTwentyFilledFieldsIsWrong() {
         val findings =
-            listOf("library.jsonl", "scans.jsonl").flatMap { Evaluation(lines(it), today).findings }.flatten()
+            listOf("library.jsonl", "scans.jsonl", "business.jsonl")
+                .flatMap { Evaluation(lines(it), today).findings }
+                .flatten()
         assertTrue(findings.count { it.verdict == Verdict.RIGHT } > 600)
         findings
             .filterNot { it.field == "title, same words" || it.field == "title, half the words" }

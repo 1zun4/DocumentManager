@@ -29,6 +29,9 @@ class LetterTest {
                 "Wiesenbrück, 03.12.2026",
                 "2026-12-03",
                 "3.12.26",
+                "Wiesenbrück 3. Dezember 2026",
+                "Ihr Ansprechpartner Tjark Behrens   03.12.2026",
+                "Bescheinigung ausgegeben 03.12.2026",
                 "December 3, 2026",
                 "Invoice date   3 December 2026",
                 "Date: 3rd Dec 2026",
@@ -95,6 +98,12 @@ class LetterTest {
     }
 
     @Test
+    fun aPageWithoutFullStopsStaysFast() {
+        val page = "Die Frist für den Widerspruch und den Einspruch ".repeat(240)
+        assertNull(letter("Datum 03.12.2026\n$page").deadline)
+    }
+
+    @Test
     fun leavesTheDateEmptyWhenTwoAreEquallyLikely() {
         assertNull(letter(page("29.09.2026", "30.09.2026", "Sehr geehrte Damen und Herren,")).date)
     }
@@ -158,6 +167,97 @@ class LetterTest {
                 "Erika Muster, Teichstraße 2, 43712 Wiesenbrück",
             )
         assertNull(fill(own).correspondent)
+    }
+
+    private val brand =
+        listOf("2025-09-04", "2025-10-04").map { day ->
+            val text =
+                page(
+                    "Nordfunk Netzbetrieb GmbH & Co. KG · Turmallee 8 · 43020 Oberfeldingen",
+                    "Kundennummer   5512 0098 71",
+                    "Datum   $day",
+                    "Ihre Rechnung",
+                    "Nordfunk Netzbetrieb GmbH & Co. KG   USt-IdNr. DE999115511",
+                )
+            document("Sternfunk", "Mobilfunk $day", listOf("Telefon"), "Rechnung", text)
+        }
+
+    @Test
+    fun aLegalNameLeadsToTheBrandTheLibraryKnows() {
+        val named =
+            page(
+                "Nordfunk Netzbetrieb GmbH & Co. KG · Turmallee 8 · 43020 Oberfeldingen",
+                "Störung in Ihrem Gebiet",
+                "Nordfunk Netzbetrieb GmbH & Co. KG",
+            )
+        assertEquals("Sternfunk", fill(named, brand).correspondent)
+        assertEquals("Sternfunk", fill("Kundennummer: 5512 0098 71\nStörung in Ihrem Gebiet", brand).correspondent)
+        assertEquals("Sternfunk", fill("Störung in Ihrem Gebiet\nUSt-IdNr. DE999115511", brand).correspondent)
+        assertEquals("Nordfunk Netzbetrieb", fill(named, listOf(document("Sternfunk"))).correspondent)
+    }
+
+    @Test
+    fun aNameOnlyMentionedInOtherLettersIsNoOnesName() {
+        val payslip = page("Tischlerei Vossberg", "Krankenkasse BKK Küstenwind", "Auszahlungsbetrag 2.434,66")
+        val library = listOf(document("Tischlerei Vossberg", text = payslip))
+        val text = page("BKK Küstenwind", "BKK Küstenwind · Molenstraße 60 · 43100 Hafenstedt", "Ihr Bonus")
+        assertNull(fill(text, library).correspondent)
+    }
+
+    @Test
+    fun theReadersOwnCompanyOnlySendsItsOwnLetters() {
+        val own = "Moorblick Grafik"
+        val field = page(own, "Svenja Hollerbach", "Rohrdommelweg 14", "43712 Wiesenbrück")
+        val others =
+            listOf("Druckhaus Seestern", "Künstlerkasse Nord", "Schriftenwerk Kontur", "Marktweg").map { sender ->
+                document(sender, text = page(field, "Guten Tag,", "$sender, Hafenkante 5, 43100 Hafenstedt"))
+            }
+        val invoice =
+            page(own, "$own · Rohrdommelweg 14 · 43712 Wiesenbrück", "Café Morgenrot", "Marktplatz 7", "43711 Moor")
+        val library = others + document(own, text = invoice)
+        val incoming =
+            page(field, "Guten Tag,", "$own   Auftraggeber", "Druckhaus Seestern, Hafenkante 5, 43100 Hafenstedt")
+        assertEquals("Druckhaus Seestern", fill(incoming, library).correspondent)
+        assertNull(fill(page(field, "Guten Tag,", "$own   Auftraggeber"), library).correspondent)
+        assertEquals(own, fill(page(invoice, "Rechnung", "Guten Tag,"), library).correspondent)
+    }
+
+    @Test
+    fun theFirstOfTwoKnownSendersWins() {
+        val library = listOf(document("Marktweg"), document("Druckhaus Seestern"))
+        val text =
+            page(
+                "Marktweg",
+                "Kaufbestätigung",
+                "Druckhaus Seestern",
+                "Guten Tag,",
+                "Druckhaus Seestern verschickt die Ware.",
+            )
+        assertEquals("Marktweg", fill(text, library).correspondent)
+    }
+
+    @Test
+    fun aFolderPerYearFollowsTheDate() {
+        val library =
+            listOf(
+                document("Kurvenschutz", "Beitrag 2025", listOf("Auto", "2024")),
+                document("Kurvenschutz", "Beitrag 2026", listOf("Auto", "2025")),
+                document("Hantelhof", "Kurse", listOf("Sport", "2025")),
+                document("Moorlicht", "Strom", listOf("Haus", "2026")),
+            )
+        fun project(sender: String, date: String) = fill("$sender\nDatum $date\nNeues für Sie", library).project
+        assertEquals(listOf("Auto", "2024"), project("Kurvenschutz", "13.11.2024"))
+        assertEquals(listOf("Auto"), project("Kurvenschutz", "13.11.2026"))
+        assertEquals(listOf("Sport"), project("Hantelhof", "13.11.2026"))
+    }
+
+    @Test
+    fun aSenderFiledEverywhereGetsNoProject() {
+        val library =
+            listOf("Büro", "Einkäufe", "Kinder", "Technik").map { document("Kaufinsel", "Kauf $it", listOf(it)) }
+        assertNull(fill("Kaufinsel\nKauf Büro\nGuten Tag,", library).project)
+        val shared = library.map { it.copy(project = listOf("Firma") + it.project) }
+        assertEquals(listOf("Firma"), fill("Kaufinsel\nKauf Büro\nGuten Tag,", shared).project)
     }
 
     @Test
@@ -231,6 +331,7 @@ class LetterTest {
         assertEquals("Beitrag 2027", title("Ihr Beitrag für 2027"))
         assertEquals("Rechnung für ärztliche Leistungen", title("RECHNUNG für ärztliche Leistungen"))
         assertEquals("", title("Vielen Dank für Ihre Bestellung!"))
+        assertEquals("", title("Buchungsdatum 11.02.2026"))
         assertEquals("Kostenplan der Praxis", title("Kostenplan der Praxis\nBerlin, 02.12.2026"))
         assertEquals("Mieterhöhung", title("Betreff: Mieterhöhung zum 01.02.2027 (§ 558 BGB)"))
         assertEquals("Jahresabrechnung Erdgas 2025/2026", title("Jahresabrechnung Erdgas 2025/2026"))

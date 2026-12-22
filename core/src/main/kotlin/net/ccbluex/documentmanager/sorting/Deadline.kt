@@ -10,8 +10,9 @@ internal class Deadlines(private val letter: Letter, private val today: LocalDat
     val next: Deadline? by lazy {
         val sent = letter.date ?: return@lazy null
         (sentences() + letter.rows.filter { CELL in it })
+            .filter { it.length <= 400 }
             .mapNotNull { sentence -> last(sentence, sent)?.let { sentence to it } }
-            .filter { (sentence, last) -> last > sent && last > today && sentence.length <= 400 }
+            .filter { (_, last) -> last > sent && last > today }
             .minByOrNull { it.second }
             ?.let { (sentence, last) ->
                 Deadline(sentence.replace(CELL, " "), maxOf(last.minusDays(7), today.plusDays(1)))

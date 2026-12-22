@@ -118,7 +118,8 @@ internal class Subject(private val letter: Letter) {
             Regex(
                 """^\(|^(vielen|herzlichen) dank|^thank|willkommen|welcome|\b\d{5} \p{L}|@|www\.|""" +
                     """https?:|^(tel|fax|telefon|phone|mobil|seite|page)\b|^[\d\s./:-]+$|""" +
-                    """nummer\b|\bnr\. ?:|zeichen\b|^datum|^date\b|^unser|^ihre? (nachricht|zeichen|ansprech)|iban|""" +
+                    """nummer\b|\bnr\. ?:|zeichen\b|datum\b|^date\b|^unser|^ihre? (nachricht|""" +
+                    """zeichen|ansprech)|iban|""" +
                     """auskunft|bearbeiter|^(frau|herrn?|familie)\b"""
             )
         val bare =
