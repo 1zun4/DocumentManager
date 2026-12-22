@@ -15,6 +15,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -119,10 +120,12 @@ class SettlementWorker(context: Context, parameters: WorkerParameters) : Corouti
             Result.success()
         } catch (_: FileNotFoundException) {
             failed(settlement)
-        } catch (_: SecurityException) {
-            failed(settlement)
         } catch (e: IOException) {
             if (e is ServiceException && e.isRefused) failed(settlement) else Result.retry()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {
+            failed(settlement)
         }
     }
 

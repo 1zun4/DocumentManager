@@ -8,11 +8,11 @@ Follow dependency direction strictly; `core` never imports Android or UI code.
 
 - `core` (Kotlin/JVM, shared with desktop and iOS later)
   - `archive/`: `Archive` is one library. `FolderArchive` works on any `Files` (`webdav/WebDav`, `smb/Share`, `Directory`, `Subfolder`, Android's `DocumentTree`): projects are subfolders, details live in one `.document-manager/<key>.json` per document (`Register`), deleted files and earlier versions in `.trash/` for 30 days, file names `YYYY-MM-DD Sender - Title.pdf`. `Index` only takes over libraries of 0.1.0
-  - `paperless/`: API client, custom fields (payment, contact, paid, reminder), `PaperlessArchive` with projects as nested tags
-  - `scan/`: eSCL client, JPEG-to-PDF writer, OCR page model with printed page numbers, `Raster` (receipt regions, page fingerprints)
+  - `paperless/`: API client, custom fields (payment, contact, paid, paid on, reminder), `PaperlessArchive` with projects as nested tags
+  - `scan/`: eSCL client, OCR page model with printed page numbers, `Raster` (receipt regions, page fingerprints)
   - `payment/`: IBAN, amounts, GiroCode (EPC069-12), BezahlCode, e-invoices (CII and UBL)
   - `sorting/`: grouping, page order, repeated photos and field drafts via Gemini Decisions (`gemini-decision-2`) plus one language model (Anthropic or OpenAI-compatible)
-- `android`: one package per screen (`home`, `project`, `document`, `review`, `edit`, `library`, `settings`) plus `archive` (`DocumentTree`, `Shelf` = an opened library with its cached contents, `Outbox` = WorkManager queue for saves a remote library refused), `scan` (ML Kit scanner, mDNS printers, receipt cutting), `payment`, `contact`, `reminder`
+- `android`: one package per screen (`home`, `project`, `document`, `review`, `edit`, `library`, `settings`) plus `archive` (`DocumentTree`, `Shelf` = an opened library with its cached contents, `Outbox` = WorkManager queue for saves a remote library refused), `payment/Settlement` (every "paid" goes through WorkManager; screens read `App.contents(shelf)`, which shows waiting ones), `scan` (ML Kit scanner, mDNS printers, receipt cutting), `payment`, `contact`, `reminder`
   - `pdf`: the PDF engine (`App.pdf`); pdfbox-android edits, `PdfRenderer` rasterises, every call suspends on IO
   - `tools`: PDF tool screens; they hand back a `ToolResult` and `PdfTools` stores it in the library
   - `reader`: the document viewer on `androidx.pdf`'s `PdfView`; its own settings live in `reader.json`

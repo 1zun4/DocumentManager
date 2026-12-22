@@ -4,6 +4,7 @@ import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import net.ccbluex.documentmanager.json
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Payment
 
@@ -90,10 +91,10 @@ class ContentsTest {
     @Test
     fun `remembers the day of a payment and reads older entries without one`() {
         val paid = Details(title = "Strom").paid(LocalDate.of(2028, 2, 29))
-        val index = Index(mapOf("a.pdf" to paid))
-        assertEquals(index, Index.parse(index.text))
-        val old = Index.parse("""{"documents": {"a.pdf": {"title": "Strom", "paid": true}}}""")
-        assertEquals(Details(title = "Strom", isPaid = true), old.documents["a.pdf"])
+        val serializer = Details.serializer()
+        assertEquals(paid, json.decodeFromString(serializer, json.encodeToString(serializer, paid)))
+        val old = json.decodeFromString(serializer, """{"title": "Strom", "paid": true}""")
+        assertEquals(Details(title = "Strom", isPaid = true), old)
         assertEquals(Details(title = "Strom"), paid.paid(null))
     }
 

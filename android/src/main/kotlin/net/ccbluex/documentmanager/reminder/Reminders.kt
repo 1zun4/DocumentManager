@@ -30,6 +30,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -44,6 +45,7 @@ import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Notice
 import net.ccbluex.documentmanager.archive.Notice.About
+import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.archive.follow
 import net.ccbluex.documentmanager.archive.notices
 import net.ccbluex.documentmanager.archive.replace
@@ -62,7 +64,7 @@ class ReminderWorker(context: Context, parameters: WorkerParameters) : Coroutine
         val app = applicationContext.app
         val settings = app.settings.data.first()
         val shelves = app.shelves()
-        coroutineScope { shelves.forEach { launch { withTimeoutOrNull(2.minutes) { it.refresh() } } } }
+        coroutineScope { shelves.forEach { launch { refresh(it) } } }
         applicationContext.deleteSharedPreferences("reminders")
         val libraries = settings.libraries.map { it.id }
         app.shown.updateData { shown -> shown.filterKeys { it in libraries } }
@@ -80,6 +82,14 @@ class ReminderWorker(context: Context, parameters: WorkerParameters) : Coroutine
             app.shown.updateData { it + (library to shown) }
         }
         return Result.success()
+    }
+
+    private suspend fun refresh(shelf: Shelf) {
+        try {
+            withTimeoutOrNull(2.minutes) { shelf.refresh() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {}
     }
 
     companion object {
