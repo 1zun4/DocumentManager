@@ -119,7 +119,6 @@ private fun Pages(state: ReaderState, dark: Boolean, modifier: Modifier) {
         },
         update = { frame ->
             val pages = frame.pages
-            state.isDark = dark
             state.attach(pages)
             state.arrange(pages, if (state.isDualPage) 2 else 1)
             frame.paint(dark)

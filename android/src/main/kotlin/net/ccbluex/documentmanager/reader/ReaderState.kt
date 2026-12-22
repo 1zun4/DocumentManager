@@ -13,7 +13,6 @@ import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.util.Size
 import android.util.SparseArray
-import android.view.View
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
@@ -26,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.util.forEach
-import androidx.core.util.isNotEmpty
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -52,7 +50,9 @@ import java.io.IOException
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -62,7 +62,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.R
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class ReaderState(private val app: Application) : ViewModel() {
     private val store = preferences(app)
     private val loader = SandboxedPdfLoader(app)
@@ -80,7 +83,6 @@ class ReaderState(private val app: Application) : ViewModel() {
     private var anchor: PdfPoint? = null
     private var layout: Layout? = null
     private var isLaidOut = false
-    private var isNudged = false
     private var steps = 0
     private var staleZoom: Float? = null
     private var pressed: PdfPoint? = null
@@ -140,7 +142,6 @@ class ReaderState(private val app: Application) : ViewModel() {
     internal var brightness by mutableStateOf<Float?>(null)
     internal var isAdjustingBrightness by mutableStateOf(false)
     internal var isRotationLocked by mutableStateOf(false)
-    internal var isDark = false
     internal var onEdited: (ByteArray) -> Unit = {}
     internal val query = TextFieldState()
     internal val motion = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -409,7 +410,7 @@ class ReaderState(private val app: Application) : ViewModel() {
             return failure
         }
         val previous = document
-        document = opened
+        document = (opened as? EditablePdfDocument)?.let(::SequentialDocument) ?: opened
         pageCount = opened.pageCount
         view?.let(::present)
         previous?.close()
@@ -424,7 +425,6 @@ class ReaderState(private val app: Application) : ViewModel() {
         if (document == null || view.pdfDocument === document) return
         val start = view.pdfDocument?.let { view.viewToPdfPoint(0f, 0f) } ?: PdfPoint(page, 0f, 0f)
         isLaidOut = false
-        isNudged = false
         view.isFormFillingEnabled = document.formType != PdfDocument.PDF_FORM_TYPE_NONE
         view.pdfDocument = document
         view.setHighlights(highlights())
@@ -471,18 +471,8 @@ class ReaderState(private val app: Application) : ViewModel() {
         val view = view ?: return
         val current = Layout(locations.clone().apply { forEach { index, area -> put(index, RectF(area)) } }, zoom)
         layout = current
-        if (!isNudged && locations.isNotEmpty() && locations.valueAt(0).height() > 1f) {
-            isNudged = true
-            view.post { nudge(view) }
-        }
         approach(view, current)
         follow(current, view.height)
-    }
-
-    private fun nudge(view: PdfView) {
-        val frame = view.parent as? View ?: return
-        view.layout(0, 0, frame.width, frame.height - 1)
-        view.post { view.layout(0, 0, frame.width, frame.height) }
     }
 
     private fun follow(layout: Layout, height: Int) {
@@ -503,8 +493,14 @@ class ReaderState(private val app: Application) : ViewModel() {
 
     private suspend fun isInteractive(point: PdfPoint): Boolean {
         val document = document ?: return false
-        val links = document.getPageLinks(point.pageNum)
-        val areas = links.gotoLinks.flatMap { it.bounds } + links.externalLinks.flatMap { it.bounds }
+        val links =
+            try {
+                document.getPageLinks(point.pageNum)
+            } catch (_: UnsupportedOperationException) {
+                null
+            }
+        val areas =
+            links?.gotoLinks.orEmpty().flatMap { it.bounds } + links?.externalLinks.orEmpty().flatMap { it.bounds }
         val fields =
             if (document.formType == PdfDocument.PDF_FORM_TYPE_NONE) {
                 emptyList()
@@ -660,14 +656,33 @@ class ReaderState(private val app: Application) : ViewModel() {
                 if (text.isEmpty() || document == null) {
                     emptyList()
                 } else {
-                    val found = document.searchDocument(text, 0 until document.pageCount)
-                    buildList { found.forEach { index, bounds -> bounds.forEach { add(Area(index, it.bounds)) } } }
+                    document.find(text)
                 }
         } finally {
             isFinding = false
         }
         match = matches.indexOfFirst { it.page >= page }.coerceAtLeast(0)
         reveal()
+    }
+
+    private suspend fun PdfDocument.find(text: String): List<Area> =
+        try {
+            val found = searchDocument(text, 0 until pageCount)
+            buildList { found.forEach { index, bounds -> bounds.forEach { add(Area(index, it.bounds)) } } }
+        } catch (_: UnsupportedOperationException) {
+            findLetters(text)
+        }
+
+    private suspend fun findLetters(text: String): List<Area> {
+        val current = edits.withLock { bytes() } ?: return emptyList()
+        val context = currentCoroutineContext()
+        return pdfbox(current) { document ->
+                (0 until document.numberOfPages).flatMap { page ->
+                    context.ensureActive()
+                    Letters(document, page).find(text)
+                }
+            }
+            .orEmpty()
     }
 
     private fun step(by: Int) {
@@ -691,9 +706,7 @@ class ReaderState(private val app: Application) : ViewModel() {
             found.highlights(if (index == match) 0xFFFFC94D.toInt() else 0xFFFFF0A0.toInt())
         } + underlines.flatMap { it.highlights(0xFF245C4F.toInt()) }
 
-    private fun Area.highlights(color: Int): List<Highlight> = bounds.map {
-        Highlight(PdfRect(page, it), if (isDark) color.inverted() else color)
-    }
+    private fun Area.highlights(color: Int): List<Highlight> = bounds.map { Highlight(PdfRect(page, it), color) }
 
     private fun picture(rendered: Bitmap, index: Int): File {
         val page = createBitmap(rendered.width, rendered.height)
@@ -764,9 +777,6 @@ fun rememberReaderState(): ReaderState {
 /** @agent claude-opus-5-5 */
 private fun RectF.near(point: PdfPoint): Boolean =
     point.x in left - 12f..right + 12f && point.y in top - 12f..bottom + 12f
-
-/** @agent claude-opus-5-5 */
-private fun Int.inverted(): Int = (this and 0xFF000000.toInt()) or (0xFFFFFF - (this and 0xFFFFFF))
 
 /** @agent claude-opus-5-5 */
 private class Layout(val pages: SparseArray<RectF>, val zoom: Float)
