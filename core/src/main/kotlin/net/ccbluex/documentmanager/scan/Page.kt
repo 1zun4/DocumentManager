@@ -12,10 +12,11 @@ public class Page(
     public val preview: ByteArray? = null,
     public val file: String? = null,
     public val isWhole: Boolean = false,
+    public val layout: String = text,
 ) {
     public val number: PageNumber? by lazy { PageNumber.find(text) }
 
-    public fun from(file: String?, isWhole: Boolean): Page = Page(text, code, preview, file, isWhole)
+    public fun from(file: String?, isWhole: Boolean): Page = Page(text, code, preview, file, isWhole, layout)
 }
 
 /** @agent claude-opus-5-5 */

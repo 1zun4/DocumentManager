@@ -4,7 +4,10 @@ import java.time.LocalDate
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.payment.Payment
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public data class Draft(
     val pages: List<Int>,
     val project: List<String>? = null,
@@ -13,6 +16,7 @@ public data class Draft(
     val title: String = "",
     val created: LocalDate? = null,
     val payment: Payment? = null,
+    val deadline: Deadline? = null,
 )
 
 /** @agent claude-opus-5-5 */
