@@ -183,6 +183,13 @@
     <string name="filter_year">Year</string>
     <string name="filter_year_hint">Paid bills count in the year they were paid.</string>
     <string name="filter_all">All</string>
+    <plurals name="search_unread">
+        <item quantity="one">Still reading %d document.</item>
+        <item quantity="other">Still reading %d documents.</item>
+    </plurals>
+    <string name="search_unread_charging">This goes on while the phone is charging.</string>
+    <string name="search_unread_wifi">This goes on once the library can be reached over Wi-Fi.</string>
+    <string name="search_unread_charging_wifi">This goes on over Wi-Fi while the phone is charging.</string>
     <plurals name="selected">
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>

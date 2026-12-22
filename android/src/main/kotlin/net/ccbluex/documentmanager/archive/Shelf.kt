@@ -61,6 +61,9 @@ class Shelf(
 
     val renewed: StateFlow<Map<String, String>> = followers.asStateFlow()
 
+    val texts: Texts? =
+        if (archive is FolderArchive) Texts(File(context.filesDir, "libraries/${library.id}.texts")) else null
+
     val name: String
         get() = library.name
 

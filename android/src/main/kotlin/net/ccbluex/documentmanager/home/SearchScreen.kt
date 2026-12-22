@@ -75,6 +75,7 @@ fun SearchScreen(library: String, sender: String?, open: (Screen) -> Unit, back:
     val model = viewModel { SearchModel(app, library) }
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val results by model.results.collectAsStateWithLifecycle()
+    val unread by model.unread.collectAsStateWithLifecycle()
     val query = rememberTextFieldState()
     var filter by
         rememberSerializable(stateSerializer = Filter.serializer()) { mutableStateOf(Filter(sender = sender)) }
@@ -99,6 +100,7 @@ fun SearchScreen(library: String, sender: String?, open: (Screen) -> Unit, back:
             Filters(filter, results.takeIf { model.selected.isEmpty() }) { filter = it }
             Box(Modifier.height(4.dp)) { if (model.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
             model.problem?.let { Notice(it) }
+            shelf?.let { StillReading(it, unread) }
             LazyColumn(Modifier.fillMaxSize(), state = list) {
                 results?.let { found(it, model) { document -> open(Screen.Document(library, document.id)) } }
             }

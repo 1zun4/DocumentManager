@@ -146,7 +146,3 @@ class SettlementWorker(context: Context, parameters: WorkerParameters) : Corouti
         return Result.failure()
     }
 }
-
-/** @agent claude-opus-5-6 */
-private val ServiceException.isRefused: Boolean
-    get() = status in 400..499 && status != 408 && !isBusy

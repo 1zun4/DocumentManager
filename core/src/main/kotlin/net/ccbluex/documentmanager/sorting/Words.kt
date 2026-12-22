@@ -1,6 +1,7 @@
 package net.ccbluex.documentmanager.sorting
 
 import java.text.Normalizer
+import net.ccbluex.documentmanager.archive.Details
 
 private val marks = Regex("""\p{M}+""")
 private val gaps = Regex("""[^\p{L}\p{N}]+""")
@@ -28,4 +29,6 @@ internal fun isAlike(first: String, second: String): Boolean {
 
 /** @agent claude-opus-5-6 */
 internal fun vocabulary(text: String): Set<String> =
-    plainWords(text.take(4000)).filter { word -> word.length >= 4 && word.none { it.isDigit() } }.toSet()
+    plainWords(text.take(Details.LONGEST_TEXT))
+        .filter { word -> word.length >= 4 && word.none { it.isDigit() } }
+        .toSet()
