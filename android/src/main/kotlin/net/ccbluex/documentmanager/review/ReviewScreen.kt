@@ -279,7 +279,10 @@ private fun Note(text: String, action: Int? = null, onAction: () -> Unit = {}) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun Document(model: ReviewModel, index: Int, item: Item, contents: Contents?) {
     val catalog = contents?.catalog
@@ -291,6 +294,19 @@ private fun Document(model: ReviewModel, index: Int, item: Item, contents: Conte
         copy?.let {
             Note(stringResource(R.string.review_copy, it.title, it.date.formatted()), R.string.remove) {
                 model.drop(index)
+            }
+        }
+        item.deadline?.let { deadline ->
+            val reminder = item.reminder?.date
+            Note(
+                if (reminder == null) {
+                    stringResource(R.string.review_deadline, deadline.sentence)
+                } else {
+                    stringResource(R.string.review_deadline_set, deadline.sentence, reminder.formatted())
+                },
+                if (reminder == null) R.string.reminder_set else R.string.undo,
+            ) {
+                model.remind(index)
             }
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -426,7 +442,7 @@ private fun SaveBar(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit
             choosing = true
             return
         }
-        if (model.items.any { it.transfer != null }) notifications()
+        if (model.hasReminders) notifications()
         model.save(done)
     }
     Surface(tonalElevation = 2.dp) {
@@ -473,6 +489,10 @@ private fun SaveBar(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit
         )
     }
 }
+
+/** @agent claude-opus-5-6 */
+private val ReviewModel.hasReminders: Boolean
+    get() = items.any { it.transfer != null || it.reminder != null }
 
 /** @agent claude-opus-5-6 */
 private val ReviewModel.isPaymentValid: Boolean

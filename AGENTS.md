@@ -11,7 +11,7 @@ Follow dependency direction strictly; `core` never imports Android or UI code.
   - `paperless/`: API client, custom fields (payment, contact, paid, paid on, reminder), `PaperlessArchive` with projects as nested tags
   - `scan/`: eSCL client, OCR page model with printed page numbers, `Raster` (receipt regions, page fingerprints)
   - `payment/`: IBAN, amounts, GiroCode (EPC069-12), BezahlCode, e-invoices (CII and UBL)
-  - `sorting/`: grouping, page order, repeated photos and field drafts via Gemini Decisions (`gemini-decision-2`) plus one language model (Anthropic or OpenAI-compatible)
+  - `sorting/`: grouping, page order, repeated photos and field drafts via Gemini Decisions (`gemini-decision-2`) plus one language model (Anthropic or OpenAI-compatible). `Letter` fills in what they leave empty from the text and the library alone, without a network; `Senders` finds who sent it, `Mentions` which earlier letters print a name (legal names behind a brand, the reader's own company), `Precedents` what that sender's documents usually are
 - `android`: one package per screen (`home`, `project`, `document`, `review`, `edit`, `library`, `settings`) plus `archive` (`DocumentTree`, `Shelf` = an opened library with its cached contents, `Outbox` = WorkManager queue for saves a remote library refused), `payment/Settlement` (every "paid" goes through WorkManager; screens read `App.contents(shelf)`, which shows waiting ones), `scan` (ML Kit scanner, mDNS printers, receipt cutting), `payment`, `contact`, `reminder`
   - `pdf`: the PDF engine (`App.pdf`); pdfbox-android edits, `PdfRenderer` rasterises, every call suspends on IO
   - `tools`: PDF tool screens; they hand back a `ToolResult` and `PdfTools` stores it in the library
@@ -26,6 +26,8 @@ Follow dependency direction strictly; `core` never imports Android or UI code.
 ./gradlew :core:test            # live tests skip without their variables
 ./gradlew :android:installDebug
 ```
+
+`./gradlew -q :core:evaluate --args="<absolute path>.jsonl"` counts right, wrong and empty fields of `Letter`. One JSON object per line: `text`, `date`, `sender`, `project`, `type`, `title`, `payment`, `deadline`, `today`; `null` means there is none, a missing key is not counted. A line with only `library` (a list of the same objects) is the library for the lines after it, otherwise all other lines are. `--titles-only` hides the library's texts, as Paperless does. Run it after every change to the rules; at most one filled field in twenty may be wrong.
 
 Live tests:
 
@@ -45,6 +47,7 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 - Paperless 3 stores a changed PDF as a new version (`update_version`): the id stays, the task names the version's id, not the document's. On 2.x `takeOver` copies everything to a new document and trashes the old one, so the id changes; the archive number is unique even in the trash and moves last.
 - Paperless answers carry `X-Version`; a 403 or 404 without it comes from a proxy. Bulk edits touch `modified` only since 3.6, so older servers are listed in full on every load.
 - Tag, sender and type names are unique per owner in Paperless, also below different parents.
+- `Letter` reads `Page.layout` (`scan/PlacedLine`, columns put back into rows, cells three spaces apart), never `Page.text`: ML Kit returns blocks, so labels and values end up far apart. Its patterns match `plain(text)`: lowercase, without accents, `ß` as `ss`.
 - eSCL: the scan job `Location` can name `https://`; only its path is used, on the advertised plain-HTTP port.
 - `androidx.pdf` renders in an isolated process that runs `App.onCreate` too; process-wide work there checks `getProcessName() == packageName`.
 - `androidx.pdf` 1.0.0-beta01: its service fails calls that overlap while a page is open, and `PdfView` swallows that and leaves the page blank or square (`SequentialDocument` lets one call through at a time); it draws no underline annotations (the reader draws them) and needs Android 11 plus a current system PDF module for forms. `PdfRenderer` draws no annotations at all; the engine flattens them into a copy before rasterising.

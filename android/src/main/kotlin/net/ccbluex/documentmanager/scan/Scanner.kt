@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.payment.PaymentCode
 import net.ccbluex.documentmanager.pdf.Recognition
+import net.ccbluex.documentmanager.pdf.TextLine
 import net.ccbluex.documentmanager.pdf.lines
 
 /** @agent claude-opus-5-5 */
@@ -108,8 +109,16 @@ class Recognizer : Closeable {
         val words = if (known == null) attempt { text.process(image).await() } else null
         val found = attempt { codes.process(image).await() }
         val payment = found.orEmpty().firstNotNullOfOrNull { code -> code.rawValue?.let(PaymentCode::parse) }
-        val page = Page(known ?: words?.text.orEmpty(), payment, preview(file))
-        return Reading(page, words?.let { Recognition(image.width, it.lines) })
+        val lines = words?.lines.orEmpty()
+        val text = known ?: words?.text.orEmpty()
+        val page = Page(text, payment, preview(file), layout = known ?: rows(lines.mapNotNull(::placed)))
+        return Reading(page, words?.let { Recognition(image.width, lines) })
+    }
+
+    private fun placed(line: TextLine): PlacedLine? {
+        val first = line.words.firstOrNull() ?: return null
+        val end = line.words.last().end
+        return PlacedLine(line.text, first.start.x, first.start.y, end.x, end.y, first.height)
     }
 
     private suspend fun <T> attempt(read: suspend () -> T): T? =

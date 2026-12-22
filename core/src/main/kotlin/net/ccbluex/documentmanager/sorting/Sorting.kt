@@ -26,9 +26,6 @@ import net.ccbluex.documentmanager.scan.Page
  * @agent claude-opus-5-6
  */
 public class Sorting(private val decisions: Decisions?, private val model: LanguageModel?) {
-    public val isAvailable: Boolean
-        get() = decisions != null || model != null
-
     public suspend fun sort(pages: List<Page>, catalog: Catalog, today: LocalDate, reviewed: Int = 0): Proposal {
         if (pages.isEmpty()) return Proposal(emptyList(), emptyList())
         val failures = CopyOnWriteArrayList<ServiceException>()
