@@ -2,7 +2,10 @@ package net.ccbluex.documentmanager.payment
 
 import java.net.URLDecoder
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public object PaymentCode {
     public fun parse(text: String): Payment? =
         when {
@@ -36,7 +39,7 @@ public object PaymentCode {
                         pair.substringBefore('=', "").lowercase().ifEmpty {
                             return@mapNotNull null
                         }
-                    key to URLDecoder.decode(pair.substringAfter('='), Charsets.UTF_8).trim()
+                    key to decoded(pair.substringAfter('=')).trim()
                 }
                 .toMap()
         val iban = query["iban"]?.let(Iban::parse) ?: return null
@@ -48,6 +51,13 @@ public object PaymentCode {
             reference = query["reason"]?.ifBlank { null },
         )
     }
+
+    private fun decoded(value: String): String =
+        try {
+            URLDecoder.decode(value, "UTF-8")
+        } catch (_: IllegalArgumentException) {
+            value
+        }
 
     public fun encode(payment: Payment): String? {
         val iban = payment.iban ?: return null

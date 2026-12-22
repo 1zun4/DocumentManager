@@ -53,6 +53,16 @@ class PaymentCodeTest {
     }
 
     @Test
+    fun `reads a BezahlCode with a bare percent sign`() {
+        val payment =
+            PaymentCode.parse(
+                "bank://singlepaymentsepa?name=Meier&iban=DE89370400440532013000&amount=12,50&reason=Rabatt 5%"
+            )
+        assertEquals(Amount(1250), payment?.amount)
+        assertEquals("Rabatt 5%", payment?.reference)
+    }
+
+    @Test
     fun `writes what it reads`() {
         val payment =
             Payment(

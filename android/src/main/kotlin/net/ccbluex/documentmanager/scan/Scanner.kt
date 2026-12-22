@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.scale
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -83,7 +84,10 @@ suspend fun keep(context: Context, images: List<ByteArray>): List<String> =
 private fun page(context: Context): File =
     File(File(context.filesDir, "scans").apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class Recognizer : Closeable {
     private val text = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private val codes =
@@ -96,10 +100,18 @@ class Recognizer : Closeable {
             } catch (_: IOException) {
                 return Page("")
             }
-        val words = text.process(image).await().text
-        val code = codes.process(image).await().firstNotNullOfOrNull { code -> code.rawValue?.let(PaymentCode::parse) }
-        return Page(words, code, preview(file))
+        val words = attempt { text.process(image).await().text }
+        val found = attempt { codes.process(image).await() }
+        val payment = found.orEmpty().firstNotNullOfOrNull { code -> code.rawValue?.let(PaymentCode::parse) }
+        return Page(words.orEmpty(), payment, preview(file))
     }
+
+    private suspend fun <T> attempt(read: suspend () -> T): T? =
+        try {
+            read()
+        } catch (_: MlKitException) {
+            null
+        }
 
     private fun preview(file: File): ByteArray? {
         val bitmap = sample(file.path, 768) ?: return null
