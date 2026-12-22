@@ -21,6 +21,7 @@ import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
+import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.edit.Transfer
 import net.ccbluex.documentmanager.payment.Invoice
@@ -46,9 +47,14 @@ import net.ccbluex.documentmanager.scan.split
 import net.ccbluex.documentmanager.settings.Location
 import net.ccbluex.documentmanager.settings.Settings
 import net.ccbluex.documentmanager.sorting.Catalog
+import net.ccbluex.documentmanager.sorting.Deadline
 import net.ccbluex.documentmanager.sorting.Draft
+import net.ccbluex.documentmanager.sorting.Letter
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 data class Item(
     val pages: List<Int>,
     val printed: List<Int>? = null,
@@ -59,6 +65,8 @@ data class Item(
     val created: LocalDate? = null,
     val transfer: Transfer? = null,
     val contact: Contact? = null,
+    val deadline: Deadline? = null,
+    val reminder: Reminder? = null,
 ) {
     val isPrintedOrder: Boolean
         get() = printed != null && pages == printed
@@ -75,6 +83,7 @@ data class Item(
                 correspondent = draft.correspondent.orEmpty(),
                 created = draft.created,
                 transfer = draft.payment?.let(Transfer::of),
+                deadline = draft.deadline,
             )
         }
     }
@@ -401,15 +410,23 @@ class ReviewModel(
                 continued.singleOrNull()?.pages?.takeIf { it.containsAll(earlier) }
                     ?: (earlier + continued.flatMap { draft -> draft.pages.filterNot { it in earlier } })
             val kept = if (earlier.isEmpty()) items else items.dropLast(1) + items.last().copy(pages = merged)
-            items = kept + fresh.map { prefill(Item.of(it)) }
+            items = kept + fresh.map { prefill(Item.of(filled(it))) }
             suggested = items
             repeats = repeats + proposal.repeats.entries.associate { (left, kept) -> batch[left] to batch[kept] }
             val empty = drafts.any { it.title.isBlank() }
-            problem =
-                proposal.failures.firstOrNull { it.isRejectedKey || empty }?.let(::describe)
-                    ?: app.getString(R.string.review_no_sorting).takeUnless { app.sorting(settings).isAvailable }
+            problem = proposal.failures.firstOrNull { it.isRejectedKey || empty }?.let(::describe)
             stage = Stage.READY
         }
+    }
+
+    private suspend fun filled(draft: Draft): Draft {
+        val library = shelf?.contents?.value?.documents.orEmpty()
+        val filled =
+            withContext(Dispatchers.Default) {
+                Letter(draft.pages.joinToString("\n") { recognized[it].layout }, LocalDate.now()).fill(draft, library)
+            }
+        val hasInvoice = origins[draft.pages.firstOrNull()]?.source in invoices
+        return if (hasInvoice) filled.copy(payment = draft.payment) else filled
     }
 
     private fun describe(e: ServiceException): String =
@@ -462,7 +479,17 @@ class ReviewModel(
                 set(index, item.copy(pages = item.pages.take(position)))
                 add(index + 1, rest)
             }
+        viewModelScope.launch {
+            val filled = prefill(Item.of(filled(Draft(rest.pages))))
+            items = items.map { if (it == rest) filled.copy(project = filled.project ?: rest.project) else it }
+        }
     }
+
+    fun remind(index: Int) =
+        update(index) { item ->
+            val reminder = item.deadline?.let { Reminder(it.reminder, it.sentence) }
+            item.copy(reminder = reminder.takeIf { item.reminder == null })
+        }
 
     fun toPrevious(index: Int, position: Int) {
         if (index <= 0) return
@@ -580,6 +607,7 @@ class ReviewModel(
             type = item.type.trim().ifBlank { null },
             payment = item.transfer?.payment(),
             contact = item.contact,
+            reminder = item.reminder,
             fingerprint = item.pages.firstOrNull()?.let(prints::getOrNull),
             text =
                 item.pages.mapNotNull { recognized.getOrNull(it)?.text }.joinToString("\n").take(4000).ifBlank { null },

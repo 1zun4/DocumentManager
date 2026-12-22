@@ -140,14 +140,15 @@
     <string name="review_keep">Keep</string>
     <string name="review_payment_typo">Check the IBAN and the amount first.</string>
     <string name="review_save_failed">Some documents couldn\'t be saved. They\'re still here, so you can try again.</string>
-    <string name="review_no_sorting">Add a Gemini, Claude or OpenAI key in Settings and new scans get filled in for you.</string>
-    <string name="review_failed">%s didn\'t answer, so the details are empty.</string>
-    <string name="review_failed_busy">%s is busy right now, so the details are empty.</string>
-    <string name="review_failed_credit">Your %s account has run out of credit, so the details are empty.</string>
+    <string name="review_deadline">“%s”</string>
+    <string name="review_deadline_set">“%1$s” Reminder set for %2$s.</string>
+    <string name="review_failed">%s didn\'t answer. Check the details before you save.</string>
+    <string name="review_failed_busy">%s is busy right now. Check the details before you save.</string>
+    <string name="review_failed_credit">Your %s account has run out of credit. Check the details before you save.</string>
     <string name="review_failed_key">%s doesn\'t accept your key. Check it in Settings.</string>
 
     <string name="settings_sorting">Filling in details</string>
-    <string name="settings_sorting_hint">With a key, new scans get split, ordered, titled and filed for you. Keys stay on this phone, encrypted.</string>
+    <string name="settings_sorting_hint">New scans are read on this phone, and what the letter says is filled in. With a key, an AI service also splits and orders pages and fills in more. Keys stay on this phone, encrypted.</string>
     <string name="settings_gemini">Google Gemini key</string>
     <string name="settings_claude">Anthropic Claude key</string>
     <string name="settings_openai">OpenAI key</string>
