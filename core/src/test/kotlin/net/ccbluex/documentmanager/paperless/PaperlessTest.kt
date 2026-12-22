@@ -3,8 +3,10 @@ package net.ccbluex.documentmanager.paperless
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import net.ccbluex.documentmanager.FakeServer
 import net.ccbluex.documentmanager.archive.Contact
@@ -94,6 +96,22 @@ class PaperlessTest {
             assertEquals(payment, fields.payment(document))
             assertEquals(Contact("Telekom", "+49 800 3301000"), fields.contact(document))
             assertEquals(false, fields.isPaid(document))
+            assertNull(fields.paidOn(document))
         }
+    }
+
+    @Test
+    fun `keeps the day of a payment next to the paid mark`() {
+        val fields = Fields(Field.entries.associateWith { it.ordinal })
+        val payment = Payment("Telekom", null, amount = Amount(5495))
+        val day = LocalDate.of(2027, 5, 3)
+        fun document(values: Map<Field, JsonElement>) =
+            Document(1, "Rechnung", customFields = fields.ids(values).map { FieldValue(it.key, it.value) })
+
+        val paid = document(Field.of(payment, null, paid = true, paidOn = day))
+        assertEquals(true to day, fields.isPaid(paid) to fields.paidOn(paid))
+        val undated = document(Field.of(payment, null, paid = true))
+        assertEquals(true to null, fields.isPaid(undated) to fields.paidOn(undated))
+        assertTrue(Field.PAID_ON !in Field.of(payment, null, paid = false, paidOn = day))
     }
 }

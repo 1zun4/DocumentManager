@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.archive.Archive
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.FolderArchive
+import net.ccbluex.documentmanager.archive.Notice
 import net.ccbluex.documentmanager.archive.Outbox
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.archive.Subfolder
@@ -29,6 +30,7 @@ import net.ccbluex.documentmanager.paperless.Paperless
 import net.ccbluex.documentmanager.paperless.PaperlessArchive
 import net.ccbluex.documentmanager.pdf.Pdf
 import net.ccbluex.documentmanager.reminder.ReminderWorker
+import net.ccbluex.documentmanager.reminder.shownStore
 import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
 import net.ccbluex.documentmanager.settings.Settings
@@ -74,6 +76,8 @@ class App : Application() {
     }
 
     val outbox: Outbox by lazy { Outbox(this) }
+
+    val shown: DataStore<Map<String, List<Notice>>> by lazy { shownStore(this) }
 
     val pdf: Pdf by lazy { Pdf(this) }
 

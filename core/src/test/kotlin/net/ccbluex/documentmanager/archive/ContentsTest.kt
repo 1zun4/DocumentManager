@@ -4,6 +4,7 @@ import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import net.ccbluex.documentmanager.json
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Payment
 
@@ -46,6 +47,55 @@ class ContentsTest {
     @Test
     fun `lists unpaid bills by due date`() {
         assertEquals(listOf("Gas", "Strom", "Wasser"), contents.unpaid.map { it.id })
+    }
+
+    @Test
+    fun `keeps a bill with a due date until it is paid`() {
+        val later = LocalDate.of(2029, 2, 28)
+        assertEquals(listOf("Gas", "Strom"), contents.due(later).map { it.id })
+        assertEquals(listOf("Gas", "Strom"), contents.longOverdue(later).map { it.id })
+        assertEquals(listOf("Gas", "Strom", "Wasser"), contents.unpaid.map { it.id })
+    }
+
+    @Test
+    fun `leaves out old invoices that never had a due date`() {
+        val today = LocalDate.of(2026, 12, 22)
+        val dated = { id: String, day: LocalDate -> bill(id, null).run { copy(details = details.copy(created = day)) } }
+        val old = (1..300L).map { dated("Rechnung $it", LocalDate.of(2024, 1, 1).minusDays(it)) }
+        val library = Contents(old + dated("Neu", LocalDate.of(2026, 12, 1)) + bill("Strom", LocalDate.of(2027, 1, 15)))
+        assertEquals(listOf("Strom", "Neu"), library.due(today).map { it.id })
+        assertEquals(302, library.unpaid.size)
+    }
+
+    @Test
+    fun `shows eight bills with room for long overdue and current ones`() {
+        val today = LocalDate.of(2026, 12, 22)
+        val current = (1..9L).map { bill("In $it", today.plusDays(it)) }
+        val old = (61..90L).map { bill("Vor $it", today.minusDays(it)) }
+        val ids = { documents: List<Document> -> Contents(documents).urgent(today).map { it.id } }
+        assertEquals(listOf("Vor 61", "In 1", "In 2", "In 3", "In 4", "In 5", "In 6", "In 7"), ids(current + old[0]))
+        assertEquals(listOf("Vor 62", "Vor 61") + (1..6).map { "In $it" }, ids(current + old))
+        assertEquals(8, ids(old).size)
+        assertEquals(listOf("In 1", "In 2"), ids(current.take(2)))
+    }
+
+    @Test
+    fun `names the currencies in use, the most common first`() {
+        val foreign =
+            bill("Post", null).run {
+                copy(details = details.copy(payment = Payment("Post", null, amount = Amount(1200, "CHF"))))
+            }
+        assertEquals(listOf("EUR", "CHF"), Contents(listOf(foreign) + contents.documents).currencies)
+    }
+
+    @Test
+    fun `remembers the day of a payment and reads older entries without one`() {
+        val paid = Details(title = "Strom").paid(LocalDate.of(2028, 2, 29))
+        val serializer = Details.serializer()
+        assertEquals(paid, json.decodeFromString(serializer, json.encodeToString(serializer, paid)))
+        val old = json.decodeFromString(serializer, """{"title": "Strom", "paid": true}""")
+        assertEquals(Details(title = "Strom", isPaid = true), old)
+        assertEquals(Details(title = "Strom"), paid.paid(null))
     }
 
     @Test

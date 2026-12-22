@@ -51,23 +51,31 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.time.LocalDate
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.edit.DateDialog
 import net.ccbluex.documentmanager.formatted
+import net.ccbluex.documentmanager.number
 import net.ccbluex.documentmanager.theme.figures
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 fun PaymentPanel(
     payment: Payment,
     isPaid: Boolean,
+    paidOn: LocalDate?,
     bankApp: String,
-    onPaid: (Boolean) -> Unit,
+    onPaid: (LocalDate?) -> Unit,
     onBankApp: (String) -> Unit,
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var showCode by remember { mutableStateOf(false) }
+    val code = remember(payment) { PaymentCode.encode(payment) }
     var target by remember { mutableStateOf<String?>(null) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -84,7 +92,7 @@ fun PaymentPanel(
 
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 1.dp) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().animateContentSize()) {
-            Summary(payment, isPaid, expanded) { expanded = !expanded }
+            Summary(payment, isPaid, paidOn, expanded) { expanded = !expanded }
             if (expanded) {
                 Detail(stringResource(R.string.payment_recipient), payment.recipient)
                 Detail(stringResource(R.string.payment_iban), payment.iban?.grouped, copied = payment.iban?.value)
@@ -92,8 +100,9 @@ fun PaymentPanel(
                 Detail(stringResource(R.string.payment_reference), payment.reference)
                 Actions(
                     canPay = !isPaid && payment.iban != null,
-                    hasCode = payment.iban != null,
+                    hasCode = code != null,
                     isPaid = isPaid,
+                    paidOn = paidOn,
                     onPay = { if (bankApp.isBlank()) choosing = true else open(bankApp) },
                     onCode = { showCode = true },
                     onPaid = onPaid,
@@ -112,12 +121,21 @@ fun PaymentPanel(
             },
         )
     }
-    if (showCode) PaymentCodeSheet(payment) { showCode = false }
+    if (showCode && code != null) PaymentCodeSheet(code) { showCode = false }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-private fun Summary(payment: Payment, isPaid: Boolean, expanded: Boolean, onToggle: () -> Unit) {
+private fun Summary(
+    payment: Payment,
+    isPaid: Boolean,
+    paidOn: LocalDate?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
     val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth()
@@ -133,6 +151,7 @@ private fun Summary(payment: Payment, isPaid: Boolean, expanded: Boolean, onTogg
             val due = payment.due
             val status =
                 when {
+                    paidOn != null -> stringResource(R.string.payment_paid_on, paidOn.formatted())
                     isPaid -> stringResource(R.string.payment_paid)
                     due != null -> stringResource(R.string.payment_due, due.formatted())
                     else -> null
@@ -142,7 +161,7 @@ private fun Summary(payment: Payment, isPaid: Boolean, expanded: Boolean, onTogg
         }
         payment.amount?.let { amount ->
             val label = stringResource(R.string.payment_amount)
-            IconButton(onClick = { copy(context, label, amount.plain) }) {
+            IconButton(onClick = { copy(context, label, amount.number()) }) {
                 Icon(Icons.Outlined.ContentCopy, stringResource(R.string.payment_copy, label))
             }
         }
@@ -150,15 +169,19 @@ private fun Summary(payment: Payment, isPaid: Boolean, expanded: Boolean, onTogg
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun Actions(
     canPay: Boolean,
     hasCode: Boolean,
     isPaid: Boolean,
+    paidOn: LocalDate?,
     onPay: () -> Unit,
     onCode: () -> Unit,
-    onPaid: (Boolean) -> Unit,
+    onPaid: (LocalDate?) -> Unit,
 ) {
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -166,8 +189,26 @@ private fun Actions(
     ) {
         if (canPay) Button(onClick = onPay) { Text(stringResource(R.string.payment_open_bank)) }
         if (hasCode) OutlinedButton(onClick = onCode) { Text(stringResource(R.string.payment_girocode)) }
-        TextButton(onClick = { onPaid(!isPaid) }) {
-            Text(stringResource(if (isPaid) R.string.payment_mark_unpaid else R.string.payment_mark_paid))
+        PaidActions(isPaid, paidOn, onPaid)
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun PaidActions(isPaid: Boolean, paidOn: LocalDate?, onPaid: (LocalDate?) -> Unit) {
+    var dating by remember { mutableStateOf(false) }
+    if (isPaid) {
+        TextButton(onClick = { dating = true }) {
+            Text(stringResource(if (paidOn == null) R.string.payment_add_day else R.string.payment_change_day))
+        }
+        TextButton(onClick = { onPaid(null) }) { Text(stringResource(R.string.payment_mark_unpaid)) }
+    } else {
+        TextButton(onClick = { onPaid(LocalDate.now()) }) { Text(stringResource(R.string.payment_mark_paid)) }
+    }
+    if (dating) {
+        DateDialog(paidOn, onDismiss = { dating = false }) { day ->
+            dating = false
+            day?.let(onPaid)
         }
     }
 }
@@ -210,14 +251,17 @@ fun BankChooser(onDismiss: () -> Unit, onChosen: (String) -> Unit) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PaymentCodeSheet(payment: Payment, onDismiss: () -> Unit) {
-    val code = remember(payment) { PaymentCode.encode(payment)?.let { qr(it) } }
+private fun PaymentCodeSheet(code: String, onDismiss: () -> Unit) {
+    val image = remember(code) { qr(code) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            code?.let { Image(it, stringResource(R.string.payment_girocode), Modifier.size(260.dp)) }
+            Image(image, stringResource(R.string.payment_girocode), Modifier.size(260.dp))
             Text(
                 stringResource(R.string.payment_girocode_hint),
                 style = MaterialTheme.typography.bodyMedium,

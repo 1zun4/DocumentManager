@@ -36,10 +36,13 @@ public data class Document(
         get() = name.endsWith(".pdf", ignoreCase = true)
 
     public val date: LocalDate
-        get() = details.created ?: Instant.ofEpochMilli(modified).atZone(ZoneId.systemDefault()).toLocalDate()
+        get() = details.created ?: day(modified)
 
     public val isUnpaid: Boolean
         get() = details.payment != null && !details.isPaid
+
+    internal fun isLongOverdue(today: LocalDate): Boolean =
+        details.payment?.due?.let { it < today.minusDays(60) } == true
 
     internal val words: String
         get() =
@@ -61,6 +64,9 @@ public data class Document(
                 .lowercase()
                 .replace(',', '.')
 }
+
+/** @agent claude-opus-5-6 */
+private fun day(time: Long): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
 
 /** @agent claude-opus-5-5 */
 public data class Project(val path: List<String>, val count: Int, val heading: String?) {
@@ -104,7 +110,31 @@ public data class Contents(
     }
 
     public fun due(today: LocalDate): List<Document> = unpaid.filter { document ->
-        (document.details.payment?.due ?: document.date) >= today.minusDays(60)
+        val due = document.details.payment?.due
+        val added = document.details.added
+        when {
+            due == null -> document.date >= today.minusDays(60)
+            added == null -> true
+            else -> day(added) <= due.plusDays(60)
+        }
+    }
+
+    public fun longOverdue(today: LocalDate): List<Document> = due(today).filter { it.isLongOverdue(today) }
+
+    public fun urgent(today: LocalDate): List<Document> {
+        val (old, current) = due(today).partition { it.isLongOverdue(today) }
+        val kept = old.takeLast(maxOf(2, 8 - current.size))
+        return kept + current.take(8 - kept.size)
+    }
+
+    public val currencies: List<String> by lazy {
+        documents
+            .mapNotNull { it.details.payment?.amount?.currency }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
     }
 
     public val reminders: List<Document> by lazy {

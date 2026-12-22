@@ -61,6 +61,7 @@ public object PaymentCode {
 
     public fun encode(payment: Payment): String? {
         val iban = payment.iban ?: return null
+        if (payment.amount != null && payment.amount.currency != "EUR") return null
         val reference = payment.reference.orEmpty().take(140)
         val structured = reference.startsWith("RF") && reference.length <= 25 && reference.none { it.isWhitespace() }
         return listOf(
@@ -71,7 +72,7 @@ public object PaymentCode {
                 payment.bic.orEmpty(),
                 payment.recipient.take(70),
                 iban.value,
-                payment.amount?.takeIf { it.currency == "EUR" && it.cents > 0 }?.paperless.orEmpty(),
+                payment.amount?.takeIf { it.cents > 0 }?.paperless.orEmpty(),
                 "",
                 if (structured) reference else "",
                 if (structured) "" else reference,

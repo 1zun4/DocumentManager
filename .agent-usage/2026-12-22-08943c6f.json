@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-22",
+  "change": "fix(payment): currency, due dates and reminders",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 42, "cachedInput": 18731525, "cacheWrite": 53067, "output": 16591 },
+      "usd": 4.50
+    }
+  ]
+}

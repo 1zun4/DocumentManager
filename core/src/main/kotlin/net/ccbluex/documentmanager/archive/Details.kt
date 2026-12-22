@@ -6,7 +6,10 @@ import kotlinx.serialization.Serializable
 import net.ccbluex.documentmanager.DateSerializer
 import net.ccbluex.documentmanager.payment.Payment
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Serializable
 public data class Details(
     val title: String = "",
@@ -16,11 +19,14 @@ public data class Details(
     val payment: Payment? = null,
     val contact: Contact? = null,
     @SerialName("paid") val isPaid: Boolean = false,
+    @Serializable(with = DateSerializer::class) val paidOn: LocalDate? = null,
     val reminder: Reminder? = null,
     val fingerprint: Long? = null,
     val text: String? = null,
     val added: Long? = null,
 ) {
+    public fun paid(day: LocalDate?): Details = copy(isPaid = day != null, paidOn = day)
+
     public fun fileName(date: LocalDate): String {
         val words = listOfNotNull(correspondent?.let(::clean), clean(title)).filter { it.isNotEmpty() }.distinct()
         val name = "${created ?: date} ${words.joinToString(" - ").ifEmpty { "Scan" }}"

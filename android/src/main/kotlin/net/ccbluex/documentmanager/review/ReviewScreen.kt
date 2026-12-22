@@ -74,17 +74,18 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.contact.rememberContactPicker
 import net.ccbluex.documentmanager.edit.DateField
 import net.ccbluex.documentmanager.edit.Picker
 import net.ccbluex.documentmanager.edit.ProjectField
 import net.ccbluex.documentmanager.edit.SuggestField
 import net.ccbluex.documentmanager.edit.TransferFields
+import net.ccbluex.documentmanager.edit.currencies
 import net.ccbluex.documentmanager.formatted
 import net.ccbluex.documentmanager.library.KindDialog
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.scan.ScanSource
-import net.ccbluex.documentmanager.sorting.Catalog
 import net.ccbluex.documentmanager.tools.PasswordField
 
 /**
@@ -96,7 +97,7 @@ import net.ccbluex.documentmanager.tools.PasswordField
 fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit) {
     val app = LocalContext.current.app
     val model = viewModel { ReviewModel(app, screen.pages, screen.library, screen.append, screen.inbox, screen.shared) }
-    val catalog = model.shelf?.contents?.collectAsStateWithLifecycle()?.value?.catalog
+    val contents = model.shelf?.contents?.collectAsStateWithLifecycle()?.value
     var discarding by remember { mutableStateOf(false) }
     var filled by remember { mutableStateOf(false) }
     fun leave() {
@@ -138,7 +139,7 @@ fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             notices(model)
             itemsIndexed(model.items) { index, item ->
-                if (model.target == null) Document(model, index, item, catalog) else Pages(model, index, item)
+                if (model.target == null) Document(model, index, item, contents) else Pages(model, index, item)
             }
         }
     }
@@ -280,7 +281,8 @@ private fun Note(text: String, action: Int? = null, onAction: () -> Unit = {}) {
 
 /** @agent claude-opus-5-5 */
 @Composable
-private fun Document(model: ReviewModel, index: Int, item: Item, catalog: Catalog?) {
+private fun Document(model: ReviewModel, index: Int, item: Item, contents: Contents?) {
+    val catalog = contents?.catalog
     val pick = rememberContactPicker { contact -> model.update(index) { it.copy(contact = contact) } }
     OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Pages(model, index, item)
@@ -336,7 +338,9 @@ private fun Document(model: ReviewModel, index: Int, item: Item, catalog: Catalo
             }
         }
         HorizontalDivider()
-        TransferFields(item.transfer) { transfer -> model.update(index) { it.copy(transfer = transfer) } }
+        TransferFields(item.transfer, currencies(contents)) { transfer ->
+            model.update(index) { it.copy(transfer = transfer) }
+        }
     }
 }
 
@@ -435,9 +439,16 @@ private fun SaveBar(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit
                     onSelect = model::choose,
                 )
             }
+            if (!model.isPaymentValid) {
+                Text(
+                    stringResource(R.string.review_payment_typo),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             Button(
                 onClick = ::save,
-                enabled = model.stage == Stage.READY && model.items.isNotEmpty() && !model.isSaving,
+                enabled = model.canSave,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) {
                 val target = model.target
@@ -462,3 +473,11 @@ private fun SaveBar(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit
         )
     }
 }
+
+/** @agent claude-opus-5-6 */
+private val ReviewModel.isPaymentValid: Boolean
+    get() = target != null || items.all { it.transfer?.isValid != false }
+
+/** @agent claude-opus-5-6 */
+private val ReviewModel.canSave: Boolean
+    get() = stage == Stage.READY && items.isNotEmpty() && isPaymentValid && !isSaving

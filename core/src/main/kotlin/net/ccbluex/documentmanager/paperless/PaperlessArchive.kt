@@ -61,8 +61,7 @@ public class PaperlessArchive(private val paperless: Paperless, override val nam
                     correspondent = details.correspondent?.let { correspondent(it) },
                     documentType = details.type?.let { type(it) },
                     tags = tags(project),
-                    customFields =
-                        fields.ids(Field.of(details.payment, details.contact, details.isPaid, details.reminder)),
+                    customFields = fields.ids(values(details)),
                 )
             val task = paperless.upload(pdf, details.fileName(LocalDate.now()), upload)
             val id = paperless.finish(task)
@@ -91,7 +90,7 @@ public class PaperlessArchive(private val paperless: Paperless, override val nam
                 }
             val updated = paperless.update(id, JsonObject(changes))
             val fields = Fields.of(paperless).also { fields = it }
-            val values = Field.of(details.payment, details.contact, details.isPaid, details.reminder)
+            val values = values(details)
             val cleared = Field.entries.filterNot { it in values }.mapNotNull { fields.id(it) }
             item(paperless.setFields(updated, fields.ids(values) + cleared.associateWith { null }), paths())
         }
@@ -126,6 +125,15 @@ public class PaperlessArchive(private val paperless: Paperless, override val nam
     override suspend fun search(query: String, contents: Contents): List<Item> =
         paperless.search(query).mapNotNull { contents.document(it.toString()) }
 
+    private fun values(details: Details): Map<Field, JsonElement> =
+        Field.of(
+            payment = details.payment,
+            contact = details.contact,
+            paid = details.isPaid,
+            reminder = details.reminder,
+            paidOn = details.paidOn,
+        )
+
     private fun paths(): Map<Int, List<String>> = projects(tags).associate { it.tag.id to it.path }
 
     private fun item(document: Document, paths: Map<Int, List<String>>): Item {
@@ -143,6 +151,7 @@ public class PaperlessArchive(private val paperless: Paperless, override val nam
                     payment = fields.payment(document),
                     contact = fields.contact(document),
                     isPaid = fields.isPaid(document),
+                    paidOn = fields.paidOn(document),
                     reminder = fields.reminder(document),
                     added = instant(document.added),
                 ),

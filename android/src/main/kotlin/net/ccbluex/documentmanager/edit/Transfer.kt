@@ -1,47 +1,59 @@
 package net.ccbluex.documentmanager.edit
 
-import java.text.NumberFormat
+import java.io.Serializable
 import java.time.LocalDate
+import net.ccbluex.documentmanager.number
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Iban
 import net.ccbluex.documentmanager.payment.Payment
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 data class Transfer(
     val recipient: String = "",
     val iban: String = "",
     val bic: String = "",
     val amount: String = "",
+    val currency: String = "EUR",
     val reference: String = "",
     val due: LocalDate? = null,
-) {
+) : Serializable {
     val isIbanValid: Boolean
         get() = iban.isBlank() || Iban.parse(iban) != null
 
+    val isAmountValid: Boolean
+        get() = amount.isBlank() || amount.none { it.isLetter() || it.isCurrency } && Amount.parse(amount) != null
+
+    val isValid: Boolean
+        get() = isIbanValid && isAmountValid
+
     fun payment(): Payment? {
-        if (recipient.isBlank() && iban.isBlank() && amount.isBlank()) return null
+        if (due == null && listOf(recipient, iban, bic, amount, reference).all { it.isBlank() }) return null
         return Payment(
             recipient = recipient.trim(),
             iban = Iban.parse(iban),
             bic = bic.filterNot { it.isWhitespace() }.uppercase().ifBlank { null },
-            amount = Amount.parse(amount),
+            amount = Amount.parse(amount, currency),
             reference = reference.trim().ifBlank { null },
             due = due,
         )
     }
 
+    private val Char.isCurrency: Boolean
+        get() = category == CharCategory.CURRENCY_SYMBOL
+
     companion object {
+        private const val serialVersionUID = 1L
+
         fun of(payment: Payment): Transfer =
             Transfer(
                 recipient = payment.recipient,
                 iban = payment.iban?.grouped.orEmpty(),
                 bic = payment.bic.orEmpty(),
-                amount =
-                    payment.amount
-                        ?.let {
-                            NumberFormat.getNumberInstance().apply { minimumFractionDigits = 2 }.format(it.decimal)
-                        }
-                        .orEmpty(),
+                amount = payment.amount?.number().orEmpty(),
+                currency = payment.amount?.currency ?: "EUR",
                 reference = payment.reference.orEmpty(),
                 due = payment.due,
             )

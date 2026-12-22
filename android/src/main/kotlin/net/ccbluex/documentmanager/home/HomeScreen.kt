@@ -78,9 +78,10 @@ import net.ccbluex.documentmanager.library.KindDialog
 import net.ccbluex.documentmanager.library.Kinds
 import net.ccbluex.documentmanager.library.LibrarySwitcher
 import net.ccbluex.documentmanager.library.describe
-import net.ccbluex.documentmanager.payment.Amount
+import net.ccbluex.documentmanager.payment.Payment
 import net.ccbluex.documentmanager.scan.ScanSource
 import net.ccbluex.documentmanager.theme.figures
+import net.ccbluex.documentmanager.total
 
 /** @agent claude-opus-5-5 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -173,7 +174,10 @@ private fun Listing(model: HomeModel, shelf: Shelf, open: (Screen) -> Unit, modi
                 item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
             } else {
                 inbox(loaded, shelf.library.inbox) { open(Screen.Review(emptyList(), library, inbox = it)) }
-                val shown = overview(loaded) { open(Screen.Document(library, it.id)) }
+                val shown =
+                    overview(loaded, onUnpaid = { open(Screen.Unpaid(library)) }) {
+                        open(Screen.Document(library, it.id))
+                    }
                 projects(loaded, shelf.library.inbox) { open(Screen.Project(library, it.path)) }
                 val loose = loaded.documents(emptyList()).filterNot { it in shown }
                 if (loose.isNotEmpty()) {
@@ -245,15 +249,29 @@ private fun LazyListScope.inbox(contents: Contents, inbox: String, onSort: (List
     }
 }
 
-/** @agent claude-opus-5-5 */
-private fun LazyListScope.overview(contents: Contents, onOpen: (Document) -> Unit): Set<Document> {
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+private fun LazyListScope.overview(
+    contents: Contents,
+    onUnpaid: () -> Unit,
+    onOpen: (Document) -> Unit,
+): Set<Document> {
     val today = LocalDate.now()
-    val due = contents.due(today)
-    val unpaid = due.take(8)
-    if (unpaid.isNotEmpty()) {
-        item(key = "to-pay") { Header(stringResource(R.string.home_to_pay, total(due))) }
+    val unpaid = contents.urgent(today)
+    val all = contents.unpaid.size
+    if (all > 0) {
+        item(key = "to-pay") { ToPay(contents.due(today)) }
         items(unpaid, key = { "unpaid-${it.id}" }) { document ->
             DocumentItem(document, onClick = { onOpen(document) })
+        }
+        if (all > unpaid.size) {
+            item(key = "all-unpaid") {
+                TextButton(onClick = onUnpaid, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Text(pluralStringResource(R.plurals.home_all_unpaid, all, all))
+                }
+            }
         }
     }
     val reminders =
@@ -304,13 +322,14 @@ private fun LazyListScope.projects(contents: Contents, inbox: String, onOpen: (P
     }
 }
 
-/** @agent claude-opus-5-5 */
-private fun total(documents: List<Document>): String =
-    documents
-        .mapNotNull { it.details.payment?.amount }
-        .groupBy { it.currency }
-        .map { (currency, amounts) -> Amount(amounts.sumOf { it.cents }, currency).formatted() }
-        .joinToString(" + ")
+/** @agent claude-opus-5-6 */
+@Composable
+fun ToPay(documents: List<Document>) {
+    val total = documents.mapNotNull { it.details.payment?.amount }.total()
+    Header(
+        if (total.isEmpty()) stringResource(R.string.home_to_pay_plain) else stringResource(R.string.home_to_pay, total)
+    )
+}
 
 /** @agent claude-opus-5-5 */
 @Composable
@@ -404,21 +423,24 @@ fun DocumentItem(
             Text(listOfNotNull(place, correspondent, document.date.formatted()).joinToString(" · "))
         },
         leadingContent = { Tile(if (document.isPdf) Icons.Outlined.Description else Icons.Outlined.Image) },
-        trailingContent = details.payment?.amount?.let { amount -> { Due(amount, document) } },
+        trailingContent = details.payment?.let { payment -> { Due(payment, document.details.isPaid) } },
     ) {
         Text(document.title)
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-private fun Due(amount: Amount, document: Document) {
-    val due = document.details.payment?.due
+private fun Due(payment: Payment, isPaid: Boolean) {
+    val due = payment.due
     Column(horizontalAlignment = Alignment.End) {
-        Text(amount.formatted(), style = MaterialTheme.typography.bodyMedium.figures)
+        payment.amount?.let { Text(it.formatted(), style = MaterialTheme.typography.bodyMedium.figures) }
         Row {
             when {
-                document.details.isPaid ->
+                isPaid ->
                     Text(
                         stringResource(R.string.payment_paid),
                         style = MaterialTheme.typography.labelSmall,
