@@ -502,7 +502,7 @@ class ReviewModel(
         target?.let { document ->
             return try {
                 val pdf = shelf.read(document)
-                shelf.update(document, document.details, app.pdf.append(pdf, scans(items.flatMap { it.pages })))
+                shelf.update(document, app.pdf.append(pdf, scans(items.flatMap { it.pages })))
                 emptyList()
             } catch (_: IOException) {
                 items

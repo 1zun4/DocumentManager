@@ -12,7 +12,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import net.ccbluex.documentmanager.date
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class FolderArchive(public val files: Files, private val clock: () -> Long = System::currentTimeMillis) :
     Archive {
     private val lock = Mutex()
@@ -20,7 +23,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
     override val name: String
         get() = files.name
 
-    override suspend fun load(): Contents {
+    override suspend fun load(known: Contents?): Contents {
         val entries = walk()
         val index = index()
         val documents =
@@ -41,41 +44,44 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
 
     override suspend fun read(document: Document): ByteArray = files.read(document.id)
 
-    override suspend fun save(project: List<String>, details: Details, pdf: ByteArray): Document = lock.withLock {
-        val folder = project.joinToString("/")
-        if (folder.isNotEmpty()) files.createFolder(folder)
-        val name = unique(details.fileName(LocalDate.now()), names(folder))
-        val path = join(folder, name)
-        files.write(path, pdf)
-        val now = clock()
-        val saved = details.copy(added = details.added ?: now)
-        edit { it.copy(documents = it.documents + (path to saved)) }
-        Document(path, name, project, saved, pdf.size.toLong(), now)
-    }
+    override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Document =
+        lock.withLock {
+            val folder = project.joinToString("/")
+            if (folder.isNotEmpty()) files.createFolder(folder)
+            val name = unique(details.fileName(LocalDate.now()), names(folder))
+            val path = join(folder, name)
+            files.write(path, pdf)
+            val now = clock()
+            val saved = details.copy(added = details.added ?: now)
+            edit { it.copy(documents = it.documents + (path to saved)) }
+            Document(path, name, project, saved, pdf.size.toLong(), now)
+        }
 
-    override suspend fun update(document: Document, details: Details, pdf: ByteArray?): Document = lock.withLock {
-        if (pdf != null) files.write(document.id, pdf)
-        val folder = document.project.joinToString("/")
-        val date = document.details.created ?: dated(document.name) ?: LocalDate.now()
-        val wanted = details.fileName(date)
-        val name =
-            if (document.name == document.details.fileName(date) && wanted != document.name) {
-                unique(wanted, names(folder) - document.name.lowercase())
-            } else {
-                document.name
-            }
-        val path = join(folder, name)
-        if (path != document.id) files.move(document.id, path)
-        edit { it.copy(documents = it.documents - document.id + (path to details)) }
-        val changed = pdf != null || path != document.id
-        document.copy(
-            id = path,
-            name = name,
-            details = details,
-            size = pdf?.size?.toLong() ?: document.size,
-            modified = if (changed) clock() else document.modified,
-        )
-    }
+    override suspend fun update(document: Document, pdf: ByteArray?, change: (Details) -> Details): Document =
+        lock.withLock {
+            val details = change(document.details)
+            if (pdf != null) files.write(document.id, pdf)
+            val folder = document.project.joinToString("/")
+            val date = document.details.created ?: dated(document.name) ?: LocalDate.now()
+            val wanted = details.fileName(date)
+            val name =
+                if (document.name == document.details.fileName(date) && wanted != document.name) {
+                    unique(wanted, names(folder) - document.name.lowercase())
+                } else {
+                    document.name
+                }
+            val path = join(folder, name)
+            if (path != document.id) files.move(document.id, path)
+            edit { it.copy(documents = it.documents - document.id + (path to details)) }
+            val changed = pdf != null || path != document.id
+            document.copy(
+                id = path,
+                name = name,
+                details = details,
+                size = pdf?.size?.toLong() ?: document.size,
+                modified = if (changed) clock() else document.modified,
+            )
+        }
 
     override suspend fun move(document: Document, project: List<String>): Document = lock.withLock {
         if (project == document.project) return@withLock document
@@ -111,8 +117,19 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
                 files.delete(trashed)
             } catch (_: IOException) {}
         }
-        document.copy(id = path)
+        document.copy(id = path, deleted = now)
     }
+
+    override suspend fun trash(): List<Document> =
+        index().trash.map { (path, trashed) ->
+            Document(
+                id = path,
+                name = trashed.path.substringAfterLast('/'),
+                project = folder(trashed.path),
+                details = trashed.details,
+                deleted = trashed.deleted,
+            )
+        }
 
     override suspend fun restore(document: Document): Document = lock.withLock {
         val trashed = index().trash[document.id] ?: throw FileNotFoundException(document.id)

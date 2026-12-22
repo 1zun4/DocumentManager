@@ -39,7 +39,10 @@ internal data class Listing<T>(val count: Int = 0, val next: String? = null, val
 /** @agent claude-opus-5-5 */
 @Serializable internal data class TrashAction(val documents: List<Int>, val action: String)
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 internal interface Api {
     @FormUrlEncoded
     @POST("api/token/")
@@ -79,6 +82,9 @@ internal interface Api {
     @GET("api/tasks/") suspend fun tasks(@Query("task_id") id: String): Listing<Task>
 
     @DELETE("api/documents/{id}/") suspend fun delete(@Path("id") id: Int): Response<Unit>
+
+    @GET("api/trash/")
+    suspend fun trashed(@Query("page") page: Int, @Query("page_size") size: Int = 100): Listing<Document>
 
     @POST("api/trash/") suspend fun trash(@Body action: TrashAction): Response<Unit>
 }

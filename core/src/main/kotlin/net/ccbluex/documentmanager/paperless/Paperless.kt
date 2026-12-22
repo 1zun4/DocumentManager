@@ -18,7 +18,10 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import retrofit2.create
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class Paperless(address: String, token: String, client: OkHttpClient) {
     private val api: Api =
         retrofit(
@@ -154,6 +157,8 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
             val response = api.delete(id)
             if (!response.isSuccessful) throw HttpException(response)
         }
+
+    public suspend fun trash(): List<Document> = all { api.trashed(it) }
 
     public suspend fun restore(id: Int): Unit =
         call(SERVICE) {

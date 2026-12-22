@@ -11,7 +11,10 @@ import net.ccbluex.documentmanager.sorting.marks
 import net.ccbluex.documentmanager.sorting.overlap
 import net.ccbluex.documentmanager.sorting.words
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Serializable
 public data class Document(
     val id: String,
@@ -20,6 +23,7 @@ public data class Document(
     val details: Details = Details(),
     val size: Long = 0,
     val modified: Long = 0,
+    val deleted: Long? = null,
 ) {
     public val title: String
         get() = details.title.ifBlank { name.substringBeforeLast('.') }

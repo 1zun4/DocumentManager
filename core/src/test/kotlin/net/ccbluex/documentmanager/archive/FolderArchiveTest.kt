@@ -41,7 +41,7 @@ class FolderArchiveTest {
     @Test
     fun `renames its own files when details change and leaves other names alone`() = runBlocking {
         val saved = archive.save(listOf("Telekom"), bill, byteArrayOf(1))
-        val renamed = archive.update(saved, saved.details.copy(title = "Mahnung"), byteArrayOf(9))
+        val renamed = archive.update(saved, byteArrayOf(9)) { it.copy(title = "Mahnung") }
         assertEquals("Telekom/2026-12-03 Telekom - Mahnung.pdf", renamed.id)
         assertContentEquals(byteArrayOf(9), files.files[renamed.id])
         assertEquals("Mahnung", archive.load().document(renamed.id)?.details?.title)
@@ -49,7 +49,7 @@ class FolderArchiveTest {
         files.createFolder("Wohnung")
         files.write("Wohnung/Mietvertrag.pdf", byteArrayOf(1))
         val own = archive.load().document("Wohnung/Mietvertrag.pdf") ?: error("missing")
-        val kept = archive.update(own, own.details.copy(title = "Mietvertrag 2026", correspondent = "Vermieter"))
+        val kept = archive.update(own) { it.copy(title = "Mietvertrag 2026", correspondent = "Vermieter") }
         assertEquals("Wohnung/Mietvertrag.pdf", kept.id)
         assertEquals("Mietvertrag 2026", archive.load().document(kept.id)?.title)
     }
@@ -70,6 +70,8 @@ class FolderArchiveTest {
         val trashed = archive.delete(saved)
         assertTrue(trashed.id.startsWith(".trash/"))
         assertTrue(archive.load().documents.isEmpty())
+
+        assertEquals(listOf(trashed.id to trashed.deleted), archive.trash().map { it.id to it.deleted })
 
         val restored = archive.restore(trashed)
         assertEquals(saved.id, restored.id)

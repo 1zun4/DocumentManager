@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -17,7 +18,10 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import net.ccbluex.documentmanager.settings.Library
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class Shelf(context: Context, val library: Library, val archive: Archive) {
     private val cache = File(context.filesDir, "libraries/${library.id}.json")
     private val state = MutableStateFlow(read())
@@ -45,7 +49,7 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
             var loaded: Contents
             do {
                 val start = edits.get()
-                loaded = archive.load()
+                loaded = archive.load(state.value)
             } while (edits.get() != start)
             publish(loaded)
             failure.value = null
@@ -63,11 +67,19 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
 
     fun uri(document: Document): Uri? = ((archive as? FolderArchive)?.files as? DocumentTree)?.open(document.id)
 
-    suspend fun save(project: List<String>, details: Details, pdf: ByteArray): Document =
-        archive.save(project, details, pdf).also { saved -> change { it.copy(documents = it.documents + saved) } }
+    suspend fun save(
+        project: List<String>,
+        details: Details,
+        pdf: ByteArray,
+        key: String = UUID.randomUUID().toString(),
+    ): Document =
+        archive.save(project, details, pdf, key).also { saved -> change { it.copy(documents = it.documents + saved) } }
 
-    suspend fun update(document: Document, details: Details, pdf: ByteArray? = null): Document =
-        archive.update(document, details, pdf).also { updated -> replace(document, updated) }
+    suspend fun update(
+        document: Document,
+        pdf: ByteArray? = null,
+        change: (Details) -> Details = { it },
+    ): Document = archive.update(document, pdf, change).also { updated -> replace(document, updated) }
 
     suspend fun move(document: Document, project: List<String>): Document =
         archive.move(document, project).also { moved -> replace(document, moved) }

@@ -73,7 +73,7 @@ class Outbox(private val context: Context) {
             }
             try {
                 val pdf = withContext(Dispatchers.IO) { File(pending.pdf).readBytes() }
-                shelf.save(pending.project, pending.details, pdf)
+                shelf.save(pending.project, pending.details, pdf, pending.key)
                 remove(pending)
             } catch (e: IOException) {
                 done = false

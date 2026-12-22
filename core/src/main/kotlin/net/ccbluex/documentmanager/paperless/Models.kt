@@ -28,7 +28,10 @@ public data class CustomField(val id: Int, val name: String, @SerialName("data_t
 /** @agent claude-opus-5-5 */
 @Serializable public data class FieldValue(val field: Int, val value: JsonElement? = null)
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Serializable
 public data class Document(
     val id: Int,
@@ -43,6 +46,7 @@ public data class Document(
     @SerialName("original_file_name") val originalFileName: String? = null,
     val added: String? = null,
     val modified: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
 )
 
 /** @agent claude-opus-5-5 */

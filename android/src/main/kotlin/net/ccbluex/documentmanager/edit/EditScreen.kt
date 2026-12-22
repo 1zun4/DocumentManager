@@ -38,6 +38,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.library.describe
 
@@ -68,7 +69,7 @@ fun EditScreen(library: String, id: String, back: () -> Unit) {
                             scope.launch {
                                 problem =
                                     try {
-                                        val updated = shelf.update(document, form.details(document))
+                                        val updated = shelf.update(document, change = form::details)
                                         if (form.project != updated.project) shelf.move(updated, form.project)
                                         back()
                                         null
@@ -127,8 +128,8 @@ private data class Form(
     val created: LocalDate?,
     val transfer: Transfer?,
 ) {
-    fun details(document: Document) =
-        document.details.copy(
+    fun details(stored: Details) =
+        stored.copy(
             title = title.trim(),
             type = type.trim().ifBlank { null },
             correspondent = correspondent.trim().ifBlank { null },
