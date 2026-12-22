@@ -457,7 +457,7 @@ Use only what is printed on the document."""
 
         fun Draft.withCode(pages: List<Page>): Draft {
             val code = this.pages.firstNotNullOfOrNull { pages.getOrNull(it)?.code } ?: return this
-            return copy(payment = code.copy(due = payment?.due))
+            return copy(payment = code.filledFrom(payment))
         }
     }
 }
