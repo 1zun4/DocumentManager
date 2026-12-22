@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-22",
+  "change": "feat: trash",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 108, "cachedInput": 35269381, "cacheWrite": 146921, "output": 49988 },
+      "usd": 9.23
+    }
+  ]
+}
