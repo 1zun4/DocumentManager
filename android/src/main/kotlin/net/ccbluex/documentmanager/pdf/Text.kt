@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.pdf
 
+import android.graphics.Bitmap
 import android.graphics.Point
 import android.graphics.PointF
 import com.google.mlkit.common.MlKitException
@@ -13,9 +14,11 @@ import com.tom_roush.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecif
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationFileAttachment
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import java.io.File
 import java.io.IOException
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.time.TimeMark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
@@ -36,6 +39,36 @@ suspend fun Pdf.text(pdf: ByteArray, recognize: Boolean = false, onProgress: (Fl
         recognized[index]?.lines?.joinToString("\n") { it.text }?.takeIf { it.length > text.trim().length } ?: text
     }
 }
+
+/** @agent claude-opus-5-6 */
+suspend fun Pdf.text(pdf: File): List<String> =
+    withContext(Dispatchers.IO) { damaged { load(pdf).use { it.pageTexts() } } }
+
+/** @agent claude-opus-5-6 */
+suspend fun Pdf.recognize(
+    pdf: File,
+    pages: List<Int>,
+    until: TimeMark,
+    read: suspend (Bitmap) -> String,
+): List<String> =
+    withContext(Dispatchers.IO) {
+        renderer(pdf).use { renderer ->
+            buildList {
+                for (index in pages) {
+                    ensureActive()
+                    val picture =
+                        try {
+                            renderer.bitmap(index) { it * 3 }
+                        } catch (_: RuntimeException) {
+                            null
+                        }
+                    add(picture?.let { read(it) }.orEmpty())
+                    picture?.recycle()
+                    if (until.hasPassedNow()) break
+                }
+            }
+        }
+    }
 
 /**
  * @agent claude-opus-5-5

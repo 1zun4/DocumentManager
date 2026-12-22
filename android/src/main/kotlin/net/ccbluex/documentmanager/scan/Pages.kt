@@ -97,6 +97,14 @@ fun sample(path: String, longest: Int): Bitmap? {
     return BitmapFactory.decodeFile(path, options)
 }
 
+/** @agent claude-opus-5-6 */
+fun upright(picture: File, longest: Int): Bitmap =
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(picture)) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val scale = longest.toFloat() / maxOf(info.size.width, info.size.height)
+        if (scale < 1) decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
+    }
+
 /** @agent claude-opus-5-5 */
 private fun raster(bitmap: Bitmap): Raster {
     val pixels = IntArray(bitmap.width * bitmap.height)
