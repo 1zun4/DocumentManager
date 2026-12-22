@@ -149,7 +149,7 @@ private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Bool
     }
     NavDisplay(
         backStack = backStack,
-        onBack = { backStack.removeLastOrNull() },
+        onBack = backStack::back,
         entryDecorators =
             listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
         entryProvider =
@@ -172,17 +172,7 @@ private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Bool
                 }
                 entry<Screen.Edit> { EditScreen(it.library, it.id, back = backStack::back) }
                 entry<Screen.Review> { ReviewScreen(it, open = backStack::open, done = backStack::back) }
-                entry<Screen.Tools> { screen ->
-                    PdfTools(screen.library, screen.ids, back = backStack::back) { old, new ->
-                        backStack.replaceAll { key ->
-                            if (key is Screen.Document && key.library == screen.library && key.id == old) {
-                                key.copy(id = new)
-                            } else {
-                                key
-                            }
-                        }
-                    }
-                }
+                entry<Screen.Tools> { PdfTools(it.library, it.ids, back = backStack::back) }
             },
     )
 }
@@ -192,9 +182,12 @@ private fun NavBackStack<NavKey>.open(screen: Screen) {
     add(screen)
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 private fun NavBackStack<NavKey>.back() {
-    removeLastOrNull()
+    if (size > 1) removeLastOrNull()
 }
 
 /** @agent claude-opus-5-6 */

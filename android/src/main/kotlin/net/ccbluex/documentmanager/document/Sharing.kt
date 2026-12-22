@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.MainActivity
@@ -19,37 +20,37 @@ import net.ccbluex.documentmanager.scan.isPdf
  * @agent claude-opus-5-6
  */
 suspend fun Shelf.local(context: Context, document: Document): Uri {
-    uri(document)?.let {
-        return it
+    val original = if (isWaiting(document)) null else uri(document)
+    return original ?: provided(context, named(document, file(document)))
+}
+
+/** @agent claude-opus-5-6 */
+private suspend fun named(document: Document, file: File): File =
+    withContext(Dispatchers.IO) {
+        if (document.isPdf || !isPdf(file)) return@withContext file
+        file.copyTo(File(file.parentFile, "${file.nameWithoutExtension}.pdf"), overwrite = true)
     }
-    val folder = File(context.cacheDir, "shared/${document.id.hashCode().toUInt()}")
-    val file = File(folder, document.name)
-    if (file.exists() && file.length() == document.size) return provided(context, file)
-    val bytes = read(document)
-    val isRenamed = !document.isPdf && isPdf(bytes.inputStream())
-    val name = if (isRenamed) "${document.name.substringBeforeLast('.')}.pdf" else document.name
-    return stored(context, File(folder, name), bytes)
-}
 
 /** @agent claude-opus-5-6 */
-suspend fun Shelf.original(context: Context, document: Document): Uri? {
-    val original = archive.original(document) ?: return null
-    val folder = File(context.cacheDir, "shared/${document.id.hashCode().toUInt()}/original")
-    return stored(context, File(folder, File(original.name).name.ifBlank { document.name }), original.bytes)
-}
+private fun provided(context: Context, file: File): Uri =
+    FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 
 /** @agent claude-opus-5-6 */
-private suspend fun stored(context: Context, file: File, bytes: ByteArray): Uri {
+suspend fun handOut(context: Context, name: String, write: (File) -> Unit): Uri {
+    val file = File(context.cacheDir, "shared/${UUID.randomUUID()}/$name")
     withContext(Dispatchers.IO) {
         file.parentFile?.mkdirs()
-        file.writeBytes(bytes)
+        write(file)
     }
     return provided(context, file)
 }
 
 /** @agent claude-opus-5-6 */
-private fun provided(context: Context, file: File): Uri =
-    FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+suspend fun Shelf.original(context: Context, document: Document): Uri? {
+    if (isWaiting(document) || document.progress != null) return null
+    val original = archive.original(document) ?: return null
+    return handOut(context, File(original.name).name.ifBlank { document.name }) { it.writeBytes(original.bytes) }
+}
 
 /** @agent claude-opus-5-5 */
 fun share(context: Context, uris: List<Uri>, title: String? = null) {

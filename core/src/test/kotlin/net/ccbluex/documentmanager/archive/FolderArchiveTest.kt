@@ -153,19 +153,19 @@ class FolderArchiveTest {
     @Test
     fun `keeps one earlier version per day when a pdf is replaced`() = runBlocking {
         val saved = archive.save(listOf("Telekom"), bill, byteArrayOf(1))
-        val second = archive.update(saved, byteArrayOf(2, 2))
-        val third = archive.update(second, byteArrayOf(3, 3, 3))
+        val longer = archive.update(saved, byteArrayOf(2, 2))
+        val longest = archive.update(longer, byteArrayOf(3, 3, 3))
         now += day
-        archive.update(third, byteArrayOf(4))
+        archive.update(longest, byteArrayOf(4))
         assertContentEquals(byteArrayOf(4), archive.read(archive.load().documents.single()))
 
-        val (later, first) = archive.trash()
+        val (second, first) = archive.trash()
         assertEquals(bill.title, first.title)
         assertTrue(first.isEarlierVersion && second.isEarlierVersion)
         assertContentEquals(byteArrayOf(1), archive.read(first))
         assertContentEquals(byteArrayOf(3, 3, 3), archive.read(second))
         assertContentEquals(byteArrayOf(1), archive.read(archive.restore(first)))
-        assertContentEquals(byteArrayOf(3, 3, 3), archive.read(archive.restore(later)))
+        assertContentEquals(byteArrayOf(3, 3, 3), archive.read(archive.restore(second)))
         archive.update(saved, byteArrayOf(5))
         assertEquals(3, archive.load().documents.size)
     }

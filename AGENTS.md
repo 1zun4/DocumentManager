@@ -12,10 +12,10 @@ Follow dependency direction strictly; `core` never imports Android or UI code.
   - `scan/`: eSCL client, OCR page model with printed page numbers, `Raster` (receipt regions, page fingerprints)
   - `payment/`: IBAN, amounts, GiroCode (EPC069-12), BezahlCode, e-invoices (CII and UBL)
   - `sorting/`: grouping, page order, repeated photos and field drafts via Gemini Decisions (`gemini-decision-2`) plus one language model (Anthropic or OpenAI-compatible). `Letter` fills in what they leave empty from the text and the library alone, without a network; `Senders` finds who sent it, `Mentions` which earlier letters print a name (legal names behind a brand, the reader's own company), `Precedents` what that sender's documents usually are
-- `android`: one package per screen (`home`, `project`, `document`, `review`, `edit`, `library`, `settings`) plus `archive` (`DocumentTree`, `Shelf` = an opened library with its cached contents, `Outbox` = WorkManager queue for saves a remote library refused), `payment/Settlement` (every "paid" goes through WorkManager; screens read `App.contents(shelf)`, which shows waiting ones), `scan` (ML Kit scanner, mDNS printers, receipt cutting), `payment`, `contact`, `reminder`
+- `android`: one package per screen (`home`, `project`, `document`, `review`, `edit`, `library`, `settings`; models of a screen in one library extend `library/LibraryModel`, which waits for the library, runs changes outside the screen and shows failures) plus `archive` (`DocumentTree`, `Shelf` = an opened library with its cached contents, `Outbox` = everything waiting to be stored: saves a remote library refused, and every change to an existing PDF), `payment/Settlement` (every "paid" goes through WorkManager; screens read `App.contents(shelf)`, which shows waiting ones), `scan` (ML Kit scanner, mDNS printers, receipt cutting), `payment`, `contact`, `reminder`
   - `pdf`: the PDF engine (`App.pdf`); pdfbox-android edits, `PdfRenderer` rasterises, every call suspends on IO
-  - `tools`: PDF tool screens; they hand back a `ToolResult` and `PdfTools` stores it in the library
-  - `reader`: the document viewer on `androidx.pdf`'s `PdfView`; its own settings live in `reader.json`
+  - `tools`: PDF tool screens; they hand back a `ToolResult` and `ToolDocuments` stores it in the library
+  - `reader`: the document viewer on `androidx.pdf`'s `PdfView`; shows and changes its own `WorkingCopy` file; its settings live in `reader.json`
 - `importer`: command line tool that files a folder tree into Paperless with `sorting`
 - `gradle/build-logic`: `documents.jvm`, `documents.android`, `documents.detekt`
 
@@ -51,7 +51,9 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 - eSCL: the scan job `Location` can name `https://`; only its path is used, on the advertised plain-HTTP port.
 - `androidx.pdf` renders in an isolated process that runs `App.onCreate` too; process-wide work there checks `getProcessName() == packageName`.
 - `androidx.pdf` 1.0.0-beta01: its service fails calls that overlap while a page is open, and `PdfView` swallows that and leaves the page blank or square (`SequentialDocument` lets one call through at a time); it draws no underline annotations (the reader draws them) and needs Android 11 plus a current system PDF module for forms. `PdfRenderer` draws no annotations at all; the engine flattens them into a copy before rasterising.
-- The id of a document can change with its file (Paperless 2.x). Screens that hold an id follow it (`DocumentModel.key`, `PdfTools.moved`); reader edits are saved 2 s after the last change to keep uploads rare.
+- Replace a PDF only with `Shelf.rewrite(document, size)`, where `size` is the length of the file the change was made on. `Outbox` keeps the new file on disk at once, delivers it after 2 s of quiet (uploads stay rare) and again through WorkManager; `Shelf.read`, `copy` and `local` hand out the waiting file until then. If the stored file has another size by then, both versions stay (`DocumentChangedException`).
+- The id of a document can change with its file (Paperless 2.x). `Shelf.document(id)` follows it (`renewed`), in this process only.
+- `Archive.current` looks up one document; the document screen calls it on every resume to notice changes from elsewhere. Archives without it only notice them on refresh.
 - pdfbox-android knows only Gray and RGB; Make smaller and Black and white skip ICC, indexed and CMYK pictures.
 - Folder libraries: `Document.id` is the key of the details file and survives renames and moves; a file nobody edited has a key derived from its path. Use `Document.path` for the file.
 - Every change in `FolderArchive` writes the details file first, with the new `path` and the old one in `from`, then moves the file (`place`), so a stop in between loses nothing; `linked` matches files and details again on load. `StoppedTest` stops at every write; extend it with every new change.

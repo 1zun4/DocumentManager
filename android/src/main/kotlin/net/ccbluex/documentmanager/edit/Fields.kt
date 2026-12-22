@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -50,7 +51,7 @@ import net.ccbluex.documentmanager.sorting.Catalog
 /** @agent claude-opus-5-5 */
 @Composable
 fun ProjectField(project: List<String>?, catalog: Catalog?, onChange: (List<String>?) -> Unit) {
-    var creating by remember { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(false) }
     val projects = (catalog?.projects.orEmpty() + listOfNotNull(project)).distinct()
     Picker(
         label = stringResource(R.string.review_project),
@@ -72,8 +73,8 @@ fun ProjectField(project: List<String>?, catalog: Catalog?, onChange: (List<Stri
 /** @agent claude-opus-5-5 */
 @Composable
 private fun NewProject(catalog: Catalog?, onDismiss: () -> Unit, onCreate: (List<String>) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var parent by remember { mutableStateOf<List<String>>(emptyList()) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var parent by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.review_project_new_title)) },
@@ -314,7 +315,7 @@ fun currencies(contents: Contents?): List<String> {
 /** @agent claude-opus-5-6 */
 @Composable
 private fun CurrencyField(currency: String, currencies: List<String>, onChange: (String) -> Unit) {
-    var searching by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     Picker(
         label = stringResource(R.string.payment_currency),
         selected = currency,
@@ -332,7 +333,7 @@ private fun CurrencyField(currency: String, currencies: List<String>, onChange: 
 /** @agent claude-opus-5-6 */
 @Composable
 private fun CurrencyDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     val all = remember {
         Currency.getAvailableCurrencies()
             .filter { it.defaultFractionDigits >= 0 }

@@ -22,10 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -62,11 +62,17 @@ internal class Signature(val strokes: List<List<PointF>>, val width: Float) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SignaturePad(onDismiss: () -> Unit, onDone: (Signature) -> Unit) {
-    val strokes = remember { mutableStateListOf<List<Offset>>() }
+internal fun SignaturePad(
+    strokes: SnapshotStateList<List<Offset>>,
+    onDismiss: () -> Unit,
+    onDone: (Signature) -> Unit,
+) {
     var current by remember { mutableStateOf(emptyList<Offset>()) }
     val width = with(LocalDensity.current) { 3.dp.toPx() }
     val ink = MaterialTheme.colorScheme.onSurface

@@ -115,7 +115,7 @@ class SettlementWorker(context: Context, parameters: WorkerParameters) : Corouti
             applicationContext.app.shelves().firstOrNull { it.library.id == settlement.library }
                 ?: return failed(settlement)
         return try {
-            val document = shelf.current(settlement.document) ?: return failed(settlement)
+            val document = shelf.find(settlement.document) ?: return failed(settlement)
             shelf.update(document, change = settlement::applied)
             Result.success()
         } catch (_: FileNotFoundException) {
@@ -127,15 +127,6 @@ class SettlementWorker(context: Context, parameters: WorkerParameters) : Corouti
         } catch (_: RuntimeException) {
             failed(settlement)
         }
-    }
-
-    private suspend fun Shelf.current(id: String): Document? {
-        contents.value?.document(id)?.let {
-            return it
-        }
-        refresh()
-        problem.value?.let { throw it }
-        return contents.value?.document(id)
     }
 
     private suspend fun failed(settlement: Settlement): Result {

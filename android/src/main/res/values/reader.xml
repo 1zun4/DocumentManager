@@ -54,5 +54,6 @@
 
     <string name="reader_password">This PDF is protected with a password.</string>
     <string name="reader_edit_failed">This change couldn\'t be saved into the PDF.</string>
+    <string name="reader_changed">The document changed in the meantime. Please do that again.</string>
     <string name="reader_form_failed">The filled-in form couldn\'t be saved.</string>
 </resources>

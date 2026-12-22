@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +53,7 @@ import net.ccbluex.documentmanager.home.DocumentItem
 import net.ccbluex.documentmanager.home.Notice
 import net.ccbluex.documentmanager.home.ProjectItem
 import net.ccbluex.documentmanager.home.UndoDelete
+import net.ccbluex.documentmanager.library.Messages
 
 /** @agent claude-opus-5-5 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,13 +63,15 @@ fun ProjectScreen(library: String, path: List<String>, open: (Screen) -> Unit, b
     val app = context.app
     val model = viewModel(key = "project-$library-${path.joinToString("/")}") { ProjectModel(app, library, path) }
     val contents by model.contents.collectAsStateWithLifecycle()
+    val shelf by model.shelf.collectAsStateWithLifecycle()
     val project = contents?.project(path)
     val selecting = model.selected.isNotEmpty()
-    var grouping by remember { mutableStateOf(false) }
-    var moving by remember { mutableStateOf(false) }
+    var grouping by rememberSaveable { mutableStateOf(false) }
+    var moving by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     BackHandler(selecting) { model.clear() }
-    model.shelf?.let { UndoDelete(it, snackbar) }
+    shelf?.let { UndoDelete(it, snackbar) }
+    Messages(model, snackbar)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -111,7 +115,7 @@ fun ProjectScreen(library: String, path: List<String>, open: (Screen) -> Unit, b
 /** @agent claude-opus-5-5 */
 @Composable
 private fun HeadingDialog(current: String?, headings: List<String>, onDismiss: () -> Unit, onSave: (String?) -> Unit) {
-    var heading by remember { mutableStateOf(current.orEmpty()) }
+    var heading by rememberSaveable { mutableStateOf(current.orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.project_heading_title)) },
@@ -154,6 +158,7 @@ private fun ProjectBar(
     onTools: () -> Unit,
     back: () -> Unit,
 ) {
+    val shelf by model.shelf.collectAsStateWithLifecycle()
     val selecting = model.selected.isNotEmpty()
     TopAppBar(
         title = {
@@ -180,7 +185,7 @@ private fun ProjectBar(
                 }
                 IconButton(onClick = onTools) { Icon(Icons.Outlined.Build, stringResource(R.string.tools)) }
                 IconButton(onClick = model::delete) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
-            } else if (model.path.size == 1 && model.shelf?.archive?.canGroup == true) {
+            } else if (model.path.size == 1 && shelf?.archive?.canGroup == true) {
                 IconButton(onClick = onGroup) {
                     Icon(Icons.AutoMirrored.Outlined.Label, stringResource(R.string.project_heading))
                 }
@@ -204,7 +209,6 @@ private fun ProjectList(
     val selecting = model.selected.isNotEmpty()
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = model::refresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
-            model.problem?.let { item { Notice(it) } }
             if (!selecting) {
                 items(contents?.children(path).orEmpty(), key = { "project-${it.label}" }) { child ->
                     ProjectItem(child, Icons.Outlined.FolderOpen) { open(Screen.Project(library, child.path)) }

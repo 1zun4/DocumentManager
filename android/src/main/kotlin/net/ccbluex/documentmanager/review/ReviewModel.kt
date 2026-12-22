@@ -24,6 +24,7 @@ import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.edit.Transfer
+import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.payment.Invoice
 import net.ccbluex.documentmanager.pdf.LockedPdfException
 import net.ccbluex.documentmanager.pdf.Page as PdfPage
@@ -126,7 +127,8 @@ class ReviewModel(
     val shelf: Shelf?
         get() = app.shelves.value.firstOrNull { it.library.id == library }
 
-    val target: Document? = append.ifBlank { null }?.let { id -> shelf?.contents?.value?.document(id) }
+    var target by mutableStateOf<Document?>(null)
+        private set
 
     var files by mutableStateOf<List<String>>(emptyList())
         private set
@@ -200,10 +202,19 @@ class ReviewModel(
             app.shelves()
             passwords += app.settings.data.first().pdfPasswords
             inboxShelf = shelf
+            if (append.isNotBlank()) target = target(append)
             val arrivals = inbox.mapNotNull { fetch(it) } + shared.map { path -> arrival(File(path)) }
             take(arrivals, scanned)
         }
     }
+
+    private suspend fun target(id: String): Document? =
+        try {
+            shelf?.find(id).also { if (it == null) problem = app.getString(R.string.document_gone) }
+        } catch (e: IOException) {
+            problem = describe(app, e)
+            null
+        }
 
     private suspend fun fetch(id: String): Arrival? {
         val shelf = shelf ?: return null
@@ -392,8 +403,8 @@ class ReviewModel(
             }
             recognized = recognized + pages
             prints = prints + withContext(Dispatchers.Default) { scanned.map(::fingerprint) }
-            if (target != null) {
-                items = listOf(Item(pages = files.indices.toList(), title = target.title))
+            target?.let { document ->
+                items = listOf(Item(pages = files.indices.toList(), title = document.title))
                 stage = Stage.READY
                 return@launch
             }
@@ -530,10 +541,14 @@ class ReviewModel(
     private suspend fun store(shelf: Shelf): List<Item> {
         target?.let { document ->
             return try {
+                shelf.check(document.id)
                 val pdf = shelf.read(document)
-                shelf.update(document, app.pdf.append(pdf, scans(items.flatMap { it.pages })))
+                val longer = app.pdf.append(pdf, scans(items.flatMap { it.pages }))
+                shelf.rewrite(document, pdf.size.toLong()) { it.writeBytes(longer) }
                 emptyList()
             } catch (_: IOException) {
+                items
+            } catch (_: OutOfMemoryError) {
                 items
             }
         }

@@ -35,18 +35,21 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,9 +57,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
@@ -70,8 +73,10 @@ import net.ccbluex.documentmanager.contact.rememberContactPicker
 import net.ccbluex.documentmanager.contact.showContact
 import net.ccbluex.documentmanager.formatted
 import net.ccbluex.documentmanager.home.relative
+import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.payment.PaymentPanel
 import net.ccbluex.documentmanager.project.MoveDialog
+import net.ccbluex.documentmanager.reader.Problem
 import net.ccbluex.documentmanager.reader.Reader
 import net.ccbluex.documentmanager.reader.ReaderMenuItems
 import net.ccbluex.documentmanager.reader.ReaderSearchBar
@@ -88,17 +93,26 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
     val model = viewModel(key = "document-$library-$id") { DocumentModel(app, library, id) }
     val document by model.document.collectAsStateWithLifecycle()
     val settings by app.current.collectAsStateWithLifecycle()
-    val contents = model.shelf?.contents?.collectAsStateWithLifecycle()?.value
+    val shelf by model.shelf.collectAsStateWithLifecycle()
+    val contents = shelf?.contents?.collectAsStateWithLifecycle()?.value
     val scope = rememberCoroutineScope()
-    var sheet by remember { mutableStateOf(false) }
-    var moving by remember { mutableStateOf(false) }
-    var reminding by remember { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf(false) }
+    var moving by rememberSaveable { mutableStateOf(false) }
+    var reminding by rememberSaveable { mutableStateOf(false) }
     val notifications = rememberNotificationPermission()
-    var deleting by remember { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
     val details = document?.details
-    val reader = rememberReaderState()
+    val reader = rememberReaderState(id)
+    val snackbar = remember { SnackbarHostState() }
+    Messages(model, snackbar)
+    LifecycleResumeEffect(model) {
+        model.check()
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(model.isDeleted) { if (model.isDeleted) back() }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             when {
                 reader.isFullScreen -> Unit
@@ -136,7 +150,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                                             open(Screen.Tools(library, listOf(model.id)))
                                         },
                                         Action(R.string.document_open_with, Icons.AutoMirrored.Outlined.OpenInNew) {
-                                            model.uri?.let { view(context, it) }
+                                            model.view(context)
                                         },
                                         Action(R.string.print, Icons.Outlined.Print, pdfOnly = true) {
                                             model.print(context)
@@ -168,7 +182,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
-            Viewer(model, reader, id)
+            Viewer(model, reader)
         }
     }
 
@@ -220,7 +234,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                 TextButton(
                     onClick = {
                         deleting = false
-                        model.delete(back)
+                        model.delete()
                     }
                 ) {
                     Text(stringResource(R.string.delete))
@@ -239,20 +253,15 @@ class Action(val text: Int, val icon: ImageVector, val pdfOnly: Boolean = false,
  * @agent claude-opus-5-6
  */
 @Composable
-private fun Viewer(model: DocumentModel, reader: ReaderState, id: String) {
-    val uri = model.uri
+private fun Viewer(model: DocumentModel, reader: ReaderState) {
+    val version by model.version.collectAsStateWithLifecycle()
+    val shown = version
     val image = model.image
+    val problem = model.problem
     when {
         image != null -> Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        uri != null && model.isPdf ->
-            Reader(uri, id, reader, onEdited = model::edited, modifier = Modifier.fillMaxSize())
-        model.problem != null ->
-            Text(
-                model.problem.orEmpty(),
-                Modifier.padding(24.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+        shown != null && model.isPdf -> Reader(shown, reader, model::copy, model::edited, Modifier.fillMaxSize())
+        problem != null -> Problem(problem, model::retry.takeIf { model.canRetry })
         else -> CircularProgressIndicator()
     }
 }
