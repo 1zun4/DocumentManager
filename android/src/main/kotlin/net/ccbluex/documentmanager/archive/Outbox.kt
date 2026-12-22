@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import net.ccbluex.documentmanager.ServiceException
+import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.settings.JsonSerializer
@@ -54,13 +55,20 @@ class Outbox(private val context: Context) {
 
     val items: Flow<List<Pending>> = store.data
 
-    suspend fun add(library: String, project: List<String>, details: Details, pdf: ByteArray, key: String) {
+    suspend fun add(
+        library: String,
+        project: List<String>,
+        details: Details,
+        pdf: ByteArray,
+        key: String,
+        cause: IOException,
+    ) {
         val file = File(folder, "$key.pdf")
         withContext(Dispatchers.IO) {
             folder.mkdirs()
             file.writeBytes(pdf)
         }
-        store.updateData { it + Pending(key, library, project, details, file.path) }
+        store.updateData { it + Pending(key, library, project, details, file.path, problem(cause)) }
         schedule()
     }
 
@@ -78,13 +86,19 @@ class Outbox(private val context: Context) {
                 remove(pending)
             } catch (e: IOException) {
                 done = false
-                val problem =
-                    e.takeIf { it is FileNotFoundException || it is ServiceException && it.isRejectedKey }
-                        ?.let { describe(context.app, it) }
+                val problem = problem(e)
                 store.updateData { items -> items.map { if (it.key == pending.key) it.copy(error = problem) else it } }
             }
         }
         return done
+    }
+
+    private fun problem(e: IOException): String? {
+        val isTold =
+            e is FileNotFoundException ||
+                e is StillWorkingException ||
+                e is ServiceException && (e.isRejectedKey || e.refusal != null)
+        return if (isTold) describe(context.app, e) else null
     }
 
     suspend fun discard(key: String) {

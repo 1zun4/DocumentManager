@@ -72,6 +72,7 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Pending
+import net.ccbluex.documentmanager.archive.Progress
 import net.ccbluex.documentmanager.archive.Project
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.formatted
@@ -422,7 +423,10 @@ fun ProjectItem(project: Project, icon: ImageVector, onClick: () -> Unit) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 fun DocumentItem(
     document: Document,
@@ -440,7 +444,12 @@ fun DocumentItem(
         onLongClick = onLongClick,
         selected = selected,
         supportingContent = {
-            Text(listOfNotNull(place, correspondent, document.date.formatted()).joinToString(" · "))
+            when (document.progress) {
+                Progress.WAITING -> Text(stringResource(R.string.change_waiting))
+                Progress.REFUSED ->
+                    Text(stringResource(R.string.change_refused), color = MaterialTheme.colorScheme.error)
+                null -> Text(listOfNotNull(place, correspondent, document.date.formatted()).joinToString(" · "))
+            }
         },
         leadingContent = { Tile(if (document.isPdf) Icons.Outlined.Description else Icons.Outlined.Image) },
         trailingContent = details.payment?.let { payment -> { Due(payment, document.details.isPaid) } },

@@ -2,15 +2,41 @@ package net.ccbluex.documentmanager
 
 import java.io.IOException
 
-/** @agent claude-opus-5-5 */
-public class ServiceException(
+/** @agent claude-opus-5-6 */
+public enum class Refusal {
+    DUPLICATE,
+    TOO_LARGE,
+    NOT_ALLOWED,
+    FULL,
+    OTHER;
+
+    public companion object {
+        public fun of(status: Int?): Refusal? =
+            when (status) {
+                400,
+                415,
+                422 -> OTHER
+                403 -> NOT_ALLOWED
+                413 -> TOO_LARGE
+                507 -> FULL
+                else -> null
+            }
+    }
+}
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+public open class ServiceException(
     public val service: String,
     public val status: Int?,
     message: String,
     cause: Throwable? = null,
+    public val refusal: Refusal? = null,
 ) : IOException("$service: $message", cause) {
     public val isRejectedKey: Boolean
-        get() = status == 401 || status == 403
+        get() = refusal == null && (status == 401 || status == 403)
 
     public val isOutOfCredit: Boolean
         get() =
@@ -21,3 +47,6 @@ public class ServiceException(
     public val isBusy: Boolean
         get() = status == 429 || status == 503 || status == 529
 }
+
+/** @agent claude-opus-5-6 */
+public class StillWorkingException(service: String) : ServiceException(service, null, "Still working on the last file")

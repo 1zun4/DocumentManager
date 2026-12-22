@@ -51,7 +51,9 @@ import java.util.UUID
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
+import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.DocumentTree
@@ -279,9 +281,23 @@ private fun id(): String = UUID.randomUUID().toString()
  */
 fun describe(app: App, e: Exception): String =
     when {
+        e is StillWorkingException -> app.getString(R.string.server_working)
+        e is ServiceException && e.refusal != null -> app.getString(e.refusal.text)
         e is ServiceException && e.isRejectedKey -> app.getString(R.string.setup_wrong_login)
         e is UnknownHostException || e is ConnectException -> app.getString(R.string.setup_unreachable)
         e is DocumentGoneException -> app.getString(R.string.document_gone)
         e is FileNotFoundException -> app.getString(R.string.library_missing_folder)
         else -> app.getString(R.string.library_unavailable)
     }
+
+/** @agent claude-opus-5-6 */
+private val Refusal?.text: Int
+    get() =
+        when (this) {
+            Refusal.DUPLICATE -> R.string.refused_duplicate
+            Refusal.TOO_LARGE -> R.string.refused_too_large
+            Refusal.NOT_ALLOWED -> R.string.refused_not_allowed
+            Refusal.FULL -> R.string.refused_full
+            Refusal.OTHER,
+            null -> R.string.refused
+        }

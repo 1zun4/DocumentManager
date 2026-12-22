@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.graphics.createBitmap
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -109,8 +110,10 @@ private fun raster(bitmap: Bitmap): Raster {
 }
 
 /** @agent claude-opus-5-5 */
-fun isPdf(file: File): Boolean =
-    file.inputStream().use { input -> ByteArray(5).also { input.read(it) } }.decodeToString() == "%PDF-"
+fun isPdf(file: File): Boolean = file.inputStream().use(::isPdf)
+
+/** @agent claude-opus-5-6 */
+fun isPdf(input: InputStream): Boolean = ByteArray(5).also { input.read(it) }.decodeToString() == "%PDF-"
 
 /** @agent claude-opus-5-5 */
 private fun jpeg(bitmap: Bitmap, target: File): String {

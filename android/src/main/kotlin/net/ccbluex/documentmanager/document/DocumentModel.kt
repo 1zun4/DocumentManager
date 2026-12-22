@@ -35,6 +35,7 @@ import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.payment.Settlement
 import net.ccbluex.documentmanager.payment.contents
 import net.ccbluex.documentmanager.pdf.print
+import net.ccbluex.documentmanager.scan.isPdf
 
 /**
  * @agent claude-opus-5-5
@@ -53,6 +54,9 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
         get() = key.value
 
     var uri by mutableStateOf<Uri?>(null)
+        private set
+
+    var isPdf by mutableStateOf(document.value?.isPdf == true)
         private set
 
     var image by mutableStateOf<ImageBitmap?>(null)
@@ -77,8 +81,11 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
         viewModelScope.launch {
             try {
                 val local = shelf.local(app, document)
-                if (!document.isPdf) image = withContext(Dispatchers.IO) { decode(local) }
+                isPdf = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(local)?.use(::isPdf) == true }
                 uri = local
+                if (!isPdf) image = withContext(Dispatchers.IO) { decode(local) }
+            } catch (_: ImageDecoder.DecodeException) {
+                problem = app.getString(R.string.document_other_app)
             } catch (e: IOException) {
                 problem = describe(app, e)
             } catch (e: SecurityException) {
@@ -139,8 +146,9 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
     fun replace(pdf: ByteArray) = attempt {
         val shelf = shelf ?: return@attempt
         val current = document.value ?: return@attempt
-        key.value = shelf.update(current, pdf).id
-        load()
+        val updated = shelf.update(current, pdf)
+        key.value = updated.id
+        if (updated.progress == null) load()
     }
 
     fun delete(done: () -> Unit) = attempt {
@@ -153,7 +161,7 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
     fun share(context: Context) = attempt {
         val shelf = shelf ?: return@attempt
         val current = document.value ?: return@attempt
-        share(context, listOf(uri ?: shelf.local(app, current)), current.title)
+        share(context, listOf(shelf.original(app, current) ?: uri ?: shelf.local(app, current)), current.title)
     }
 
     fun print(context: Context) = attempt {

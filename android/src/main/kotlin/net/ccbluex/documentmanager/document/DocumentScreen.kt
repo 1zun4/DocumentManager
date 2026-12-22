@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -118,7 +119,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                                 Icon(Icons.Outlined.Share, stringResource(R.string.share))
                             }
                             Overflow(
-                                isPdf = document?.isPdf == true,
+                                isPdf = model.isPdf,
                                 actions =
                                     listOf(
                                         Action(R.string.edit_details, Icons.Outlined.Edit) {
@@ -233,15 +234,25 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
 /** @agent claude-opus-5-5 */
 class Action(val text: Int, val icon: ImageVector, val pdfOnly: Boolean = false, val run: () -> Unit)
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun Viewer(model: DocumentModel, reader: ReaderState, id: String) {
     val uri = model.uri
     val image = model.image
     when {
         image != null -> Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        uri != null -> Reader(uri, id, reader, onEdited = model::edited, modifier = Modifier.fillMaxSize())
-        model.problem != null -> Text(model.problem.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        uri != null && model.isPdf ->
+            Reader(uri, id, reader, onEdited = model::edited, modifier = Modifier.fillMaxSize())
+        model.problem != null ->
+            Text(
+                model.problem.orEmpty(),
+                Modifier.padding(24.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         else -> CircularProgressIndicator()
     }
 }

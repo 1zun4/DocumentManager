@@ -1,6 +1,6 @@
 # Document Manager
 
-Android app: capture with the phone camera or an eSCL scanner, sort with AI, file into a library: a folder on the phone, a WebDAV or SMB share, or Paperless-ngx (REST API v10). Jetpack Compose, Material 3, `minSdk = 28`, `targetSdk = 36`.
+Android app: capture with the phone camera or an eSCL scanner, sort with AI, file into a library: a folder on the phone, a WebDAV or SMB share, or Paperless-ngx (2.19 or newer). Jetpack Compose, Material 3, `minSdk = 28`, `targetSdk = 36`.
 
 ## Layout
 
@@ -40,11 +40,15 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 
 ## Gotchas
 
-- Paperless: every request sends `Accept: application/json; version=10`. PATCH `custom_fields` replaces the whole list; `Paperless.setFields` merges first.
+- Paperless: `Dialect` asks for API version 10 and falls back to 9 (2.19 and 2.20; older servers have no nested tags). PATCH `custom_fields` replaces the whole list and every entry needs a `value`, `null` too; build it with `Paperless.fields`.
+- Paperless takes files in the background: a reply only means "queued". `Journal` keeps the task of every upload and changed file on the phone until it is done; nothing on the server is deleted before that. After a day without an outcome the file counts as lost. `StillWorkingException` means "ask again with the same key", `ServiceException.refusal` means trying again is useless. `Journal` also keeps the listed documents: a field added to `Paperless.documents` stays empty on them until they change on the server, so drop the old list then.
+- Paperless 3 stores a changed PDF as a new version (`update_version`): the id stays, the task names the version's id, not the document's. On 2.x `takeOver` copies everything to a new document and trashes the old one, so the id changes; the archive number is unique even in the trash and moves last.
+- Paperless answers carry `X-Version`; a 403 or 404 without it comes from a proxy. Bulk edits touch `modified` only since 3.6, so older servers are listed in full on every load.
+- Tag, sender and type names are unique per owner in Paperless, also below different parents.
 - eSCL: the scan job `Location` can name `https://`; only its path is used, on the advertised plain-HTTP port.
 - `androidx.pdf` renders in an isolated process that runs `App.onCreate` too; process-wide work there checks `getProcessName() == packageName`.
 - `androidx.pdf` 1.0.0-beta01: its service fails calls that overlap while a page is open, and `PdfView` swallows that and leaves the page blank or square (`SequentialDocument` lets one call through at a time); it draws no underline annotations (the reader draws them) and needs Android 11 plus a current system PDF module for forms. `PdfRenderer` draws no annotations at all; the engine flattens them into a copy before rasterising.
-- Paperless can't replace a file: a changed PDF (tools, reader edits, added pages) uploads a new document and trashes the old one, so the id changes. Screens that hold an id follow it (`DocumentModel.key`, `PdfTools.moved`); reader edits are saved 2 s after the last change to keep uploads rare.
+- The id of a document can change with its file (Paperless 2.x). Screens that hold an id follow it (`DocumentModel.key`, `PdfTools.moved`); reader edits are saved 2 s after the last change to keep uploads rare.
 - pdfbox-android knows only Gray and RGB; Make smaller and Black and white skip ICC, indexed and CMYK pictures.
 - Folder libraries: `Document.id` is the key of the details file and survives renames and moves; a file nobody edited has a key derived from its path. Use `Document.path` for the file.
 - Every change in `FolderArchive` writes the details file first, with the new `path` and the old one in `from`, then moves the file (`place`), so a stop in between loses nothing; `linked` matches files and details again on load. `StoppedTest` stops at every write; extend it with every new change.

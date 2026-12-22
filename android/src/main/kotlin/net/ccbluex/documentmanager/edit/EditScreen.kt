@@ -82,7 +82,7 @@ fun EditScreen(library: String, id: String, back: () -> Unit) {
                                     try {
                                         withContext(NonCancellable) {
                                             val updated = shelf.update(document, change = form::details)
-                                            if (form.project != updated.project) shelf.move(updated, form.project)
+                                            if (form.project != document.project) shelf.move(updated, form.project)
                                         }
                                         ensureActive()
                                         back()

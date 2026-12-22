@@ -9,11 +9,24 @@ import java.time.LocalDate
 import java.util.UUID
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import net.ccbluex.documentmanager.Refusal
+import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Contact
+import net.ccbluex.documentmanager.archive.Details
+import net.ccbluex.documentmanager.archive.Document as Item
+import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Iban
 import net.ccbluex.documentmanager.payment.Payment
@@ -21,7 +34,10 @@ import net.ccbluex.documentmanager.scan.writePdf
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class PaperlessLiveTest {
     private val address = System.getenv("PAPERLESS_TEST_URL")
 
@@ -37,20 +53,21 @@ class PaperlessLiveTest {
         return ByteArrayOutputStream().also { ImageIO.write(image, "jpg", it) }.toByteArray()
     }
 
+    private val run = UUID.randomUUID().toString().take(8)
+
+    private suspend fun signedIn(): Paperless {
+        assumeTrue(address != null, "PAPERLESS_TEST_URL is not set")
+        val client = OkHttpClient()
+        val user = System.getenv("PAPERLESS_TEST_USERNAME").orEmpty()
+        val password = System.getenv("PAPERLESS_TEST_PASSWORD").orEmpty()
+        val key = token ?: Paperless.signIn(checkNotNull(address), user, password, client).also { token = it }
+        return Paperless(checkNotNull(address), key, client)
+    }
+
     @Test
     fun `uploads a scan with its details and reads it back`() =
         runBlocking<Unit> {
-            assumeTrue(address != null, "PAPERLESS_TEST_URL is not set")
-            val client = OkHttpClient()
-            val token =
-                Paperless.signIn(
-                    checkNotNull(address),
-                    System.getenv("PAPERLESS_TEST_USERNAME").orEmpty(),
-                    System.getenv("PAPERLESS_TEST_PASSWORD").orEmpty(),
-                    client,
-                )
-            val paperless = Paperless(address, token, client)
-            val run = UUID.randomUUID().toString().take(8)
+            val paperless = signedIn()
             val header = paperless.createTag("Business $run", null)
             val project = paperless.createTag("Telekom $run", header.id)
             val correspondent = paperless.createCorrespondent("Telekom $run")
@@ -78,7 +95,7 @@ class PaperlessLiveTest {
                     ),
                 )
             val state = finished(paperless, task)
-            assertEquals("success", state?.status, "task ended with ${state?.result}")
+            assertEquals(true, state?.isSuccess, "task ended with ${state?.result}")
             val id = state?.documents?.single() ?: error("no document id")
 
             val document = paperless.document(id)
@@ -90,10 +107,116 @@ class PaperlessLiveTest {
             assertEquals(Contact("Telekom", "+49 800 3301000"), fields.contact(document))
             assertTrue(paperless.documents(project.id).any { it.id == id })
             paperless.suggestions(id)
-            val download = File.createTempFile("paperless", ".pdf")
-            paperless.download(id, download)
-            assertEquals("%PDF", download.readBytes().copyOf(4).decodeToString())
-            download.delete()
+            assertEquals("%PDF", paperless.file(id).bytes.copyOf(4).decodeToString())
+        }
+
+    @Test
+    fun `a changed PDF costs no tag, field, note or number`() =
+        runBlocking<Unit> {
+            val paperless = signedIn()
+            val archive = PaperlessArchive(paperless, "Paperless")
+            val details = Details("Vertrag $run", LocalDate.of(2026, 12, 3), "Telekom $run", "Vertrag $run")
+            val saved = archive.save(listOf("Business $run", "Telekom $run"), details, pdf(listOf("First $run")))
+            val second = paperless.createTag("Steuer $run", null)
+            val own = paperless.createCustomField("Contract $run", "string")
+            val empty = paperless.createCustomField("Empty $run", "date")
+            val before = paperless.document(saved.id.toInt())
+            val number = (System.currentTimeMillis() / 10) % 1_000_000_000
+            paperless.update(
+                before.id,
+                buildJsonObject {
+                    put("tags", JsonArray((before.tags + second.id).map(::JsonPrimitive)))
+                    put("archive_serial_number", number)
+                    val fields = mapOf(own.id to JsonPrimitive("K-4711"), empty.id to JsonNull)
+                    put("custom_fields", paperless.fields(emptyList(), fields))
+                },
+            )
+            paperless.addNote(before.id, "first note")
+            paperless.addNote(before.id, "second note")
+            val old = paperless.document(before.id)
+            val updated = archive.update(saved, pdf(listOf("Signed $run")))
+            val paid = archive.update(updated) { it.copy(payment = Payment("Telekom", null), isPaid = true) }
+            val new = paperless.document(updated.id.toInt())
+
+            assertEquals(null, updated.progress)
+            assertEquals(old.title to old.created, new.title to new.created)
+            assertEquals(old.correspondent to old.documentType, new.correspondent to new.documentType)
+            assertEquals(old.tags.toSet(), new.tags.toSet())
+            assertEquals(number, new.archiveNumber)
+            assertEquals(old.notes.map { it.note }.toSet(), new.notes.map { it.note }.toSet())
+            assertEquals(old.owner to old.permissions, new.owner to new.permissions)
+            assertTrue(old.customFields.all { it in new.customFields }, "${old.customFields} ${new.customFields}")
+            assertTrue(paid.details.isPaid)
+            assertTrue("Signed $run".filterNot { it == ' ' } in new.content.filterNot { it == ' ' }, new.content)
+            if (new.id != old.id) assertTrue(archive.trash().any { it.id == saved.id })
+        }
+
+    @Test
+    fun `changes made elsewhere stay and deleted documents go`() =
+        runBlocking<Unit> {
+            val paperless = signedIn()
+            val journal = File.createTempFile("paperless", ".json").apply { delete() }
+            val archive = PaperlessArchive(paperless, "Paperless", journal)
+            val first = archive.save(emptyList(), Details("One $run"), pdf(listOf("One $run")))
+            val second = archive.save(emptyList(), Details("Two $run"), pdf(listOf("Two $run")))
+            assertTrue(archive.load().documents.map { it.id }.containsAll(listOf(first.id, second.id)))
+            paperless.update(first.id.toInt(), JsonObject(mapOf("title" to JsonPrimitive("Web $run"))))
+            val updated = archive.update(first) { it.copy(type = "Rechnung $run") }
+            assertEquals("Web $run" to "Rechnung $run", updated.details.title to updated.details.type)
+
+            paperless.delete(second.id.toInt())
+            val contents = PaperlessArchive(signedIn(), "Paperless", journal).load()
+            assertEquals("Web $run", contents.document(first.id)?.title)
+            assertEquals(null, contents.document(second.id))
+            val gone = archive.trash().single { it.id == second.id }
+            assertTrue(gone.deleted != null && gone.title == "Two $run")
+            assertEquals(null, archive.restore(gone).deleted)
+            val again = PaperlessArchive(signedIn(), "Paperless", journal).load()
+            assertEquals("Two $run", again.document(second.id)?.title)
+            journal.delete()
+        }
+
+    @Test
+    fun `recognises a repeated delivery and tells a refusal`() =
+        runBlocking<Unit> {
+            val archive = PaperlessArchive(signedIn(), "Paperless")
+            val bytes = pdf(listOf("Repeated $run"))
+            val saved = archive.save(emptyList(), Details("Repeated $run"), bytes, "key")
+            assertEquals(saved.id, archive.save(emptyList(), Details("Repeated $run"), bytes, "key").id)
+            val broken = "%PDF-1.4 $run".toByteArray()
+            val failure = assertFailsWith<ServiceException> { archive.save(emptyList(), Details("Broken"), broken) }
+            assertEquals(Refusal.OTHER, failure.refusal)
+            assertFailsWith<DocumentGoneException> { archive.read(Item("999999", "x.pdf")) }
+        }
+
+    @Test
+    fun `opens a photo as PDF and hands out the photo`() =
+        runBlocking<Unit> {
+            val paperless = signedIn()
+            val archive = PaperlessArchive(paperless, "Paperless")
+            val upload = Upload("Photo $run", null, null, null, emptyList(), emptyMap())
+            val photo = page(listOf("Photo $run"))
+            val id = finished(paperless, paperless.upload(photo, "photo $run.jpg", upload))?.documents?.single()
+            val document = archive.load().documents.single { it.id == "$id" }
+
+            assertTrue(document.isPdf, document.name)
+            assertEquals("%PDF", archive.read(document).copyOf(4).decodeToString())
+            val original = archive.original(document)
+            assertContentEquals(photo, original.bytes)
+            assertTrue(original.name.endsWith(".jpg"), original.name)
+        }
+
+    @Test
+    fun `keeps a due date without a payee and a long reference`() =
+        runBlocking<Unit> {
+            val archive = PaperlessArchive(signedIn(), "Paperless")
+            val due = Payment("", null, due = LocalDate.of(2027, 1, 15))
+            val saved = archive.save(emptyList(), Details("Due $run", payment = due), pdf(listOf("Due $run")))
+            assertEquals(due, saved.details.payment)
+            val long = due.copy(reference = "RG 4711 ".repeat(18).take(140).trim())
+            val updated = archive.update(saved) { it.copy(payment = long) }
+            assertEquals(long, updated.details.payment)
+            assertEquals(due, archive.update(updated) { it.copy(payment = due) }.details.payment)
         }
 
     private suspend fun finished(paperless: Paperless, task: String): Task? {
@@ -107,4 +230,8 @@ class PaperlessLiveTest {
 
     private fun pdf(lines: List<String>): ByteArray =
         ByteArrayOutputStream().also { writePdf(listOf(page(lines)), it) }.toByteArray()
+
+    private companion object {
+        var token: String? = null
+    }
 }
