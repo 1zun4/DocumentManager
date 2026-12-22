@@ -49,7 +49,7 @@ fun PdfTools(library: String, ids: List<String>, back: () -> Unit, moved: (Strin
         when (result) {
             is ToolResult.Replace -> {
                 val old = documents.singleOrNull() ?: return
-                val new = shelf.update(old, old.details, result.pdf)
+                val new = shelf.update(old, result.pdf)
                 documents = listOf(new)
                 if (new.id != old.id) withContext(Dispatchers.Main) { moved(old.id, new.id) }
             }

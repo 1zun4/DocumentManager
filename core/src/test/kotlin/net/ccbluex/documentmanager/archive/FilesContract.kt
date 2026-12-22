@@ -9,9 +9,14 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 abstract class FilesContract {
     protected abstract fun files(): Files
 
@@ -39,7 +44,10 @@ abstract class FilesContract {
     @Test
     fun `reports missing files and folders`() = test { folder ->
         assertFailsWith<FileNotFoundException> { read("$folder/missing.pdf") }
-        assertFailsWith<IOException> { list("$folder/missing") }
+        assertFailsWith<FileNotFoundException> { list("$folder/missing") }
+        assertFailsWith<FileNotFoundException> { read("$folder/missing/a.pdf") }
+        assertFailsWith<FileNotFoundException> { delete("$folder/missing.pdf") }
+        assertFailsWith<IOException> { move("$folder/missing.pdf", "$folder/a.pdf") }
         assertFailsWith<IOException> { write("$folder/missing/a.pdf", "a".toByteArray()) }
     }
 
@@ -67,6 +75,61 @@ abstract class FilesContract {
         move("$folder/Archiv 2025", "$folder/Archiv")
         assertContentEquals("a".toByteArray(), read("$folder/Archiv/Ä + 50%.pdf"))
         assertEquals(listOf("$folder/Archiv", "$folder/b.pdf"), list(folder).map { it.path }.sorted())
+    }
+
+    @Test
+    fun `keeps both files when another folder has the name`() = test { folder ->
+        createFolder("$folder/.hidden")
+        write("$folder/a.pdf", "a".toByteArray())
+        write("$folder/.hidden/a.pdf", "b".toByteArray())
+
+        assertFailsWith<IOException> { move("$folder/a.pdf", "$folder/.hidden/a.pdf") }
+        assertContentEquals("a".toByteArray(), read("$folder/a.pdf"))
+        assertContentEquals("b".toByteArray(), read("$folder/.hidden/a.pdf"))
+        assertEquals(listOf("$folder/.hidden", "$folder/a.pdf"), list(folder).map { it.path }.sorted())
+    }
+
+    @Test
+    fun `writes from two sides never mix`() = test { folder ->
+        val sides = listOf("a", "b").map { it.repeat(300_000).toByteArray() }
+        coroutineScope {
+            sides.forEach { bytes ->
+                launch {
+                    try {
+                        write("$folder/a.pdf", bytes)
+                    } catch (_: IOException) {}
+                }
+            }
+        }
+
+        val stored = read("$folder/a.pdf")
+        assertTrue(sides.any { it.contentEquals(stored) })
+        assertEquals(listOf("$folder/a.pdf"), list(folder).map { it.path })
+    }
+
+    @Test
+    fun `carries an archive through every change`() = test { folder ->
+        val archive = FolderArchive(Subfolder(this, folder))
+        val first =
+            archive.save(listOf("Wohnung", "Strom & Gas"), Details("Abschlag #1", type = "Rechnung"), ByteArray(3))
+        val second = archive.save(listOf("wohnung", "Strom & Gas"), Details("Abschlag #1"), ByteArray(4))
+        archive.update(first, ByteArray(5)) { it.copy(title = "Abschlag 50%") }
+        archive.move(first, emptyList())
+        archive.update(first) { it.copy(isPaid = true) }
+        archive.restore(archive.delete(first))
+        archive.delete(second)
+        archive.group(listOf("Wohnung"), "Privat")
+
+        val contents = archive.load()
+        val stored = contents.documents.single()
+        assertEquals(
+            listOf(first.id, "Abschlag 50%", "Rechnung"),
+            stored.details.run { listOf(stored.id, title, type) },
+        )
+        assertContentEquals(ByteArray(5), archive.read(stored))
+        assertEquals(listOf(second.id), archive.trash().map { it.id }.filterNot { first.id in it })
+        assertEquals(contents, archive.load(contents))
+        assertEquals(contents, archive.load())
     }
 
     @Test

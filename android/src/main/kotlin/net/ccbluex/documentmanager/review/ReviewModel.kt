@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterNotNull
@@ -170,6 +171,7 @@ class ReviewModel(
     private val waiting = ArrayDeque<Arrival>()
     private val passwords = mutableListOf<String>()
     private var inboxShelf: Shelf? = null
+    private val keys = mutableMapOf<Item, String>()
 
     val isSplit: Boolean
         get() = suggested.size > 1 && items.size > 1
@@ -502,7 +504,7 @@ class ReviewModel(
         target?.let { document ->
             return try {
                 val pdf = shelf.read(document)
-                shelf.update(document, document.details, app.pdf.append(pdf, scans(items.flatMap { it.pages })))
+                shelf.update(document, app.pdf.append(pdf, scans(items.flatMap { it.pages })))
                 emptyList()
             } catch (_: IOException) {
                 items
@@ -511,11 +513,12 @@ class ReviewModel(
         items.forEachIndexed { index, item ->
             try {
                 val pdf = withContext(Dispatchers.IO) { original(item) }?.let { readable(it, item.pages) } ?: pdf(item)
+                val key = keys.getOrPut(item) { UUID.randomUUID().toString() }
                 try {
-                    shelf.save(item.project.orEmpty(), details(item), pdf)
+                    shelf.save(item.project.orEmpty(), details(item), pdf, key)
                 } catch (e: IOException) {
                     if (shelf.library.location is Location.Phone) throw e
-                    app.outbox.add(shelf.library.id, item.project.orEmpty(), details(item), pdf)
+                    app.outbox.add(shelf.library.id, item.project.orEmpty(), details(item), pdf, key)
                 }
             } catch (_: IOException) {
                 return items.drop(index)

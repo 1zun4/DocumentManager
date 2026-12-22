@@ -6,8 +6,10 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.UUID
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.moveTo
 import kotlin.io.path.name
@@ -17,7 +19,10 @@ import kotlin.io.path.writeBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class Directory(root: Path) : Files {
     private val root: Path = root.toAbsolutePath().normalize()
 
@@ -43,9 +48,13 @@ public class Directory(root: Path) : Files {
 
     override suspend fun write(path: String, bytes: ByteArray): Unit = io {
         val target = file(path)
-        val part = target.resolveSibling(".${target.name}.part")
-        part.writeBytes(bytes)
-        part.moveTo(target, StandardCopyOption.ATOMIC_MOVE)
+        val part = target.resolveSibling(".${UUID.randomUUID()}.part")
+        try {
+            part.writeBytes(bytes)
+            part.moveTo(target, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            part.deleteIfExists()
+        }
     }
 
     override suspend fun createFolder(path: String): Unit = io { file(path).createDirectories() }

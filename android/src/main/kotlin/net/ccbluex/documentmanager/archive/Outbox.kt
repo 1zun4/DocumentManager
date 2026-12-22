@@ -16,7 +16,6 @@ import androidx.work.WorkerParameters
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -40,7 +39,10 @@ data class Pending(
     val error: String? = null,
 )
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class Outbox(private val context: Context) {
     private val store: DataStore<List<Pending>> =
         DataStoreFactory.create(
@@ -52,8 +54,7 @@ class Outbox(private val context: Context) {
 
     val items: Flow<List<Pending>> = store.data
 
-    suspend fun add(library: String, project: List<String>, details: Details, pdf: ByteArray) {
-        val key = UUID.randomUUID().toString()
+    suspend fun add(library: String, project: List<String>, details: Details, pdf: ByteArray, key: String) {
         val file = File(folder, "$key.pdf")
         withContext(Dispatchers.IO) {
             folder.mkdirs()
@@ -73,7 +74,7 @@ class Outbox(private val context: Context) {
             }
             try {
                 val pdf = withContext(Dispatchers.IO) { File(pending.pdf).readBytes() }
-                shelf.save(pending.project, pending.details, pdf)
+                shelf.save(pending.project, pending.details, pdf, pending.key)
                 remove(pending)
             } catch (e: IOException) {
                 done = false

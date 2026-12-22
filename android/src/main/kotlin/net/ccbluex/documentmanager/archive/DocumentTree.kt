@@ -5,28 +5,45 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document as Column
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.SyncFailedException
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileAlreadyExistsException
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class DocumentTree(context: Context, val uri: Uri) : Files {
     private val resolver = context.contentResolver
     private val root = DocumentsContract.getTreeDocumentId(uri)
     private val ids = ConcurrentHashMap(mapOf("" to root))
+    private val lock = Mutex()
 
-    override val name: String by lazy {
-        resolver.query(document(root), arrayOf(Column.COLUMN_DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0) else null
-        } ?: uri.lastPathSegment.orEmpty()
-    }
+    override val name: String by lazy { displayName(root) ?: uri.lastPathSegment.orEmpty() }
 
     fun open(path: String): Uri? = ids[path]?.let(::document)
 
     override suspend fun list(path: String): List<Entry> =
-        withContext(Dispatchers.IO) {
-            children(id(path)).map { child ->
+        access(path) {
+            var children = children(id(path))
+            if (children.any { replaced(it.name) != null }) {
+                lock.withLock {
+                    try {
+                        putBack(children(id(path)))
+                    } catch (_: Exception) {}
+                }
+                children = children(id(path))
+            }
+            children.map { child ->
                 val childPath = join(path, child.name)
                 ids[childPath] = child.id
                 Entry(childPath, child.size, child.modified, child.isDirectory)
@@ -34,79 +51,181 @@ class DocumentTree(context: Context, val uri: Uri) : Files {
         }
 
     override suspend fun read(path: String): ByteArray =
-        withContext(Dispatchers.IO) {
+        access(path) {
             resolver.openInputStream(document(id(path)))?.use { it.readBytes() } ?: throw FileNotFoundException(path)
         }
 
     override suspend fun write(path: String, bytes: ByteArray): Unit =
-        withContext(Dispatchers.IO) {
-            val parent = id(path.substringBeforeLast('/', ""))
-            val name = path.substringAfterLast('/')
-            val temp = create(parent, ".$name.part", "application/octet-stream")
-            resolver.openOutputStream(temp, "wt")?.use { it.write(bytes) } ?: throw IOException("Can't write $path")
-            find(parent, name)?.let { DocumentsContract.deleteDocument(resolver, document(it)) }
-            val saved =
-                DocumentsContract.renameDocument(resolver, temp, name) ?: throw IOException("Can't rename $path")
-            ids[path] = DocumentsContract.getDocumentId(saved)
+        access(path) {
+            val parent = id(parent(path))
+            val name = name(path)
+            val isHidden = name.startsWith(".")
+            val part = create(parent, if (isHidden) name else ".${UUID.randomUUID()}.part", "application/octet-stream")
+            try {
+                fill(part, bytes)
+                val isDone = isHidden && isNamed(part, name)
+                ids[path] = if (isDone) part else lock.withLock { replace(parent, part, path) }
+            } catch (e: Exception) {
+                discard(part)
+                throw e
+            }
         }
 
     override suspend fun createFolder(path: String): Unit =
-        withContext(Dispatchers.IO) {
-            var parent = root
-            var current = ""
-            path
-                .split('/')
-                .filter { it.isNotEmpty() }
-                .forEach { segment ->
-                    current = join(current, segment)
-                    parent =
-                        ids[current]
-                            ?: find(parent, segment)
-                            ?: DocumentsContract.getDocumentId(create(parent, segment, Column.MIME_TYPE_DIR))
-                    ids[current] = parent
-                }
+        access(path) {
+            lock.withLock {
+                var parent = root
+                var current = ""
+                path
+                    .split('/')
+                    .filter { it.isNotEmpty() }
+                    .forEach { segment ->
+                        current = join(current, segment)
+                        parent = ids[current] ?: find(parent, segment) ?: create(parent, segment, Column.MIME_TYPE_DIR)
+                        ids[current] = parent
+                    }
+            }
         }
 
     override suspend fun move(from: String, to: String): Unit =
-        withContext(Dispatchers.IO) {
-            val source = id(from)
-            val sourceParent = id(from.substringBeforeLast('/', ""))
-            val targetParent = id(to.substringBeforeLast('/', ""))
-            val name = to.substringAfterLast('/')
-            if (find(targetParent, name) != null) throw IOException("$to exists")
-            var moved = document(source)
-            if (sourceParent != targetParent) {
-                moved =
-                    DocumentsContract.moveDocument(resolver, moved, document(sourceParent), document(targetParent))
-                        ?: throw IOException("Can't move $from")
+        access(from) {
+            lock.withLock {
+                val source = id(from)
+                val folder = id(parent(from))
+                val target = id(parent(to))
+                val name = name(to)
+                val isHidden = from.split('/').any { it.startsWith(".") }
+                ids[to] =
+                    when {
+                        folder == target -> rename(source, name(from), name)
+                        name(from) == name -> carry(source, folder, target)
+                        find(target, name) != null -> throw FileAlreadyExistsException(to)
+                        isHidden && find(target, name(from)) == null ->
+                            rename(carry(source, folder, target), name(from), name)
+                        else -> renameAndCarry(source, folder, target, from, name)
+                    }
+                ids.remove(from)
             }
-            if (from.substringAfterLast('/') != name) {
-                moved =
-                    DocumentsContract.renameDocument(resolver, moved, name) ?: throw IOException("Can't rename $from")
-            }
-            ids.remove(from)
-            ids[to] = DocumentsContract.getDocumentId(moved)
         }
 
     override suspend fun delete(path: String): Unit =
-        withContext(Dispatchers.IO) {
+        access(path) {
             if (!DocumentsContract.deleteDocument(resolver, document(id(path)))) throw IOException("Can't delete $path")
             ids.remove(path)
         }
+
+    private suspend fun <T> access(path: String, block: suspend () -> T): T =
+        withContext(Dispatchers.IO) {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                ids.keys.retainAll(setOf(""))
+                throw FileNotFoundException(path).apply { initCause(e) }
+            } catch (e: IllegalStateException) {
+                throw IOException("Can't change $path", e)
+            } catch (e: SecurityException) {
+                throw AccessDeniedException(path).apply { initCause(e) }
+            }
+        }
+
+    private fun fill(part: String, bytes: ByteArray) {
+        val file = resolver.openFileDescriptor(document(part), "wt") ?: throw IOException("Can't write $part")
+        file.use {
+            FileOutputStream(it.fileDescriptor).write(bytes)
+            try {
+                it.fileDescriptor.sync()
+            } catch (_: SyncFailedException) {}
+        }
+    }
+
+    private fun replace(parent: String, part: String, path: String): String {
+        val name = name(path)
+        val old = ids[path] ?: find(parent, name)
+        val aside =
+            try {
+                old?.let { rename(it, name, ".$name$REPLACED") }
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        val new =
+            try {
+                rename(part, null, name)
+            } catch (e: Exception) {
+                if (aside != null) rename(aside, null, name)
+                throw e
+            }
+        if (aside != null) discard(aside)
+        return new
+    }
+
+    private fun putBack(children: List<Child>) {
+        val names = children.map { it.name }.toSet()
+        children.forEach { child ->
+            val name = replaced(child.name) ?: return@forEach
+            if (name in names) discard(child.id) else rename(child.id, child.name, name)
+        }
+    }
+
+    private fun replaced(name: String): String? =
+        if (name.startsWith(".") && name.endsWith(REPLACED)) name.removePrefix(".").removeSuffix(REPLACED) else null
+
+    private fun rename(id: String, from: String?, to: String): String {
+        val renamed =
+            DocumentsContract.renameDocument(resolver, document(id), to) ?: throw IOException("Can't rename to $to")
+        val new = DocumentsContract.getDocumentId(renamed)
+        if (isNamed(new, to)) return new
+        if (from != null) DocumentsContract.renameDocument(resolver, renamed, from)
+        throw FileAlreadyExistsException(to)
+    }
+
+    private fun carry(id: String, folder: String, target: String): String {
+        val moved = DocumentsContract.moveDocument(resolver, document(id), document(folder), document(target))
+        return DocumentsContract.getDocumentId(moved ?: throw IOException("Can't move $id"))
+    }
+
+    private fun renameAndCarry(id: String, folder: String, target: String, from: String, name: String): String {
+        val between = if (find(folder, name) == null) name else "${UUID.randomUUID()} $name"
+        val renamed = rename(id, name(from), between)
+        val moved =
+            try {
+                carry(renamed, folder, target)
+            } catch (e: Exception) {
+                rename(renamed, null, name(from))
+                throw e
+            }
+        return if (between == name) moved else rename(moved, null, name)
+    }
+
+    private fun isNamed(id: String, name: String): Boolean =
+        id.endsWith("/$name") || id.endsWith(":$name") || displayName(id) == name
+
+    private fun discard(id: String) {
+        try {
+            DocumentsContract.deleteDocument(resolver, document(id))
+        } catch (_: Exception) {}
+    }
 
     private fun id(path: String): String {
         ids[path]?.let {
             return it
         }
-        val parent = id(path.substringBeforeLast('/', ""))
-        return find(parent, path.substringAfterLast('/'))?.also { ids[path] = it } ?: throw FileNotFoundException(path)
+        val parent = id(parent(path))
+        return find(parent, name(path))?.also { ids[path] = it } ?: throw FileNotFoundException(path)
     }
 
     private fun find(parent: String, name: String): String? = children(parent).firstOrNull { it.name == name }?.id
 
-    private fun create(parent: String, name: String, mime: String): Uri =
-        DocumentsContract.createDocument(resolver, document(parent), mime, name)
-            ?: throw IOException("Can't create $name")
+    private fun create(parent: String, name: String, mime: String): String {
+        val created = DocumentsContract.createDocument(resolver, document(parent), mime, name)
+        return DocumentsContract.getDocumentId(created ?: throw IOException("Can't create $name"))
+    }
+
+    private fun displayName(id: String): String? =
+        resolver.query(document(id), arrayOf(Column.COLUMN_DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
 
     private fun document(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(uri, id)
 
@@ -134,11 +253,19 @@ class DocumentTree(context: Context, val uri: Uri) : Files {
                     )
                 }
             }
-        } ?: throw FileNotFoundException("Can't list the folder")
+        } ?: throw IOException("Can't list the folder")
     }
 
     private fun join(folder: String, name: String): String = if (folder.isEmpty()) name else "$folder/$name"
 
+    private fun name(path: String): String = path.substringAfterLast('/')
+
+    private fun parent(path: String): String = path.substringBeforeLast('/', "")
+
     /** @agent claude-opus-5-5 */
     private class Child(val id: String, val name: String, val isDirectory: Boolean, val size: Long, val modified: Long)
+
+    private companion object {
+        const val REPLACED = ".dm-replaced"
+    }
 }

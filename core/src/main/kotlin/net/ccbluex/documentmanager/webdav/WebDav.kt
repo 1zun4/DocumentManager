@@ -7,6 +7,7 @@ import java.nio.file.DirectoryNotEmptyException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.UUID
 import javax.xml.parsers.DocumentBuilder
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
@@ -26,7 +27,10 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.w3c.dom.Element
 import org.xml.sax.SAXException
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class WebDav(address: String, user: String, password: String, private val client: OkHttpClient) : Files {
     private val root = (address.trim().trimEnd('/') + "/").toHttpUrl()
     private val credentials = Credentials.basic(user, password, Charsets.UTF_8)
@@ -39,9 +43,14 @@ public class WebDav(address: String, user: String, password: String, private val
     override suspend fun read(path: String): ByteArray = send(path, request(url(root, path), "GET")).body
 
     override suspend fun write(path: String, bytes: ByteArray) {
-        val part = path.replace(Regex("[^/]+$")) { ".${it.value}.part" }
+        val part = path.replace(Regex("[^/]+$"), ".${UUID.randomUUID()}.part")
         send(path, request(url(root, part), "PUT", bytes.toRequestBody()))
-        rename(part, path, isFolder = false, overwrite = true)
+        try {
+            rename(part, path, isFolder = false, overwrite = true)
+        } catch (e: ServiceException) {
+            if (e.status != null) send(part, request(url(root, part), "DELETE"), 404)
+            throw e
+        }
     }
 
     override suspend fun createFolder(path: String) {

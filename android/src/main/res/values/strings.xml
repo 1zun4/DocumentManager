@@ -39,6 +39,7 @@
     <string name="project_heading_title">Show under a heading</string>
     <string name="project_heading_remove">No heading</string>
 
+    <string name="document_gone">This document was moved or deleted somewhere else.</string>
     <string name="document_failed">This document can\'t be shown.</string>
     <string name="document_open_with">Open with another app</string>
     <string name="contact_link">Link contact</string>

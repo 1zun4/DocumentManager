@@ -3,10 +3,14 @@ package net.ccbluex.documentmanager.archive
 import java.io.FileNotFoundException
 import java.io.IOException
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class MemoryFiles(override val name: String = "Memory") : Files {
     val files = sortedMapOf<String, ByteArray>()
     private val folders = sortedSetOf("")
+    private val times = mutableMapOf<String, Long>()
     private var tick = 1_000L
 
     override suspend fun list(path: String): List<Entry> {
@@ -17,7 +21,7 @@ class MemoryFiles(override val name: String = "Memory") : Files {
             files
                 .filterKeys { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }
                 .map { (file, bytes) ->
-                    Entry(file, bytes.size.toLong(), tick)
+                    Entry(file, bytes.size.toLong(), times[file] ?: 0)
                 }
     }
 
@@ -26,7 +30,7 @@ class MemoryFiles(override val name: String = "Memory") : Files {
     override suspend fun write(path: String, bytes: ByteArray) {
         if (path.substringBeforeLast('/', "") !in folders) throw IOException("No folder for $path")
         files[path] = bytes
-        tick++
+        times[path] = tick++
     }
 
     override suspend fun createFolder(path: String) {
@@ -37,6 +41,7 @@ class MemoryFiles(override val name: String = "Memory") : Files {
         if (to in files || to in folders) fail("$to exists")
         if (to.substringBeforeLast('/', "") !in folders) fail("No folder for $to")
         files[to] = files.remove(from) ?: throw FileNotFoundException(from)
+        times.remove(from)?.let { times[to] = it }
     }
 
     private fun fail(message: String): Nothing = throw IOException(message)

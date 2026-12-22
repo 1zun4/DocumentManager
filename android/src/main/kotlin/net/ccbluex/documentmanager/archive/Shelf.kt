@@ -4,21 +4,31 @@ import android.content.Context
 import android.net.Uri
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.settings.Library
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class Shelf(context: Context, val library: Library, val archive: Archive) {
+    private val scope = context.app.scope
     private val cache = File(context.filesDir, "libraries/${library.id}.json")
     private val state = MutableStateFlow(read())
     private val loading = Mutex()
@@ -26,6 +36,8 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
     private val failure = MutableStateFlow<Exception?>(null)
     private val trashed = MutableStateFlow<List<Document>>(emptyList())
     private val edits = AtomicInteger()
+    private val caching = Mutex()
+    private var writing: Job? = null
 
     val contents: StateFlow<Contents?> = state.asStateFlow()
 
@@ -45,7 +57,7 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
             var loaded: Contents
             do {
                 val start = edits.get()
-                loaded = archive.load()
+                loaded = archive.load(state.value)
             } while (edits.get() != start)
             publish(loaded)
             failure.value = null
@@ -61,38 +73,62 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
 
     suspend fun read(document: Document): ByteArray = archive.read(document)
 
-    fun uri(document: Document): Uri? = ((archive as? FolderArchive)?.files as? DocumentTree)?.open(document.id)
+    fun uri(document: Document): Uri? = ((archive as? FolderArchive)?.files as? DocumentTree)?.open(document.path)
 
-    suspend fun save(project: List<String>, details: Details, pdf: ByteArray): Document =
-        archive.save(project, details, pdf).also { saved -> change { it.copy(documents = it.documents + saved) } }
-
-    suspend fun update(document: Document, details: Details, pdf: ByteArray? = null): Document =
-        archive.update(document, details, pdf).also { updated -> replace(document, updated) }
-
-    suspend fun move(document: Document, project: List<String>): Document =
-        archive.move(document, project).also { moved -> replace(document, moved) }
-
-    suspend fun delete(document: Document): Document =
-        archive.delete(document).also { gone ->
-            change { contents -> contents.copy(documents = contents.documents - document) }
-            trashed.value += gone
+    suspend fun save(
+        project: List<String>,
+        details: Details,
+        pdf: ByteArray,
+        key: String = UUID.randomUUID().toString(),
+    ): Document = edit {
+        archive.save(project, details, pdf, key).also { saved ->
+            if (saved.deleted == null) {
+                change { contents -> contents.copy(documents = contents.documents.without(saved) + saved) }
+            }
         }
+    }
+
+    suspend fun update(
+        document: Document,
+        pdf: ByteArray? = null,
+        change: (Details) -> Details = { it },
+    ): Document = edit { archive.update(document, pdf, change).also { updated -> replace(document, updated) } }
+
+    suspend fun move(document: Document, project: List<String>): Document = edit {
+        archive.move(document, project).also { moved -> replace(document, moved) }
+    }
+
+    suspend fun delete(document: Document): Document = edit {
+        archive.delete(document).also { gone ->
+            change { contents -> contents.copy(documents = contents.documents.without(document)) }
+            trashed.update { it + gone }
+        }
+    }
 
     suspend fun undo() =
         withContext(NonCancellable) {
-            val back = trashed.value
-            back.forEach { restore(it) }
-            trashed.update { it - back.toSet() }
+            val back = mutableSetOf<Document>()
+            try {
+                trashed.value.forEach { document ->
+                    restore(document)
+                    back += document
+                }
+            } finally {
+                trashed.update { it - back }
+            }
         }
 
     fun forget() {
         trashed.value = emptyList()
     }
 
-    suspend fun restore(document: Document): Document =
-        archive.restore(document).also { restored -> change { it.copy(documents = it.documents + restored) } }
+    suspend fun restore(document: Document): Document = edit {
+        archive.restore(document).also { restored ->
+            change { contents -> contents.copy(documents = contents.documents.without(restored) + restored) }
+        }
+    }
 
-    suspend fun group(project: List<String>, heading: String?) {
+    suspend fun group(project: List<String>, heading: String?) = edit {
         archive.group(project, heading)
         val key = project.joinToString("/")
         change { contents ->
@@ -104,19 +140,29 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
 
     suspend fun search(query: String): List<Document> = archive.search(query, state.value ?: Contents())
 
-    private suspend fun replace(old: Document, new: Document) = change { contents ->
+    private suspend fun <T> edit(block: suspend () -> T): T =
+        try {
+            withContext(NonCancellable) { block() }
+        } catch (e: DocumentGoneException) {
+            scope.launch { refresh() }
+            throw e
+        }
+
+    private fun List<Document>.without(document: Document): List<Document> = filterNot { it.id == document.id }
+
+    private fun replace(old: Document, new: Document) = change { contents ->
         contents.copy(documents = contents.documents.map { if (it.id == old.id) new else it })
     }
 
-    private suspend fun change(transform: (Contents) -> Contents) {
+    private fun change(transform: (Contents) -> Contents) {
         edits.incrementAndGet()
         state.update { transform(it ?: Contents()) }
-        state.value?.let { write(it) }
+        write()
     }
 
-    private suspend fun publish(contents: Contents) {
+    private fun publish(contents: Contents) {
         state.value = contents
-        write(contents)
+        write()
     }
 
     private fun read(): Contents? =
@@ -128,13 +174,23 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
             null
         }
 
-    private suspend fun write(contents: Contents) =
-        withContext(Dispatchers.IO) {
-            cache.parentFile?.mkdirs()
-            val part = File(cache.path + ".part")
-            part.writeText(format.encodeToString(Contents.serializer(), contents))
-            part.renameTo(cache)
-        }
+    @Synchronized
+    private fun write() {
+        writing?.cancel()
+        writing =
+            scope.launch(Dispatchers.IO) {
+                delay(2_000)
+                caching.withLock {
+                    val contents = state.value ?: return@launch
+                    try {
+                        cache.parentFile?.mkdirs()
+                        val part = File(cache.path + ".part")
+                        part.writeText(format.encodeToString(Contents.serializer(), contents))
+                        part.renameTo(cache)
+                    } catch (_: IOException) {}
+                }
+            }
+    }
 
     private companion object {
         val format = Json { ignoreUnknownKeys = true }

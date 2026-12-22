@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-22",
+  "change": "fix(archive): one details file per document",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 170, "cachedInput": 30709002, "cacheWrite": 445792, "output": 179901 },
+      "usd": 13.31
+    }
+  ]
+}

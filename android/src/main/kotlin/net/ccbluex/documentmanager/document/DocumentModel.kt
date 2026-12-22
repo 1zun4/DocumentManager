@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -62,6 +63,9 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
 
     init {
         load()
+        viewModelScope.launch {
+            document.filterNotNull().collect { current -> if (uri != null) shelf?.uri(current)?.let { uri = it } }
+        }
     }
 
     private fun load() {
@@ -95,7 +99,7 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
     private fun change(transform: (Details) -> Details) = attempt {
         val shelf = shelf ?: return@attempt
         val current = document.value ?: return@attempt
-        key.value = shelf.update(current, transform(current.details)).id
+        key.value = shelf.update(current, change = transform).id
     }
 
     fun move(project: List<String>) = attempt {
@@ -122,13 +126,13 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
         pending = null
         val shelf = shelf ?: return
         val current = document.value ?: return
-        key.value = shelf.update(current, current.details, pdf).id
+        key.value = shelf.update(current, pdf).id
     }
 
     fun replace(pdf: ByteArray) = attempt {
         val shelf = shelf ?: return@attempt
         val current = document.value ?: return@attempt
-        key.value = shelf.update(current, current.details, pdf).id
+        key.value = shelf.update(current, pdf).id
         load()
     }
 

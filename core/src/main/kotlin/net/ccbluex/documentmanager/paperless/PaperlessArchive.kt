@@ -3,6 +3,7 @@ package net.ccbluex.documentmanager.paperless
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
+import java.util.UUID
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -18,7 +19,10 @@ import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document as Item
 import net.ccbluex.documentmanager.date
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class PaperlessArchive(private val paperless: Paperless, override val name: String) : Archive {
     private val lock = Mutex()
     private var tags: List<Tag> = emptyList()
@@ -29,7 +33,7 @@ public class PaperlessArchive(private val paperless: Paperless, override val nam
     override val canGroup: Boolean
         get() = false
 
-    override suspend fun load(): Contents = coroutineScope {
+    override suspend fun load(known: Contents?): Contents = coroutineScope {
         val tags = async { paperless.tags() }
         val types = async { paperless.documentTypes() }
         val correspondents = async { paperless.correspondents() }
@@ -47,29 +51,32 @@ public class PaperlessArchive(private val paperless: Paperless, override val nam
 
     override suspend fun read(document: Item): ByteArray = paperless.bytes(document.id.toInt())
 
-    override suspend fun save(project: List<String>, details: Details, pdf: ByteArray): Item = lock.withLock {
-        val fields = Fields.of(paperless).also { fields = it }
-        val upload =
-            Upload(
-                title = details.title.ifBlank { details.fileName(LocalDate.now()).removeSuffix(".pdf") },
-                created = details.created?.toString(),
-                correspondent = details.correspondent?.let { correspondent(it) },
-                documentType = details.type?.let { type(it) },
-                tags = tags(project),
-                customFields = fields.ids(Field.of(details.payment, details.contact, details.isPaid, details.reminder)),
-            )
-        val task = paperless.upload(pdf, details.fileName(LocalDate.now()), upload)
-        val id = paperless.finish(task)
-        if (id == null) {
-            Item("task:$task", details.fileName(LocalDate.now()), project, details)
-        } else {
-            item(paperless.document(id), paths())
+    override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Item =
+        lock.withLock {
+            val fields = Fields.of(paperless).also { fields = it }
+            val upload =
+                Upload(
+                    title = details.title.ifBlank { details.fileName(LocalDate.now()).removeSuffix(".pdf") },
+                    created = details.created?.toString(),
+                    correspondent = details.correspondent?.let { correspondent(it) },
+                    documentType = details.type?.let { type(it) },
+                    tags = tags(project),
+                    customFields =
+                        fields.ids(Field.of(details.payment, details.contact, details.isPaid, details.reminder)),
+                )
+            val task = paperless.upload(pdf, details.fileName(LocalDate.now()), upload)
+            val id = paperless.finish(task)
+            if (id == null) {
+                Item("task:$task", details.fileName(LocalDate.now()), project, details)
+            } else {
+                item(paperless.document(id), paths())
+            }
         }
-    }
 
-    override suspend fun update(document: Item, details: Details, pdf: ByteArray?): Item {
+    override suspend fun update(document: Item, pdf: ByteArray?, change: (Details) -> Details): Item {
+        val details = change(document.details)
         if (pdf != null) {
-            val saved = save(document.project, details, pdf)
+            val saved = save(document.project, details, pdf, UUID.randomUUID().toString())
             delete(document)
             return saved
         }
@@ -102,6 +109,11 @@ public class PaperlessArchive(private val paperless: Paperless, override val nam
     override suspend fun delete(document: Item): Item {
         paperless.delete(document.id.toInt())
         return document
+    }
+
+    override suspend fun trash(): List<Item> {
+        val paths = paths()
+        return paperless.trash().map { item(it, paths).copy(deleted = instant(it.deletedAt)) }
     }
 
     override suspend fun restore(document: Item): Item {

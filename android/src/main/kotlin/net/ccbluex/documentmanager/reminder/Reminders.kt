@@ -166,7 +166,7 @@ class PaidReceiver : BroadcastReceiver() {
             try {
                 val shelf = app.shelves().firstOrNull { it.library.id == library } ?: return@launch
                 val document = shelf.contents.value?.document(id) ?: return@launch
-                shelf.update(document, document.details.copy(isPaid = true))
+                shelf.update(document) { it.copy(isPaid = true) }
                 context.getSystemService<NotificationManager>()?.cancel(intent.getIntExtra(NOTIFICATION, 0))
             } catch (_: IOException) {} finally {
                 pending.finish()
