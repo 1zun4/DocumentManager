@@ -32,7 +32,10 @@ import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.pdf.print
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class DocumentModel(private val app: App, library: String, id: String) : ViewModel() {
     val shelf: Shelf? = app.shelves.value.firstOrNull { it.library.id == library }
 
@@ -136,10 +139,10 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
         done()
     }
 
-    fun share() = attempt {
+    fun share(context: Context) = attempt {
         val shelf = shelf ?: return@attempt
         val current = document.value ?: return@attempt
-        share(app, listOf(uri ?: shelf.local(app, current)), current.title)
+        share(context, listOf(uri ?: shelf.local(app, current)), current.title)
     }
 
     fun print(context: Context) = attempt {

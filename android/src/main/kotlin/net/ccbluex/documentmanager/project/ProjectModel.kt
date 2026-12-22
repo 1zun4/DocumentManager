@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.project
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,7 +18,10 @@ import net.ccbluex.documentmanager.document.local
 import net.ccbluex.documentmanager.document.share
 import net.ccbluex.documentmanager.library.describe
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class ProjectModel(private val app: App, library: String, val path: List<String>) : ViewModel() {
     val shelf: Shelf? = app.shelves.value.firstOrNull { it.library.id == library }
 
@@ -45,9 +49,9 @@ class ProjectModel(private val app: App, library: String, val path: List<String>
 
     fun chosen(): List<Document> = contents.value?.documents.orEmpty().filter { it.id in selected }
 
-    fun share() = attempt {
+    fun share(context: Context) = attempt {
         val shelf = shelf ?: return@attempt
-        share(app, chosen().map { shelf.local(app, it) })
+        share(context, chosen().map { shelf.local(app, it) })
         clear()
     }
 

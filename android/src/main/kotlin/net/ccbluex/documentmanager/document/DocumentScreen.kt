@@ -114,7 +114,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                             IconButton(onClick = { sheet = true }) {
                                 Icon(Icons.Outlined.Info, stringResource(R.string.details))
                             }
-                            IconButton(onClick = model::share) {
+                            IconButton(onClick = { model.share(context) }) {
                                 Icon(Icons.Outlined.Share, stringResource(R.string.share))
                             }
                             Overflow(
