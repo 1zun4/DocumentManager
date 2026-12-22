@@ -3,6 +3,7 @@ package net.ccbluex.documentmanager
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -76,13 +77,16 @@ class App : Application() {
             .stateIn(scope, SharingStarted.Eagerly, null)
     }
 
-    val outbox: Outbox by lazy { Outbox(this) }
+    val outbox: Outbox by lazy { Outbox(this) { shelves() } }
 
     val shown: DataStore<Map<String, List<Notice>>> by lazy { shownStore(this) }
 
     val pdf: Pdf by lazy { Pdf(this) }
 
     suspend fun shelves(): List<Shelf> = withContext(Dispatchers.IO) { open(settings.data.first().libraries) }
+
+    suspend fun tell(text: String) =
+        withContext(Dispatchers.Main) { Toast.makeText(this@App, text, Toast.LENGTH_LONG).show() }
 
     fun sorting(settings: Settings): Sorting =
         Sorting(
@@ -146,7 +150,7 @@ class App : Application() {
                 val library = Library(UUID.randomUUID().toString(), name, Location.Phone(settings.folder))
                 settings.copy(libraries = listOf(library), current = library.id, folder = "")
             }
-            outbox.schedule()
+            outbox.deliverSoon()
         }
     }
 }

@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.archive
 
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.time.LocalDate
@@ -152,10 +153,10 @@ class FolderArchiveTest {
     @Test
     fun `keeps one earlier version per day when a pdf is replaced`() = runBlocking {
         val saved = archive.save(listOf("Telekom"), bill, byteArrayOf(1))
-        archive.update(saved, byteArrayOf(2, 2))
-        archive.update(saved, byteArrayOf(3, 3, 3))
+        val longer = archive.update(saved, byteArrayOf(2, 2))
+        val longest = archive.update(longer, byteArrayOf(3, 3, 3))
         now += day
-        archive.update(saved, byteArrayOf(4))
+        archive.update(longest, byteArrayOf(4))
         assertContentEquals(byteArrayOf(4), archive.read(archive.load().documents.single()))
 
         val (second, first) = archive.trash()
@@ -425,6 +426,43 @@ class FolderArchiveTest {
             )
         assertEquals(meaningless.map { "" }, meaningless.map(Details::title))
     }
+
+    @Test
+    fun `never replaces a pdf that another phone changed`() = runBlocking {
+        val mine = archive.save(listOf("Telekom"), bill, byteArrayOf(1))
+        theirs.update(mine, byteArrayOf(1, 2)) { it.copy(type = "Mahnung") }
+
+        assertFailsWith<DocumentChangedException> { archive.update(mine, byteArrayOf(1, 2, 3)) }
+        assertContentEquals(byteArrayOf(1, 2), archive.read(mine))
+
+        val current = archive.current(mine)
+        assertEquals(listOf(mine.id, 2L, "Mahnung"), current.run { listOf(id, size, details.type) })
+        val pdf = File.createTempFile("theirs", ".pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        assertFailsWith<DocumentChangedException> { archive.replace(mine, pdf) }
+        val replaced = archive.replace(current, pdf).also { pdf.delete() }
+        assertContentEquals(byteArrayOf(1, 2, 3), archive.read(mine))
+        assertEquals(replaced, archive.current(mine))
+    }
+
+    @Test
+    fun `replaces a pdf again when the first answer got lost`() = runBlocking {
+        val saved = archive.save(emptyList(), bill, byteArrayOf(1))
+        archive.update(saved, byteArrayOf(1, 2))
+        assertEquals(2, archive.update(saved, byteArrayOf(1, 2)).size)
+    }
+
+    @Test
+    fun `finds the current state of one document`() = runBlocking {
+        val saved = archive.save(listOf("Telekom"), bill, byteArrayOf(1))
+        theirs.move(saved, listOf("Archiv"))
+        assertEquals(listOf("Archiv"), archive.current(saved).project)
+        theirs.delete(saved)
+        assertFailsWith<DocumentGoneException> { archive.current(saved) }
+        files.write("Zettel.pdf", byteArrayOf(5, 5))
+        val loose = archive.load().documents.single { it.name == "Zettel.pdf" }
+        files.write("Zettel.pdf", byteArrayOf(5, 5, 5))
+        assertEquals(loose.id to 3L, archive.current(loose).run { id to size })
+    }
 }
 
 /** @agent claude-opus-5-6 */
@@ -441,6 +479,8 @@ private class Hooked(private val files: Files, private val before: suspend (oper
         hook("write", path)
         files.write(path, bytes)
     }
+
+    override suspend fun write(path: String, from: File) = write(path, from.readBytes())
 
     override suspend fun move(from: String, to: String) {
         hook("move", from)

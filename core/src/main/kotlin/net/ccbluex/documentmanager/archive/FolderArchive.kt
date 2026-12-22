@@ -1,10 +1,12 @@
 package net.ccbluex.documentmanager.archive
 
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -65,20 +67,15 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         return Contents(documents, headings = headings, absent = absent)
     }
 
-    override suspend fun read(document: Document): ByteArray {
+    override suspend fun read(document: Document): ByteArray = reading(document, files::read)
+
+    override suspend fun copy(document: Document, to: File): Unit = reading(document) { files.copy(it, to) }
+
+    override suspend fun current(document: Document): Document {
         val key = key(document)
-        if (document.deleted != null) {
-            inTrash(key, readable(key))?.let {
-                return files.read(it.path)
-            }
-        }
-        return try {
-            files.read(document.path)
-        } catch (_: FileNotFoundException) {
-            val path = readable(key)?.path
-            if (path == null || path == document.path) throw DocumentGoneException(document.path)
-            files.read(path)
-        }
+        val stored = readable(key) ?: Filed.of(document)
+        val file = present(stored, document)
+        return document(key, stored.copy(path = file.path, size = file.size), file.modified)
     }
 
     override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Document = edit {
@@ -93,21 +90,35 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         document(key, place(key, part, folder, details.fileName(LocalDate.now())), now)
     }
 
-    override suspend fun update(document: Document, pdf: ByteArray?, change: (Details) -> Details): Document = edit {
+    override suspend fun update(document: Document, pdf: ByteArray?, change: (Details) -> Details): Document =
+        update(document, change, pdf?.size?.toLong()) { path -> if (pdf != null) files.write(path, pdf) }
+
+    override suspend fun replace(document: Document, pdf: File): Document =
+        update(document, { it }, pdf.length()) { files.write(it, pdf) }
+
+    private suspend fun update(
+        document: Document,
+        change: (Details) -> Details,
+        size: Long?,
+        write: suspend (String) -> Unit,
+    ): Document = edit {
         val key = key(document)
         val old = filed(document)
         val details = change(old.details)
-        if (pdf != null) {
+        if (size != null) {
+            val isExpected = document.size in setOf(0L, old.size) || old.size in setOf(0L, size)
+            if (!isExpected) throw DocumentChangedException(old.path)
             keepEarlier(key, old)
-            files.write(old.path, pdf)
+            write(old.path)
         }
-        val new = old.copy(details = details, size = pdf?.size?.toLong() ?: old.size)
+        val new = old.copy(details = details, size = size ?: old.size)
         val name = name(old.path)
         val date = old.details.created ?: dated(name) ?: LocalDate.now()
         val wanted = details.fileName(date)
         val isRenamed = name.equals(old.details.fileName(date), true) && !name.equals(wanted, true)
         val stored = if (isRenamed) place(key, new, parent(old.path), wanted) else register.write(key, new)
-        document(key, stored, if (pdf == null) document.modified else clock())
+        val modified = if (size == null) document.modified else file(stored.path)?.modified ?: clock()
+        document(key, stored, modified)
     }
 
     override suspend fun move(document: Document, project: List<String>): Document = edit {
@@ -169,6 +180,22 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
     }
 
     private suspend fun <T> edit(block: suspend () -> T): T = lock.withLock { withContext(NonCancellable) { block() } }
+
+    private suspend fun <T> reading(document: Document, block: suspend (String) -> T): T {
+        val key = key(document)
+        if (document.deleted != null) {
+            inTrash(key, readable(key))?.let {
+                return block(it.path)
+            }
+        }
+        return try {
+            block(document.path)
+        } catch (_: FileNotFoundException) {
+            val path = readable(key)?.path
+            if (path == null || path == document.path) throw DocumentGoneException(document.path)
+            block(path)
+        }
+    }
 
     private suspend fun walk(root: List<Entry>): List<Entry> {
         val found = mutableListOf<Entry>()
@@ -263,15 +290,20 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
                 register.setAside(key)
                 Filed.of(document)
             }
+        val file = present(stored, document)
+        val current = stored.copy(path = file.path, size = file.size, from = null, deleted = null)
+        if (!isNew) return current
+        return register.create(key, current).copy(path = file.path, size = file.size, from = null, deleted = null)
+    }
+
+    private suspend fun present(stored: Filed, document: Document): Entry {
         val file =
             file(stored.path)
                 ?: listOfNotNull(stored.from, document.path).firstNotNullOfOrNull { path ->
                     file(path)?.takeIf { it.size == stored.size }
                 }
         if (file == null || file.path.startsWith("$TRASH/")) throw DocumentGoneException(stored.path)
-        val current = stored.copy(path = file.path, size = file.size, from = null, deleted = null)
-        if (!isNew) return current
-        return register.create(key, current).copy(path = file.path, size = file.size, from = null, deleted = null)
+        return file
     }
 
     private suspend fun saved(key: String): Filed? {
@@ -298,11 +330,16 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         val version = "$key-${Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()}"
         val earlier = readable(version)
         if (earlier != null && (!earlier.isInTrash || file(earlier.path) != null)) return
-        val pdf = files.read(filed.path)
-        val path = join(TRASH, trashName(version, filed.path))
-        files.createFolder(TRASH)
-        register.write(version, filed.copy(path = path, deleted = now, from = filed.path))
-        files.write(path, pdf)
+        val pdf = withContext(Dispatchers.IO) { File.createTempFile("earlier", ".pdf") }
+        try {
+            files.copy(filed.path, pdf)
+            val path = join(TRASH, trashName(version, filed.path))
+            files.createFolder(TRASH)
+            register.write(version, filed.copy(path = path, deleted = now, from = filed.path))
+            files.write(path, pdf)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { pdf.delete() }
+        }
     }
 
     private suspend fun place(key: String, filed: Filed, folder: String, name: String): Filed {

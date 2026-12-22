@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.archive
 
+import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.util.UUID
@@ -193,7 +194,14 @@ private class Stopping(private val files: Files, private val after: Int, private
         return files.read(path)
     }
 
+    override suspend fun copy(path: String, to: File) {
+        check()
+        files.copy(path, to)
+    }
+
     override suspend fun write(path: String, bytes: ByteArray) = change { files.write(path, bytes) }
+
+    override suspend fun write(path: String, from: File) = change { files.write(path, from) }
 
     override suspend fun createFolder(path: String) = change { files.createFolder(path) }
 

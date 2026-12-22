@@ -1,6 +1,7 @@
 package net.ccbluex.documentmanager.webdav
 
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.DirectoryNotEmptyException
@@ -23,6 +24,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.w3c.dom.Element
 import org.xml.sax.SAXException
@@ -42,9 +44,17 @@ public class WebDav(address: String, user: String, password: String, private val
 
     override suspend fun read(path: String): ByteArray = send(path, request(url(root, path), "GET")).body
 
-    override suspend fun write(path: String, bytes: ByteArray) {
+    override suspend fun copy(path: String, to: File) {
+        send(path, request(url(root, path), "GET"), to = to)
+    }
+
+    override suspend fun write(path: String, bytes: ByteArray): Unit = write(path, bytes.toRequestBody())
+
+    override suspend fun write(path: String, from: File): Unit = write(path, from.asRequestBody())
+
+    private suspend fun write(path: String, body: RequestBody) {
         val part = path.replace(Regex("[^/]+$"), ".${UUID.randomUUID()}.part")
-        send(path, request(url(root, part), "PUT", bytes.toRequestBody()))
+        send(path, request(url(root, part), "PUT", body))
         try {
             rename(part, path, isFolder = false, overwrite = true)
         } catch (e: ServiceException) {
@@ -97,12 +107,21 @@ public class WebDav(address: String, user: String, password: String, private val
     private fun request(url: HttpUrl, method: String, body: RequestBody? = null): Request.Builder =
         Request.Builder().url(url).method(method, body).header("Authorization", credentials)
 
-    private suspend fun send(path: String, request: Request.Builder, vararg accepted: Int): Reply {
+    private suspend fun send(path: String, request: Request.Builder, vararg accepted: Int, to: File? = null): Reply {
         val call = client.newCall(request.build())
         val reply =
             withContext(Dispatchers.IO) {
                 try {
-                    call.execute().use { Reply(it.code, it.message, it.body.bytes(), it.request.method) }
+                    call.execute().use { response ->
+                        val body =
+                            if (to == null || !response.isSuccessful) {
+                                response.body.bytes()
+                            } else {
+                                to.outputStream().use { response.body.byteStream().copyTo(it) }
+                                ByteArray(0)
+                            }
+                        Reply(response.code, response.message, body, response.request.method)
+                    }
                 } catch (e: IOException) {
                     throw ServiceException(SERVICE, null, e.message ?: e.javaClass.simpleName, e)
                 }

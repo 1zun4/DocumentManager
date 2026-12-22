@@ -56,7 +56,7 @@ class HomeModel(private val app: App) : ViewModel() {
         viewModelScope.launch { app.settings.updateData { it.copy(current = library.id) } }
     }
 
-    fun retry() = app.outbox.schedule()
+    fun retry() = app.outbox.deliverSoon()
 
     fun discard(pending: Pending) {
         viewModelScope.launch { app.outbox.discard(pending.key) }

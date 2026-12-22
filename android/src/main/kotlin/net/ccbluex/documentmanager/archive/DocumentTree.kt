@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document as Column
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
@@ -55,14 +56,25 @@ class DocumentTree(context: Context, val uri: Uri) : Files {
             resolver.openInputStream(document(id(path)))?.use { it.readBytes() } ?: throw FileNotFoundException(path)
         }
 
-    override suspend fun write(path: String, bytes: ByteArray): Unit =
+    override suspend fun copy(path: String, to: File): Unit =
+        access(path) {
+            val input = resolver.openInputStream(document(id(path))) ?: throw FileNotFoundException(path)
+            input.use { from -> to.outputStream().use { from.copyTo(it) } }
+        }
+
+    override suspend fun write(path: String, bytes: ByteArray): Unit = write(path) { it.write(bytes) }
+
+    override suspend fun write(path: String, from: File): Unit =
+        write(path) { to -> from.inputStream().use { it.copyTo(to) } }
+
+    private suspend fun write(path: String, pour: (FileOutputStream) -> Unit): Unit =
         access(path) {
             val parent = id(parent(path))
             val name = name(path)
             val isHidden = name.startsWith(".")
             val part = create(parent, if (isHidden) name else ".${UUID.randomUUID()}.part", "application/octet-stream")
             try {
-                fill(part, bytes)
+                fill(part, pour)
                 val isDone = isHidden && isNamed(part, name)
                 ids[path] = if (isDone) part else lock.withLock { replace(parent, part, path) }
             } catch (e: Exception) {
@@ -130,10 +142,10 @@ class DocumentTree(context: Context, val uri: Uri) : Files {
             }
         }
 
-    private fun fill(part: String, bytes: ByteArray) {
+    private fun fill(part: String, pour: (FileOutputStream) -> Unit) {
         val file = resolver.openFileDescriptor(document(part), "wt") ?: throw IOException("Can't write $part")
         file.use {
-            FileOutputStream(it.fileDescriptor).write(bytes)
+            pour(FileOutputStream(it.fileDescriptor))
             try {
                 it.fileDescriptor.sync()
             } catch (_: SyncFailedException) {}

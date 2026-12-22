@@ -5,6 +5,7 @@ import android.net.Uri
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -22,23 +24,32 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.settings.Library
+import net.ccbluex.documentmanager.settings.Location
 
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
-class Shelf(context: Context, val library: Library, val archive: Archive) {
+class Shelf(
+    context: Context,
+    val library: Library,
+    val archive: Archive,
+    private val outbox: Outbox = context.app.outbox,
+) {
     private val scope = context.app.scope
     private val cache = File(context.filesDir, "libraries/${library.id}.json")
+    private val copies = File(context.cacheDir, "shared")
     private val state = MutableStateFlow(read())
     private val loading = Mutex()
     private val busy = MutableStateFlow(false)
     private val failure = MutableStateFlow<Exception?>(null)
     private val trashed = MutableStateFlow<List<Document>>(emptyList())
     private val edits = AtomicInteger()
+    private val locks = ConcurrentHashMap<String, Mutex>()
+    private val followers = MutableStateFlow<Map<String, String>>(emptyMap())
     private val caching = Mutex()
     private var writing: Job? = null
-    private var following: Job? = null
+    private var refreshing: Job? = null
 
     val contents: StateFlow<Contents?> = state.asStateFlow()
 
@@ -48,8 +59,33 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
 
     val deleted: StateFlow<List<Document>> = trashed.asStateFlow()
 
+    val renewed: StateFlow<Map<String, String>> = followers.asStateFlow()
+
     val name: String
         get() = library.name
+
+    fun document(id: String, contents: Contents? = state.value): Document? =
+        contents?.document(id) ?: contents?.document(latest(id))
+
+    suspend fun find(id: String): Document? {
+        document(id)?.let {
+            return it
+        }
+        refresh()
+        isRefreshing.first { !it }
+        problem.value?.let { throw it }
+        return document(id)
+    }
+
+    suspend fun check(id: String) {
+        val known = document(id) ?: return
+        try {
+            edit(known) { document ->
+                val current = archive.current(document).copy(revision = document.revision)
+                if (current != document) replace(document, current)
+            }
+        } catch (_: IOException) {} catch (_: SecurityException) {}
+    }
 
     suspend fun refresh() {
         if (!loading.tryLock()) return
@@ -72,7 +108,43 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
         }
     }
 
-    suspend fun read(document: Document): ByteArray = archive.read(document)
+    suspend fun read(document: Document): ByteArray {
+        val isOnPhone = library.location is Location.Phone && !isWaiting(document)
+        if (isOnPhone || document.deleted != null) return archive.read(document)
+        val file = file(document)
+        return withContext(Dispatchers.IO) { file.readBytes() }
+    }
+
+    suspend fun copy(document: Document, to: File) {
+        if (outbox.copy(library.id, document.id, to)) return
+        if (library.location is Location.Phone) return archive.copy(document, to)
+        val file = file(document)
+        withContext(Dispatchers.IO) { file.copyTo(to, overwrite = true) }
+    }
+
+    suspend fun file(shown: Document): File {
+        val document = document(shown.id) ?: shown
+        val file = cached(document)
+        val isKept =
+            withContext(Dispatchers.IO) {
+                file.lastModified() / 1000 == document.modified / 1000 &&
+                    document.size in setOf(0L, file.length()) &&
+                    file.exists()
+            }
+        val isWaiting = isWaiting(document)
+        if (isWaiting || !isKept || library.location is Location.Phone) {
+            keep(file, if (isWaiting) 0 else document.modified) { part ->
+                if (!outbox.copy(library.id, document.id, part)) archive.copy(document, part)
+            }
+        }
+        return file
+    }
+
+    suspend fun isWaiting(document: Document): Boolean =
+        outbox.items.first().any { it.changes(library.id, document.id) }
+
+    suspend fun rewrite(document: Document, size: Long, write: (File) -> Unit) =
+        outbox.change(library.id, document, size, write)
 
     fun uri(document: Document): Uri? = ((archive as? FolderArchive)?.files as? DocumentTree)?.open(document.path)
 
@@ -89,24 +161,40 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
         }
     }
 
-    suspend fun update(
-        document: Document,
-        pdf: ByteArray? = null,
-        change: (Details) -> Details = { it },
-    ): Document = edit { archive.update(document, pdf, change).also { updated -> replace(document, updated) } }
+    suspend fun update(document: Document, change: (Details) -> Details): Document =
+        edit(document) { latest ->
+            archive.update(latest, change = change).also { updated -> replace(latest, updated) }
+        }
 
-    suspend fun move(document: Document, project: List<String>): Document = edit {
-        archive.move(document, project).also { moved -> replace(document, moved) }
-    }
+    suspend fun replace(document: Document, pdf: File): Document =
+        edit(document) { latest ->
+            val updated = archive.replace(latest, pdf)
+            if (library.location !is Location.Phone) {
+                try {
+                    keep(cached(updated), updated.modified) { pdf.copyTo(it) }
+                } catch (_: IOException) {}
+            }
+            replace(latest, updated)
+            updated
+        }
 
-    suspend fun delete(document: Document): Document = edit {
-        archive.delete(document).also { gone ->
-            change { contents -> contents.copy(documents = contents.documents.without(document)) }
-            trashed.update { it + gone }
+    suspend fun move(document: Document, project: List<String>): Document =
+        edit(document) { latest -> archive.move(latest, project).also { moved -> replace(latest, moved) } }
+
+    suspend fun delete(document: Document): Document {
+        outbox.deliver(this, document.id)
+        return edit(document) { latest ->
+            archive.delete(latest).also { gone ->
+                change { contents -> contents.copy(documents = contents.documents.without(latest)) }
+                trashed.update { it + gone }
+                outbox.discard(library.id, latest.id)
+            }
         }
     }
 
     suspend fun trash(): List<Document> = archive.trash()
+
+    fun follow(id: String, next: String) = followers.update { it + (id to next) }
 
     suspend fun undo() =
         withContext(NonCancellable) {
@@ -127,6 +215,7 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
 
     suspend fun restore(document: Document): Document = edit {
         archive.restore(document).also { restored ->
+            followers.update { it - restored.id }
             change { contents -> contents.copy(documents = contents.documents.without(restored) + restored) }
         }
     }
@@ -151,37 +240,66 @@ class Shelf(context: Context, val library: Library, val archive: Archive) {
             throw e
         }
 
+    private suspend fun <T> edit(document: Document, block: suspend (Document) -> T): T =
+        locks
+            .computeIfAbsent(latest(document.id)) { Mutex() }
+            .withLock {
+                edit { block(document.copy(id = latest(document.id))) }
+            }
+
+    private fun latest(id: String): String {
+        if (state.value?.documents.orEmpty().any { it.id == id }) return id
+        return generateSequence(id) { followers.value[it] }.last()
+    }
+
+    private fun cached(document: Document): File =
+        File(copies, "${(library.id + document.id).hashCode().toUInt()}/${document.name}")
+
+    private suspend fun keep(file: File, modified: Long, write: suspend (File) -> Unit) =
+        withContext(Dispatchers.IO) {
+            file.parentFile?.mkdirs()
+            val part = File("${file.path}.${UUID.randomUUID()}")
+            try {
+                write(part)
+                part.setLastModified(modified)
+                if (!part.renameTo(file)) throw IOException("Can't keep ${file.name}")
+            } finally {
+                part.delete()
+            }
+        }
+
     private fun List<Document>.without(document: Document): List<Document> = filterNot { it.id == document.id }
 
-    private fun replace(old: Document, new: Document) = change { contents ->
-        contents.copy(documents = contents.documents.map { if (it.id == old.id) new else it })
+    private fun replace(old: Document, new: Document) {
+        if (new.id != old.id) follow(old.id, new.id)
+        change { contents -> contents.copy(documents = contents.documents.map { if (it.id == old.id) new else it }) }
     }
 
     private fun change(transform: (Contents) -> Contents) {
         edits.incrementAndGet()
         state.update { transform(it ?: Contents()) }
         write()
-        follow()
+        refreshLater()
     }
 
     private fun publish(contents: Contents) {
         state.value = contents
         write()
-        follow()
+        refreshLater()
     }
 
     @Synchronized
-    private fun follow() {
-        if (following?.isActive == true || !isWaiting()) return
-        following = scope.launch {
-            while (isWaiting()) {
+    private fun refreshLater() {
+        if (refreshing?.isActive == true || !isServerBusy()) return
+        refreshing = scope.launch {
+            while (isServerBusy()) {
                 delay(30_000)
                 refresh()
             }
         }
     }
 
-    private fun isWaiting(): Boolean = state.value?.documents.orEmpty().any { it.progress == Progress.WAITING }
+    private fun isServerBusy(): Boolean = state.value?.documents.orEmpty().any { it.progress == Progress.WAITING }
 
     private fun read(): Contents? =
         try {

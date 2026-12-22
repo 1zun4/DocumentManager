@@ -61,7 +61,7 @@ internal fun Sheets(state: ReaderState) {
         Sheet.Contents -> ContentsSheet(state)
         Sheet.GoTo -> GoToDialog(state)
         Sheet.Style -> StyleSheet(state)
-        Sheet.Signature -> SignaturePad(onDismiss = { state.sheet = null }, onDone = state::sign)
+        Sheet.Signature -> SignaturePad(state.strokes, onDismiss = state::dropSignature, onDone = state::sign)
         is Sheet.Note -> NoteDialog(state, sheet)
         null -> Unit
     }

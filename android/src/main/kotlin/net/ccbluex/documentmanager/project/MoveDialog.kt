@@ -20,7 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -31,7 +31,7 @@ import net.ccbluex.documentmanager.archive.Project
 /** @agent claude-opus-5-5 */
 @Composable
 fun MoveDialog(projects: List<Project>, current: List<String>?, onMove: (List<String>) -> Unit, onDismiss: () -> Unit) {
-    var creating by remember { mutableStateOf<List<String>?>(null) }
+    var creating by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val parent = creating
     if (parent != null) {
         val name = rememberTextFieldState()

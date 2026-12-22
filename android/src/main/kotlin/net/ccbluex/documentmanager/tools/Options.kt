@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,7 +165,7 @@ private suspend fun Pdf.changes(before: ByteArray, after: ByteArray, onProgress:
 /** @agent claude-opus-5-5 */
 @Composable
 private fun ResizeTool(model: ToolsModel, frame: Frame) {
-    var paper by remember { mutableStateOf(Paper.A4) }
+    var paper by rememberSaveable { mutableStateOf(Paper.A4) }
     val document = model.document
     ToolPage(
         model,
@@ -188,9 +189,9 @@ fun papers(): List<Pair<Paper, String>> =
 /** @agent claude-opus-5-5 */
 @Composable
 private fun NumbersTool(model: ToolsModel, frame: Frame) {
-    var isTop by remember { mutableStateOf(false) }
-    var across by remember { mutableFloatStateOf(0.5f) }
-    var style by remember { mutableIntStateOf(1) }
+    var isTop by rememberSaveable { mutableStateOf(false) }
+    var across by rememberSaveable { mutableFloatStateOf(0.5f) }
+    var style by rememberSaveable { mutableIntStateOf(1) }
     val formats =
         listOf(R.string.tools_numbers_plain, R.string.tools_numbers_total, R.string.tools_numbers_words).map {
             stringResource(it)
@@ -234,7 +235,7 @@ private fun NumbersTool(model: ToolsModel, frame: Frame) {
 @Composable
 private fun WatermarkTool(model: ToolsModel, frame: Frame) {
     val initial = stringResource(R.string.tools_watermark_default)
-    var text by remember { mutableStateOf(initial) }
+    var text by rememberSaveable { mutableStateOf(initial) }
     val strength = rememberSliderState(value = 0.25f, trackRange = 0.1f..0.6f)
     val document = model.document
     val action =
@@ -263,7 +264,7 @@ private fun WatermarkTool(model: ToolsModel, frame: Frame) {
 @Composable
 private fun CompressTool(model: ToolsModel, frame: Frame) {
     val context = LocalContext.current
-    var level by remember { mutableStateOf(Compression.SMALLER) }
+    var level by rememberSaveable { mutableStateOf(Compression.SMALLER) }
     val document = model.document
     val change = stringResource(R.string.tools_size_change)
     val action =
@@ -334,7 +335,7 @@ private fun ProtectTool(model: ToolsModel, frame: Frame) {
 /** @agent claude-opus-5-5 */
 @Composable
 private fun SanitizeTool(model: ToolsModel, frame: Frame) {
-    var cleanups by remember { mutableStateOf(setOf(Cleanup.DETAILS, Cleanup.SCRIPTS)) }
+    var cleanups by rememberSaveable { mutableStateOf(setOf(Cleanup.DETAILS, Cleanup.SCRIPTS)) }
     val labels =
         mapOf(
             Cleanup.DETAILS to stringResource(R.string.tools_sanitize_details),
@@ -427,8 +428,8 @@ private fun MetadataField(value: String, label: Int, onChange: (String) -> Unit)
 /** @agent claude-opus-5-5 */
 @Composable
 private fun ImagesTool(model: ToolsModel, frame: Frame) {
-    var format by remember { mutableStateOf(ImageFormat.JPEG) }
-    var dpi by remember { mutableIntStateOf(150) }
+    var format by rememberSaveable { mutableStateOf(ImageFormat.JPEG) }
+    var dpi by rememberSaveable { mutableIntStateOf(150) }
     val document = model.document
     val title = model.title
     val action =
@@ -470,7 +471,7 @@ private fun ImagesTool(model: ToolsModel, frame: Frame) {
 /** @agent claude-opus-5-5 */
 @Composable
 private fun OverviewTool(model: ToolsModel, frame: Frame) {
-    var columns by remember { mutableIntStateOf(3) }
+    var columns by rememberSaveable { mutableIntStateOf(3) }
     val one = stringResource(R.string.tools_page)
     val several = stringResource(R.string.tools_title_page)
     val newTitle = stringResource(R.string.tools_title_overview, model.title)
@@ -515,7 +516,7 @@ private fun ZipTool(model: ToolsModel, frame: Frame) {
 /** @agent claude-opus-5-5 */
 @Composable
 fun CompareTool(model: ToolsModel, frame: Frame) {
-    var isSwapped by remember { mutableStateOf(false) }
+    var isSwapped by rememberSaveable { mutableStateOf(false) }
     val documents = model.documents
     val older = documents[if (isSwapped) 1 else 0]
     val newer = documents[if (isSwapped) 0 else 1]

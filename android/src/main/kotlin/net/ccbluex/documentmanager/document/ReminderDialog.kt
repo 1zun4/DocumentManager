@@ -13,7 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringArrayResource
@@ -28,8 +28,8 @@ import net.ccbluex.documentmanager.edit.DateField
 /** @agent claude-opus-5-5 */
 @Composable
 fun ReminderDialog(current: Reminder?, onSave: (Reminder?) -> Unit, onDismiss: () -> Unit) {
-    var date by remember { mutableStateOf(current?.date ?: LocalDate.now().plusMonths(1)) }
-    var note by remember { mutableStateOf(current?.note.orEmpty()) }
+    var date by rememberSaveable { mutableStateOf(current?.date ?: LocalDate.now().plusMonths(1)) }
+    var note by rememberSaveable { mutableStateOf(current?.note.orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.reminder_set)) },

@@ -1,6 +1,5 @@
 package net.ccbluex.documentmanager.reader
 
-import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -18,11 +17,12 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.util.forEach
 import androidx.core.view.doOnAttach
@@ -42,43 +42,48 @@ import androidx.pdf.selection.ContextMenuComponent
 import androidx.pdf.selection.SelectionMenuComponent
 import androidx.pdf.selection.model.TextSelection
 import androidx.pdf.view.PdfView
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.archive.DocumentChangedException
+import net.ccbluex.documentmanager.document.handOut
+import net.ccbluex.documentmanager.library.describe
 
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
-class ReaderState(private val app: Application) : ViewModel() {
+class ReaderState(private val app: App, private val id: String) : ViewModel() {
     private val store = preferences(app)
     private val loader = SandboxedPdfLoader(app)
     private val edits = Mutex()
+    private val working = WorkingCopy(app)
     private val watcher = Watcher()
     private var pdfView: WeakReference<PdfView>? = null
     private val view: PdfView?
         get() = pdfView?.get()
 
-    private var source: Uri? = null
-    private var id: String? = null
-    private var bytes: ByteArray? = null
-    private var staged: File? = null
+    private var version: Any? = null
+    private var copy: suspend (File) -> Unit = {}
+    private var onEdited: suspend (File, Long) -> Unit = { _, _ -> }
     private var target: Int? = null
     private var anchor: PdfPoint? = null
     private var layout: Layout? = null
@@ -90,6 +95,7 @@ class ReaderState(private val app: Application) : ViewModel() {
     private var writing = 0
     private var saving: Job? = null
     private var reading: Job? = null
+    private var flushing: Job? = null
 
     var page by mutableIntStateOf(0)
         private set
@@ -108,7 +114,10 @@ class ReaderState(private val app: Application) : ViewModel() {
     internal var document by mutableStateOf<PdfDocument?>(null)
         private set
 
-    internal var problem by mutableStateOf<Int?>(null)
+    internal var problem by mutableStateOf<String?>(null)
+        private set
+
+    internal var isUnreachable by mutableStateOf(false)
         private set
 
     internal var outline by mutableStateOf(emptyList<Heading>())
@@ -142,7 +151,7 @@ class ReaderState(private val app: Application) : ViewModel() {
     internal var brightness by mutableStateOf<Float?>(null)
     internal var isAdjustingBrightness by mutableStateOf(false)
     internal var isRotationLocked by mutableStateOf(false)
-    internal var onEdited: (ByteArray) -> Unit = {}
+    internal val strokes = mutableStateListOf<List<Offset>>()
     internal val query = TextFieldState()
     internal val motion = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val jumps = MutableSharedFlow<Int>(extraBufferCapacity = 1)
@@ -183,20 +192,54 @@ class ReaderState(private val app: Application) : ViewModel() {
         }
     }
 
-    internal fun open(source: Uri, id: String) {
-        if (source == this.source && id == this.id) return
-        val isOther = id != this.id
-        this.source = source
-        this.id = id
+    internal fun open(version: Any, copy: suspend (File) -> Unit, onEdited: suspend (File, Long) -> Unit) {
+        this.copy = copy
+        this.onEdited = onEdited
+        if (version == this.version) return
+        this.version = version
+        reload()
+    }
+
+    internal fun reload() {
+        problem = null
         viewModelScope.launch {
-            edits.withLock {
-                bytes = null
-                texts = null
-                if (isOther) page = remembered(id)
-                problem = load(source, null) { app.contentResolver.openFileDescriptor(source, "r") }
+            val isNew = edits.withLock {
+                if (document == null) page = remembered()
+                pull()
             }
-            inspect()
+            if (isNew) inspect()
         }
+    }
+
+    private suspend fun pull(): Boolean {
+        flushForm()
+        val pulled = working.next()
+        try {
+            copy(pulled)
+            isUnreachable = false
+            if (document != null && working.isSame(pulled)) return false
+            val failure = load(pulled)
+            if (failure != null) {
+                problem = app.getString(failure)
+                document?.close()
+                document = null
+                return false
+            }
+            texts = null
+            if (isTextMode) readTexts()
+            if (isSearching) find(query.text.toString().trim())
+            return true
+        } catch (e: IOException) {
+            problem = describe(app, e)
+        } catch (e: SecurityException) {
+            problem = describe(app, e)
+        } catch (_: OutOfMemoryError) {
+            problem = app.getString(R.string.tools_error_memory)
+        } finally {
+            if (pulled != working.file) pulled.delete()
+        }
+        isUnreachable = true
+        return false
     }
 
     internal fun attach(view: PdfView) {
@@ -274,11 +317,12 @@ class ReaderState(private val app: Application) : ViewModel() {
             return
         }
         closeSearch()
-        if (texts != null || reading?.isActive == true) return
-        reading = viewModelScope.launch {
-            val current = edits.withLock { bytes() } ?: return@launch
-            texts = pdfbox(current) { it.pageTexts() }.orEmpty()
-        }
+        if (texts == null && reading?.isActive != true) readTexts()
+    }
+
+    private fun readTexts() {
+        reading?.cancel()
+        reading = viewModelScope.launch { texts = edits.withLock { working.read { it.pageTexts() } }.orEmpty() }
     }
 
     internal fun startSearch() {
@@ -305,8 +349,13 @@ class ReaderState(private val app: Application) : ViewModel() {
     }
 
     internal fun sign(signature: Signature) {
-        sheet = null
+        dropSignature()
         this.signature = signature
+    }
+
+    internal fun dropSignature() {
+        sheet = null
+        strokes.clear()
     }
 
     internal fun saveNote(at: PdfPoint, note: StickyNote?, text: String) {
@@ -327,8 +376,7 @@ class ReaderState(private val app: Application) : ViewModel() {
             val scale = 2000f / maxOf(info.width, info.height)
             val size = Size((info.width * scale).toInt(), (info.height * scale).toInt())
             val rendered = document.getPageBitmapSource(index).use { it.getBitmap(size) }
-            val file = withContext(Dispatchers.IO) { picture(rendered, index) }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            val uri = handOut(context, "page-${index + 1}.png") { picture(rendered, it) }
             val send =
                 Intent(Intent.ACTION_SEND)
                     .setType("image/png")
@@ -340,8 +388,14 @@ class ReaderState(private val app: Application) : ViewModel() {
 
     override fun onCleared() {
         view?.let(::detach)
-        document?.close()
-        staged?.delete()
+        app.scope.launch(Dispatchers.Main) {
+            edits.withLock {
+                flushForm()
+                document?.close()
+                document = null
+                working.delete()
+            }
+        }
     }
 
     private fun update(change: (Preferences) -> Preferences) {
@@ -356,13 +410,12 @@ class ReaderState(private val app: Application) : ViewModel() {
         }
     }
 
-    private suspend fun remembered(id: String): Int {
+    private suspend fun remembered(): Int {
         val saved = store.data.first()
         return if (saved.isIncognito) 0 else saved.pages[id] ?: 0
     }
 
     private fun rememberPage() {
-        val id = id ?: return
         if (preferences.isIncognito) return
         saving?.cancel()
         saving = viewModelScope.launch {
@@ -374,27 +427,27 @@ class ReaderState(private val app: Application) : ViewModel() {
         }
     }
 
-    private suspend fun load(uri: Uri, file: File?, descriptor: () -> ParcelFileDescriptor?): Int? {
+    private suspend fun load(file: File): Int? {
         var failure = R.string.document_failed
         val opened =
             try {
-                withContext(Dispatchers.IO) { descriptor() }
-                    ?.let {
-                        loader.openDocument(
-                            uri = uri,
-                            fileDescriptor = it,
-                            password = null,
-                            renderParams =
-                                RenderParams(
-                                    RenderParams.RENDER_MODE_FOR_DISPLAY,
-                                    RenderParams.FLAG_RENDER_TEXT_ANNOTATIONS or
-                                        RenderParams.FLAG_RENDER_HIGHLIGHT_ANNOTATIONS or
-                                        RenderParams.FLAG_RENDER_STAMP_ANNOTATIONS or
-                                        RenderParams.FLAG_RENDER_FREETEXT,
-                                    RenderParams.RENDER_FORM_CONTENT_ENABLED,
-                                ),
-                        )
-                    }
+                loader.openDocument(
+                    uri = Uri.fromFile(file),
+                    fileDescriptor =
+                        withContext(Dispatchers.IO) {
+                            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                        },
+                    password = null,
+                    renderParams =
+                        RenderParams(
+                            RenderParams.RENDER_MODE_FOR_DISPLAY,
+                            RenderParams.FLAG_RENDER_TEXT_ANNOTATIONS or
+                                RenderParams.FLAG_RENDER_HIGHLIGHT_ANNOTATIONS or
+                                RenderParams.FLAG_RENDER_STAMP_ANNOTATIONS or
+                                RenderParams.FLAG_RENDER_FREETEXT,
+                            RenderParams.RENDER_FORM_CONTENT_ENABLED,
+                        ),
+                )
             } catch (_: PdfPasswordException) {
                 failure = R.string.reader_password
                 null
@@ -405,17 +458,13 @@ class ReaderState(private val app: Application) : ViewModel() {
             } catch (_: SecurityException) {
                 null
             }
-        if (opened == null) {
-            file?.delete()
-            return failure
-        }
+        if (opened == null) return failure
         val previous = document
         document = (opened as? EditablePdfDocument)?.let(::SequentialDocument) ?: opened
         pageCount = opened.pageCount
         view?.let(::present)
         previous?.close()
-        staged?.delete()
-        staged = file
+        working.keep(file)
         return null
     }
 
@@ -423,7 +472,9 @@ class ReaderState(private val app: Application) : ViewModel() {
         if (!view.isAttachedToWindow) return view.doOnAttach { present(view) }
         val document = document
         if (document == null || view.pdfDocument === document) return
-        val start = view.pdfDocument?.let { view.viewToPdfPoint(0f, 0f) } ?: PdfPoint(page, 0f, 0f)
+        val start =
+            view.pdfDocument?.let { view.viewToPdfPoint(0f, 0f) }?.takeIf { it.pageNum < document.pageCount }
+                ?: PdfPoint(page.coerceIn(0, maxOf(document.pageCount - 1, 0)), 0f, 0f)
         isLaidOut = false
         view.isFormFillingEnabled = document.formType != PdfDocument.PDF_FORM_TYPE_NONE
         view.pdfDocument = document
@@ -538,29 +589,14 @@ class ReaderState(private val app: Application) : ViewModel() {
     }
 
     private fun edit(change: (PDDocument) -> Unit) {
-        viewModelScope.launch {
+        app.scope.launch(Dispatchers.Main) {
             edits.withLock {
-                val current = flushForm() ?: bytes() ?: return@withLock
-                val edited =
-                    pdfbox(current) { document ->
-                        change(document)
-                        val saved = ByteArrayOutputStream().also { document.save(it) }.toByteArray()
-                        Triple(saved, document.stickyNotes(), document.underlines())
-                    }
-                if (edited == null) {
-                    notice = R.string.reader_edit_failed
-                    return@withLock
-                }
-                val (changed, found, lines) = edited
-                publish(changed)
-                notes = found
-                underlines = lines
-                val file =
-                    withContext(Dispatchers.IO) {
-                        File.createTempFile("reader", ".pdf", app.cacheDir).apply { writeBytes(changed) }
-                    }
-                load(Uri.fromFile(file), file) { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
-                    ?.let { notice = R.string.reader_edit_failed }
+                flushForm()
+                val marked = working.mark(change) ?: return@withLock say(R.string.reader_edit_failed)
+                if (!handOver(marked.file, R.string.reader_edit_failed)) return@withLock
+                notes = marked.notes
+                underlines = marked.underlines
+                if (!viewModelScope.isActive || load(marked.file) != null) working.keep(marked.file)
             }
         }
     }
@@ -577,76 +613,71 @@ class ReaderState(private val app: Application) : ViewModel() {
             return
         }
         isFormEdited = true
-        flushForm()
-    }
-
-    private suspend fun flushForm(): ByteArray? {
-        val editable = document as? EditablePdfDocument
-        if (!isFormEdited || editable == null) return null
-        isFormEdited = false
-        val written =
-            withContext(Dispatchers.IO) {
-                val file = File.createTempFile("form", ".pdf", app.cacheDir)
-                try {
-                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use {
-                        editable.createWriteHandle().writeTo(it)
-                    }
-                    file.readBytes()
-                } catch (_: IOException) {
-                    null
-                } catch (_: RemoteException) {
-                    null
-                } catch (_: UnsupportedOperationException) {
-                    null
-                } finally {
-                    file.delete()
-                }
+        flushing?.cancel()
+        flushing =
+            app.scope.launch(Dispatchers.Main) {
+                delay(300)
+                edits.withLock { flushForm() }
             }
-        if (written == null) notice = R.string.reader_form_failed else publish(written)
-        return written
     }
 
-    private fun publish(changed: ByteArray) {
-        bytes = changed
-        onEdited(changed)
-    }
-
-    private suspend fun bytes(): ByteArray? {
-        bytes?.let {
-            return it
+    private suspend fun flushForm() =
+        withContext(NonCancellable) {
+            val editable = document as? EditablePdfDocument
+            if (!isFormEdited || editable == null) return@withContext
+            val filled = working.next()
+            if (!write(editable, filled)) {
+                filled.delete()
+                say(R.string.reader_form_failed)
+            } else if (handOver(filled, R.string.reader_form_failed)) {
+                isFormEdited = false
+                working.keep(filled)
+            }
         }
-        val source = source ?: return null
-        return withContext(Dispatchers.IO) {
-                try {
-                    app.contentResolver.openInputStream(source)?.use { it.readBytes() }
-                } catch (_: IOException) {
-                    null
-                } catch (_: SecurityException) {
-                    null
+
+    private suspend fun write(editable: EditablePdfDocument, to: File): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                ParcelFileDescriptor.open(to, ParcelFileDescriptor.MODE_READ_WRITE).use {
+                    editable.createWriteHandle().writeTo(it)
                 }
+                true
+            } catch (_: IOException) {
+                false
+            } catch (_: RemoteException) {
+                false
+            } catch (_: UnsupportedOperationException) {
+                false
             }
-            ?.also { bytes = it }
+        }
+
+    private suspend fun handOver(edited: File, failure: Int): Boolean {
+        try {
+            onEdited(edited, working.size)
+            return true
+        } catch (_: DocumentChangedException) {
+            say(R.string.reader_changed)
+        } catch (_: IOException) {
+            say(failure)
+        }
+        edited.delete()
+        return false
+    }
+
+    private suspend fun say(text: Int) {
+        if (viewModelScope.isActive) notice = text else app.tell(app.getString(text))
     }
 
     private suspend fun inspect() {
-        val current = edits.withLock { bytes() } ?: return
+        val inspected = working.file
         val (headings, found, lines) =
-            pdfbox(current) { Triple(it.headings(), it.stickyNotes(), it.underlines()) } ?: return
+            working.read { Triple(it.headings(), it.stickyNotes(), it.underlines()) } ?: return
+        if (inspected != working.file) return
         outline = headings
         notes = found
         underlines = lines
         view?.setHighlights(highlights())
     }
-
-    private suspend fun <T> pdfbox(bytes: ByteArray, block: (PDDocument) -> T): T? =
-        withContext(Dispatchers.Default) {
-            PDFBoxResourceLoader.init(app)
-            try {
-                PDDocument.load(bytes).use(block)
-            } catch (_: IOException) {
-                null
-            }
-        }
 
     private suspend fun find(text: String) {
         val document = document
@@ -674,9 +705,9 @@ class ReaderState(private val app: Application) : ViewModel() {
         }
 
     private suspend fun findLetters(text: String): List<Area> {
-        val current = edits.withLock { bytes() } ?: return emptyList()
         val context = currentCoroutineContext()
-        return pdfbox(current) { document ->
+        return working
+            .read { document ->
                 (0 until document.numberOfPages).flatMap { page ->
                     context.ensureActive()
                     Letters(document, page).find(text)
@@ -708,16 +739,13 @@ class ReaderState(private val app: Application) : ViewModel() {
 
     private fun Area.highlights(color: Int): List<Highlight> = bounds.map { Highlight(PdfRect(page, it), color) }
 
-    private fun picture(rendered: Bitmap, index: Int): File {
+    private fun picture(rendered: Bitmap, to: File) {
         val page = createBitmap(rendered.width, rendered.height)
         Canvas(page).apply {
             drawColor(Color.WHITE)
             drawBitmap(rendered, 0f, 0f, null)
         }
-        val folder = File(app.cacheDir, "shared").apply { mkdirs() }
-        return File(folder, "page-${index + 1}.png").also { file ->
-            file.outputStream().use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
+        to.outputStream().use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** @agent claude-opus-5-5 */
@@ -743,7 +771,7 @@ class ReaderState(private val app: Application) : ViewModel() {
         }
 
         override fun onFormWidgetInfoUpdated(formEditInfo: FormEditInfo) {
-            viewModelScope.launch { edits.withLock { fill(formEditInfo) } }
+            app.scope.launch(Dispatchers.Main) { edits.withLock { fill(formEditInfo) } }
         }
 
         override fun onPrepareSelectionMenuItems(components: MutableList<ContextMenuComponent>) {
@@ -767,11 +795,14 @@ class ReaderState(private val app: Application) : ViewModel() {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-fun rememberReaderState(): ReaderState {
-    val app = LocalContext.current.applicationContext as Application
-    return viewModel(key = "reader") { ReaderState(app) }
+fun rememberReaderState(id: String): ReaderState {
+    val app = LocalContext.current.app
+    return viewModel(key = "reader") { ReaderState(app, id) }
 }
 
 /** @agent claude-opus-5-5 */

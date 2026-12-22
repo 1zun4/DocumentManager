@@ -225,7 +225,7 @@ private fun LazyListScope.waiting(pending: List<Pending>, model: HomeModel) {
             ListItem(
                 onClick = { menu = true },
                 leadingContent = { Tile(Icons.Outlined.CloudUpload) },
-                supportingContent = { Text(item.error ?: stringResource(R.string.home_waiting_connection)) },
+                supportingContent = { Text(item.error ?: stringResource(item.progress)) },
             ) {
                 Text(item.details.title.ifBlank { stringResource(R.string.untitled) })
             }
@@ -238,7 +238,10 @@ private fun LazyListScope.waiting(pending: List<Pending>, model: HomeModel) {
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.home_waiting_discard)) },
+                    text = {
+                        val isNew = item.change == null
+                        Text(stringResource(if (isNew) R.string.home_waiting_discard else R.string.home_change_discard))
+                    },
                     onClick = {
                         menu = false
                         model.discard(item)
@@ -248,6 +251,15 @@ private fun LazyListScope.waiting(pending: List<Pending>, model: HomeModel) {
         }
     }
 }
+
+/** @agent claude-opus-5-6 */
+private val Pending.progress: Int
+    get() =
+        when (change?.isTried) {
+            null -> R.string.home_waiting_connection
+            true -> R.string.home_change_waiting
+            false -> R.string.home_change_saving
+        }
 
 /** @agent claude-opus-5-5 */
 private fun LazyListScope.inbox(contents: Contents, inbox: String, onSort: (List<String>) -> Unit) {

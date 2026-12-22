@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.net.Uri
 import android.provider.Settings
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -45,7 +44,6 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,33 +56,39 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.pdf.view.PdfView
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.theme.figures
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-fun Reader(source: Uri, id: String, state: ReaderState, onEdited: (ByteArray) -> Unit, modifier: Modifier = Modifier) {
-    SideEffect { state.onEdited = onEdited }
-    LaunchedEffect(source, id) { state.open(source, id) }
+fun Reader(
+    version: Any,
+    state: ReaderState,
+    copy: suspend (File) -> Unit,
+    onEdited: suspend (File, Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LaunchedEffect(version) { state.open(version, copy, onEdited) }
     val dark = state.darkPages ?: isSystemInDarkTheme()
     val problem = state.problem
     Box(modifier) {
         when {
             state.document != null -> Pages(state, dark, Modifier.fillMaxSize())
             problem != null ->
-                Text(
-                    stringResource(problem),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                )
+                Problem(problem, state::reload.takeIf { state.isUnreachable }, Modifier.align(Alignment.Center))
             else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
         if (state.isTextMode) TextPages(state, Modifier.fillMaxSize())
@@ -103,6 +107,15 @@ fun Reader(source: Uri, id: String, state: ReaderState, onEdited: (ByteArray) ->
     Sheets(state)
     WindowEffects(state)
     BackHandler(state.signature != null || state.isSearching || state.isFullScreen || state.isTextMode) { state.back() }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+fun Problem(text: String, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
+    Column(modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+    }
 }
 
 /** @agent claude-opus-5-5 */

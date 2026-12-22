@@ -8,19 +8,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,32 +32,47 @@ import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
+import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.Reminder
-import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.archive.changes
+import net.ccbluex.documentmanager.library.LibraryModel
+import net.ccbluex.documentmanager.library.Message
 import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.payment.Settlement
 import net.ccbluex.documentmanager.payment.contents
 import net.ccbluex.documentmanager.pdf.print
 import net.ccbluex.documentmanager.scan.isPdf
 
+/** @agent claude-opus-5-6 */
+data class Version(val size: Long, val modified: Long, val waiting: String?)
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
-class DocumentModel(private val app: App, library: String, id: String) : ViewModel() {
-    val shelf: Shelf? = app.shelves.value.firstOrNull { it.library.id == library }
-
-    private val key = MutableStateFlow(id)
+@OptIn(ExperimentalCoroutinesApi::class)
+class DocumentModel(app: App, library: String, private val key: String) : LibraryModel(app, library) {
+    private val listed =
+        shelf.filterNotNull().flatMapLatest { shelf ->
+            combine(app.contents(shelf), shelf.renewed) { contents, _ -> shelf.document(key, contents) }
+        }
 
     val document: StateFlow<Document?> =
-        combine(shelf?.let(app::contents) ?: flowOf(null), key) { contents, id -> contents?.document(id) }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, shelf?.contents?.value?.document(id))
+        listed.filterNotNull().stateIn(viewModelScope, SharingStarted.Eagerly, shelf.value?.document(key))
 
     val id: String
-        get() = key.value
+        get() = document.value?.id ?: key
 
-    var uri by mutableStateOf<Uri?>(null)
-        private set
+    private val waiting =
+        combine(document, app.outbox.items) { document, items ->
+            items.firstOrNull { it.changes(library, document?.id ?: key) }
+        }
+
+    val version: StateFlow<Version?> =
+        combine(document, waiting) { document, waiting ->
+                document?.run { Version(size, modified, waiting?.pdf) }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     var isPdf by mutableStateOf(document.value?.isPdf == true)
         private set
@@ -65,32 +83,80 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
     var problem by mutableStateOf<String?>(null)
         private set
 
-    private var pending: ByteArray? = null
-    private var saving: Job? = null
+    var canRetry by mutableStateOf(true)
+        private set
+
+    var isDeleted by mutableStateOf(false)
+        private set
+
+    private var isDeleting = false
 
     init {
-        load()
+        viewModelScope.launch { find() }
         viewModelScope.launch {
-            document.filterNotNull().collect { current -> if (uri != null) shelf?.uri(current)?.let { uri = it } }
+            version.filterNotNull().collectLatest { show() }
+        }
+        viewModelScope.launch {
+            listed.dropWhile { it == null }.first { it == null }
+            if (!isDeleting && !isDeleted) message = Message(app.getString(R.string.document_gone))
+        }
+        viewModelScope.launch {
+            waiting
+                .map { item -> item?.takeIf { it.change?.isTried == true }?.let { it.error.orEmpty() } }
+                .distinctUntilChanged()
+                .filterNotNull()
+                .collect { error ->
+                    val text =
+                        if (error.isEmpty()) {
+                            app.getString(R.string.document_waiting)
+                        } else {
+                            app.getString(R.string.document_kept, error)
+                        }
+                    message = Message(text, app.outbox::deliverSoon)
+                }
         }
     }
 
-    private fun load() {
-        val shelf = shelf ?: return run { problem = app.getString(R.string.document_failed) }
-        val document = document.value ?: return run { problem = app.getString(R.string.document_failed) }
-        viewModelScope.launch {
+    private suspend fun find() {
+        val shelf = opening.await()
+        problem =
             try {
-                val local = shelf.local(app, document)
-                isPdf = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(local)?.use(::isPdf) == true }
-                uri = local
-                if (!isPdf) image = withContext(Dispatchers.IO) { decode(local) }
-            } catch (_: ImageDecoder.DecodeException) {
-                problem = app.getString(R.string.document_other_app)
+                when {
+                    shelf == null -> app.getString(R.string.library_lost)
+                    shelf.find(key) == null -> app.getString(R.string.document_failed)
+                    else -> null
+                }
             } catch (e: IOException) {
-                problem = describe(app, e)
+                describe(app, e)
             } catch (e: SecurityException) {
-                problem = describe(app, e)
+                describe(app, e)
             }
+    }
+
+    fun retry() {
+        problem = null
+        viewModelScope.launch {
+            find()
+            show()
+        }
+    }
+
+    private suspend fun show() {
+        val shelf = shelf.value ?: return
+        val document = document.value ?: return
+        isPdf = isPdf || document.isPdf
+        if (document.isPdf) return
+        try {
+            val local = shelf.local(app, document)
+            isPdf = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(local)?.use(::isPdf) == true }
+            image = if (isPdf) null else withContext(Dispatchers.IO) { decode(local) }
+        } catch (_: ImageDecoder.DecodeException) {
+            problem = app.getString(R.string.document_other_app)
+            canRetry = false
+        } catch (e: IOException) {
+            problem = describe(app, e)
+        } catch (e: SecurityException) {
+            problem = describe(app, e)
         }
     }
 
@@ -100,95 +166,48 @@ class DocumentModel(private val app: App, library: String, id: String) : ViewMod
             }
             .asImageBitmap()
 
-    fun markPaid(day: LocalDate?) {
-        val shelf = shelf ?: return
-        val current = document.value ?: return
-        Settlement.of(shelf, current, day).enqueue(app, shelf.library.location)
+    private fun current(): Document = document.value ?: throw DocumentGoneException(key)
+
+    fun check() {
+        viewModelScope.launch { opening.await()?.check(key) }
+    }
+
+    suspend fun copy(to: File) {
+        opening.await()?.copy(current(), to)
+    }
+
+    suspend fun edited(pdf: File, size: Long) {
+        opening.await()?.rewrite(current(), size) { pdf.copyTo(it) }
+    }
+
+    fun markPaid(day: LocalDate?) = attempt { shelf ->
+        Settlement.of(shelf, current(), day).enqueue(app, shelf.library.location)
     }
 
     fun link(contact: Contact?) = change { it.copy(contact = contact) }
 
     fun remind(reminder: Reminder?) = change { it.copy(reminder = reminder) }
 
-    private fun change(transform: (Details) -> Details) = attempt {
-        val shelf = shelf ?: return@attempt
-        val current = document.value ?: return@attempt
-        key.value = shelf.update(current, change = transform).id
-    }
+    private fun change(transform: (Details) -> Details) = attempt { it.update(current(), change = transform) }
 
-    fun move(project: List<String>) = attempt {
-        val shelf = shelf ?: return@attempt
-        val current = document.value ?: return@attempt
-        key.value = shelf.move(current, project).id
-    }
+    fun move(project: List<String>) = attempt { it.move(current(), project) }
 
-    fun edited(pdf: ByteArray) {
-        pending = pdf
-        saving?.cancel()
-        saving = viewModelScope.launch {
-            delay(2_000)
-            try {
-                flush()
-            } catch (e: IOException) {
-                problem = describe(app, e)
-            }
+    fun delete() = attempt { shelf ->
+        isDeleting = true
+        try {
+            shelf.delete(current())
+            isDeleted = true
+        } finally {
+            isDeleting = false
         }
     }
 
-    private suspend fun flush() {
-        val pdf = pending ?: return
-        pending = null
-        val shelf = shelf ?: return
-        val current = document.value ?: return
-        key.value = shelf.update(current, pdf).id
+    fun share(context: Context) = attempt { shelf ->
+        val document = current()
+        share(context, listOf(shelf.original(app, document) ?: shelf.local(app, document)), document.title)
     }
 
-    fun replace(pdf: ByteArray) = attempt {
-        val shelf = shelf ?: return@attempt
-        val current = document.value ?: return@attempt
-        val updated = shelf.update(current, pdf)
-        key.value = updated.id
-        if (updated.progress == null) load()
-    }
+    fun view(context: Context) = attempt { view(context, it.local(app, current())) }
 
-    fun delete(done: () -> Unit) = attempt {
-        val shelf = shelf ?: return@attempt
-        val current = document.value ?: return@attempt
-        shelf.delete(current)
-        done()
-    }
-
-    fun share(context: Context) = attempt {
-        val shelf = shelf ?: return@attempt
-        val current = document.value ?: return@attempt
-        share(context, listOf(shelf.original(app, current) ?: uri ?: shelf.local(app, current)), current.title)
-    }
-
-    fun print(context: Context) = attempt {
-        val shelf = shelf ?: return@attempt
-        val current = document.value ?: return@attempt
-        app.pdf.print(context, current.title, pending ?: shelf.read(current))
-    }
-
-    private fun attempt(block: suspend () -> Unit) {
-        viewModelScope.launch {
-            try {
-                block()
-            } catch (e: IOException) {
-                problem = describe(app, e)
-            } catch (e: SecurityException) {
-                problem = describe(app, e)
-            }
-        }
-    }
-
-    override fun onCleared() {
-        if (pending != null) {
-            app.scope.launch {
-                try {
-                    flush()
-                } catch (_: IOException) {}
-            }
-        }
-    }
+    fun print(context: Context) = attempt { app.pdf.print(context, current().title, it.read(current())) }
 }

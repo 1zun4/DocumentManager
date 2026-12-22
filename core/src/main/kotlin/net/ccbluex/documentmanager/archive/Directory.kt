@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.archive
 
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.file.NoSuchFileException
@@ -7,6 +8,7 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
+import kotlin.io.path.copyTo
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.deleteIfExists
@@ -46,11 +48,15 @@ public class Directory(root: Path) : Files {
 
     override suspend fun read(path: String): ByteArray = io { file(path).readBytes() }
 
-    override suspend fun write(path: String, bytes: ByteArray): Unit = io {
+    override suspend fun write(path: String, bytes: ByteArray): Unit = write(path) { it.writeBytes(bytes) }
+
+    override suspend fun write(path: String, from: File): Unit = write(path) { from.toPath().copyTo(it) }
+
+    private suspend fun write(path: String, fill: (Path) -> Unit): Unit = io {
         val target = file(path)
         val part = target.resolveSibling(".${UUID.randomUUID()}.part")
         try {
-            part.writeBytes(bytes)
+            fill(part)
             part.moveTo(target, StandardCopyOption.ATOMIC_MOVE)
         } finally {
             part.deleteIfExists()

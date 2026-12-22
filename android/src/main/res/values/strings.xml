@@ -42,6 +42,11 @@
     <string name="document_gone">This document was moved or deleted somewhere else.</string>
     <string name="document_failed">This document can\'t be shown.</string>
     <string name="document_other_app">This kind of file can\'t be shown here. Open it with another app from the menu.</string>
+    <string name="document_my_version">%s (my changes)</string>
+    <string name="document_changed">“%s” was changed somewhere else. Your version is saved next to it.</string>
+    <string name="document_saved_again">“%s” was deleted somewhere else. Your version is saved as a new document.</string>
+    <string name="document_waiting">Your changes are kept on this phone. They\'re saved once the connection is back.</string>
+    <string name="document_kept">%s Your changes are kept on this phone.</string>
     <string name="document_open_with">Open with another app</string>
     <string name="contact_link">Link contact</string>
     <string name="contact_remove">Remove contact</string>
@@ -225,6 +230,9 @@
     <string name="home_waiting">Waiting to be saved</string>
     <string name="home_waiting_connection">Saves once the connection is back.</string>
     <string name="home_waiting_discard">Throw away</string>
+    <string name="home_change_saving">Saving your changes…</string>
+    <string name="home_change_waiting">Saves your changes once the connection is back.</string>
+    <string name="home_change_discard">Throw away the changes</string>
     <plurals name="home_inbox">
         <item quantity="one">%1$d new scan in %2$s</item>
         <item quantity="other">%1$d new scans in %2$s</item>

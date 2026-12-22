@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,9 +71,9 @@ private fun Rect.dragged(grip: Grip, by: Offset): Rect {
 @Composable
 fun CropTool(model: ToolsModel, frame: Frame) {
     val count = model.sizes.size
-    var page by remember { mutableIntStateOf(0) }
+    var page by rememberSaveable { mutableIntStateOf(0) }
     var area by remember { mutableStateOf(Rect(0.05f, 0.05f, 0.95f, 0.95f)) }
-    var isEveryPage by remember { mutableStateOf(true) }
+    var isEveryPage by rememberSaveable { mutableStateOf(true) }
     val document = model.document
     val preview by
         produceState<ImageBitmap?>(null, page, document) {

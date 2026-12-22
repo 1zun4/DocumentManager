@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -336,8 +337,8 @@ fun ranges(mode: SplitMode, size: Int, starts: Set<Int>, count: Int): List<IntRa
 @Composable
 fun SplitTool(model: ToolsModel, frame: Frame) {
     val count = model.sizes.size
-    var mode by remember { mutableStateOf(SplitMode.EACH) }
-    var size by remember { mutableIntStateOf(2) }
+    var mode by rememberSaveable { mutableStateOf(SplitMode.EACH) }
+    var size by rememberSaveable { mutableIntStateOf(2) }
     var starts by remember(model.document) { mutableStateOf(emptySet<Int>()) }
     val parts = ranges(mode, size, starts, count)
     val one = stringResource(R.string.tools_title_page)

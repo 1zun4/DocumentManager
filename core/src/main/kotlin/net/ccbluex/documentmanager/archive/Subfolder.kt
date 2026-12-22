@@ -1,6 +1,11 @@
 package net.ccbluex.documentmanager.archive
 
-/** @agent claude-opus-5-5 */
+import java.io.File
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class Subfolder(private val files: Files, private val folder: String) : Files {
     override val name: String = folder.substringAfterLast('/')
 
@@ -9,7 +14,11 @@ public class Subfolder(private val files: Files, private val folder: String) : F
 
     override suspend fun read(path: String): ByteArray = files.read(inside(path))
 
+    override suspend fun copy(path: String, to: File): Unit = files.copy(inside(path), to)
+
     override suspend fun write(path: String, bytes: ByteArray): Unit = files.write(inside(path), bytes)
+
+    override suspend fun write(path: String, from: File): Unit = files.write(inside(path), from)
 
     override suspend fun createFolder(path: String): Unit = files.createFolder(inside(path))
 
