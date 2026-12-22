@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-22",
+  "change": "fix(document): edits that are never lost",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 80, "cachedInput": 33891858, "cacheWrite": 80137, "output": 38101 },
+      "usd": 8.18
+    }
+  ]
+}
