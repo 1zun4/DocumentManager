@@ -48,10 +48,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
-import net.ccbluex.documentmanager.home.UndoDelete
 import net.ccbluex.documentmanager.home.DocumentItem
 import net.ccbluex.documentmanager.home.Notice
 import net.ccbluex.documentmanager.home.ProjectItem
+import net.ccbluex.documentmanager.home.UndoDelete
 
 /** @agent claude-opus-5-5 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,6 +76,7 @@ fun ProjectScreen(library: String, path: List<String>, open: (Screen) -> Unit, b
                 model = model,
                 onGroup = { grouping = true },
                 onMove = { moving = true },
+                onShare = { model.share(context) },
                 onTools = { open(Screen.Tools(library, model.selected.toList())) },
                 back = back,
             )
@@ -149,6 +150,7 @@ private fun ProjectBar(
     model: ProjectModel,
     onGroup: () -> Unit,
     onMove: () -> Unit,
+    onShare: () -> Unit,
     onTools: () -> Unit,
     back: () -> Unit,
 ) {
@@ -172,7 +174,7 @@ private fun ProjectBar(
         },
         actions = {
             if (selecting) {
-                IconButton(onClick = model::share) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
+                IconButton(onClick = onShare) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
                 IconButton(onClick = onMove) {
                     Icon(Icons.AutoMirrored.Outlined.DriveFileMove, stringResource(R.string.move_title))
                 }
