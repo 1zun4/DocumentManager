@@ -521,6 +521,21 @@ class LetterTest {
         assertEquals(code.copy(due = LocalDate.of(2027, 1, 3)), filled.payment)
     }
 
+    @Test
+    fun fillsTheGapsOfAPaymentCode() {
+        val code = Payment("Musterwerk", iban, reference = "RG 1")
+        val text =
+            page(
+                "Datum 03.12.2026",
+                "Rechnung",
+                "Zahlbar bis 03.01.2027",
+                "Betrag 119,00 €",
+                "IBAN DE89 3704 0044 0532 0130 00",
+            )
+        val filled = Letter(text, today).fill(Draft(listOf(0), payment = code), emptyList())
+        assertEquals(code.copy(amount = Amount(11900), due = LocalDate.of(2027, 1, 3)), filled.payment)
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = ["", " ", "\n\n", "-", "€", "Betrag", "Datum", "DE", "31.02.2026", "99.99.9999", "bis", "·   ·"]

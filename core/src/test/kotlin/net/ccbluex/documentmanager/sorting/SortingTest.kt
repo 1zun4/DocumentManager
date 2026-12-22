@@ -177,6 +177,21 @@ class SortingTest {
     }
 
     @Test
+    fun `takes the amount from the letter when the payment code has none`() = runBlocking {
+        val model = FakeModel {
+            """{"documents": [{"pages": [1], "project": null, "type": null, "date": null, "sender": "Telekom",
+                "title": "Rechnung", "payment": {"recipient": "Telekom", "iban": "DE89370400440532013000", "bic": null,
+                "amount": "54,95", "currency": "EUR", "reference": "Kunde 1", "due": "2027-01-15"}}]}"""
+        }
+        val letter = Page("Telekom\nSumme 54,95 EUR", PaymentCode.parse(giroCode.replace("EUR54.95", "")))
+        val proposal = Sorting(null, model).sort(listOf(letter), catalog, LocalDate.of(2026, 12, 21))
+        val payment = proposal.drafts.single().payment
+        assertEquals(Amount(5495), payment?.amount)
+        assertEquals("RG 9988", payment?.reference)
+        assertEquals(LocalDate.of(2027, 1, 15), payment?.due)
+    }
+
+    @Test
     fun `returns one document when nothing is configured`() = runBlocking {
         val proposal = Sorting(null, null).sort(pages, catalog, LocalDate.of(2026, 12, 21))
         assertEquals(listOf(0, 1, 2), proposal.drafts.single().pages)

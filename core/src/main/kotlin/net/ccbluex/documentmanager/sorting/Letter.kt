@@ -87,16 +87,14 @@ public class Letter(private val text: String, private val today: LocalDate) {
             type = type,
             title = draft.title.ifBlank { earlier.title ?: Subject(this).title(date, type, sender).orEmpty() },
             payment =
-                draft.payment?.let(::dated) ?: payment?.takeUnless { isSorted }?.let { earlier.completed(it, sender) },
+                draft.payment?.let { known -> known.filledFrom(payment?.takeIf { it.iban == known.iban }) }
+                    ?: payment?.takeUnless { isSorted }?.let { earlier.completed(it, sender) },
             deadline = deadline,
         )
     }
 
     private fun folders(library: List<Document>): Set<List<String>> =
         library.map { it.project }.toSet().flatMap { path -> path.indices.map { path.take(it + 1) } }.toSet()
-
-    private fun dated(known: Payment): Payment =
-        known.copy(due = known.due ?: payment?.takeIf { it.iban == known.iban }?.due)
 
     private fun issued(): LocalDate? {
         val all = plain.indices.flatMap { index -> PrintedDate.all(plain[index]).map { index to it } }
