@@ -197,7 +197,7 @@ private fun LazyListScope.notices(model: ReviewModel) {
             Note(pluralStringResource(R.plurals.review_cut, count, count), R.string.undo, model::uncut)
         }
     }
-    if (model.suggested.size > 1 && model.items.size != model.cuts.sumOf { it.parts.size }) {
+    if (model.isGuess) {
         item {
             if (model.isSplit) {
                 val count = model.items.size

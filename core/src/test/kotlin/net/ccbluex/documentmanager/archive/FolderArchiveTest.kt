@@ -118,4 +118,21 @@ class FolderArchiveTest {
         assertNull(details.payment?.iban)
         assertEquals(LocalDate.of(2027, 1, 15), details.payment?.due)
     }
+
+    @Test
+    fun `takes a title from a file name that says something`() {
+        assertEquals("Rechnung HK-2026-1873", Details.title("Rechnung_HK-2026-1873.pdf"))
+        assertEquals("Gehaltsabrechnung Dezember", Details.title("Gehaltsabrechnung  Dezember.pdf"))
+        val meaningless =
+            listOf(
+                "Scan_20261222_0014.pdf",
+                "document (3).pdf",
+                "IMG-20261201.pdf",
+                "0f8a6d9c-1e2b-4c3d.pdf",
+                "Unbenannt.pdf",
+                "17.pdf",
+                "1".repeat(200) + ".pdf",
+            )
+        assertEquals(meaningless.map { "" }, meaningless.map(Details::title))
+    }
 }
