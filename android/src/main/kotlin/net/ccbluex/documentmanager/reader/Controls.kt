@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.ScreenLockRotation
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -47,16 +48,28 @@ import androidx.compose.ui.text.input.ImeAction
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.theme.figures
 
-/** @agent claude-opus-5-5 */
+/** @agent claude-opus-5-6 */
 @Composable
 fun ReaderMenuItems(state: ReaderState, onDismiss: () -> Unit) {
+    val isReady = state.document != null
+    Entry(R.string.reader_search, Icons.Outlined.Search, onDismiss, isEnabled = isReady) { state.startSearch() }
+    Entry(R.string.reader_sign, Icons.Outlined.Draw, onDismiss, isEnabled = isReady) { state.sheet = Sheet.Signature }
+    Entry(R.string.reader_options, Icons.Outlined.Tune, onDismiss) { state.sheet = Sheet.Options }
+}
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+@Composable
+internal fun ReadingOptions(state: ReaderState, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val isReady = state.document != null
     val isDark = state.darkPages ?: isSystemInDarkTheme()
-    Entry(R.string.reader_search, Icons.Outlined.Search, onDismiss, isEnabled = isReady) { state.startSearch() }
     Entry(R.string.reader_go_to_page, Icons.Outlined.Numbers, onDismiss, isEnabled = isReady) {
         state.sheet = Sheet.GoTo
     }
+    Entry(R.string.reader_share_page, Icons.Outlined.Share, onDismiss, isEnabled = isReady) { state.share(context) }
     if (state.outline.isNotEmpty()) {
         Entry(R.string.reader_contents, Icons.AutoMirrored.Outlined.Toc, onDismiss) { state.sheet = Sheet.Contents }
     }
@@ -81,9 +94,6 @@ fun ReaderMenuItems(state: ReaderState, onDismiss: () -> Unit) {
         state.isAutoScrolling = !state.isAutoScrolling
     }
     Entry(R.string.reader_brightness, Icons.Outlined.BrightnessMedium, onDismiss) { state.isAdjustingBrightness = true }
-    HorizontalDivider()
-    Entry(R.string.reader_sign, Icons.Outlined.Draw, onDismiss, isEnabled = isReady) { state.sheet = Sheet.Signature }
-    Entry(R.string.reader_share_page, Icons.Outlined.Share, onDismiss, isEnabled = isReady) { state.share(context) }
     HorizontalDivider()
     Entry(R.string.reader_lock_rotation, Icons.Outlined.ScreenLockRotation, onDismiss, state.isRotationLocked) {
         state.isRotationLocked = !state.isRotationLocked

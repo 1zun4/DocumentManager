@@ -4,12 +4,15 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
@@ -18,9 +21,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -44,6 +49,9 @@ internal sealed interface Sheet {
     /** @agent claude-opus-5-5 */
     data object GoTo : Sheet
 
+    /** @agent claude-opus-5-6 */
+    data object Options : Sheet
+
     /** @agent claude-opus-5-5 */
     data object Style : Sheet
 
@@ -60,6 +68,7 @@ internal fun Sheets(state: ReaderState) {
     when (val sheet = state.sheet) {
         Sheet.Contents -> ContentsSheet(state)
         Sheet.GoTo -> GoToDialog(state)
+        Sheet.Options -> OptionsSheet(state)
         Sheet.Style -> StyleSheet(state)
         Sheet.Signature -> SignaturePad(state.strokes, onDismiss = state::dropSignature, onDone = state::sign)
         is Sheet.Note -> NoteDialog(state, sheet)
@@ -124,6 +133,20 @@ private fun GoToDialog(state: ReaderState) {
         },
         dismissButton = { TextButton(onClick = { state.sheet = null }) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** @agent claude-opus-5-6 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OptionsSheet(state: ReaderState) {
+    ModalBottomSheet(
+        onDismissRequest = { state.sheet = null },
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            ReadingOptions(state) { state.sheet = null }
+        }
+    }
 }
 
 /** @agent claude-opus-5-5 */
