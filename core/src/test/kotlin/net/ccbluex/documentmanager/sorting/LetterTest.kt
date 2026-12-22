@@ -193,7 +193,16 @@ class LetterTest {
         assertEquals("Sternfunk", fill(named, brand).correspondent)
         assertEquals("Sternfunk", fill("Kundennummer: 5512 0098 71\nStörung in Ihrem Gebiet", brand).correspondent)
         assertEquals("Sternfunk", fill("Störung in Ihrem Gebiet\nUSt-IdNr. DE999115511", brand).correspondent)
-        assertEquals("Nordfunk Netzbetrieb", fill(named, listOf(document("Sternfunk"))).correspondent)
+        assertEquals("Nordfunk Netzbetrieb", fill(named).correspondent)
+        assertNull(fill(named, listOf(document("Sternfunk"))).correspondent)
+    }
+
+    @Test
+    fun leavesTheSenderOpenWhenTheAiServiceDid() {
+        val text = page("Sternfunk", "Ihre Rechnung", "Sternfunk · Turmallee 8 · 43020 Oberfeldingen")
+        val sorted = Draft(listOf(0), title = "Rechnung")
+        assertEquals("Sternfunk", fill(text, brand).correspondent)
+        assertNull(letter(text).fill(sorted, brand).correspondent)
     }
 
     @Test
@@ -476,6 +485,22 @@ class LetterTest {
     )
     fun staysSilentAboutSmallPrint(line: String) {
         assertNull(letter("Datum 03.12.2026\n$line").deadline)
+    }
+
+    @Test
+    fun staysOpenWhenTheLetterNamesTwoDueDates() {
+        val reminder =
+            page(
+                "Datum 03.12.2026",
+                "Mahnung",
+                "Fällig am 12.11.2026",
+                "Bitte zahlen Sie bis 17.12.2026",
+                "Betrag 119,00 €",
+                "IBAN DE89 3704 0044 0532 0130 00",
+            )
+        val payment = letter(reminder).payment
+        assertEquals(Amount(11900), payment?.amount)
+        assertNull(payment?.due)
     }
 
     @Test

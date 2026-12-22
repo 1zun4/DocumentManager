@@ -36,7 +36,7 @@ internal class Senders(library: List<Document>) {
         return when {
             traced != null -> traced
             best != null -> best.name.takeIf { !mentions.isEmpty || letter.isReceipt || sight?.isAnchored == true }
-            printed != null -> printed.takeUnless(mentions::isPrinted)
+            printed != null -> printed.takeUnless { mentions.isEmpty && names.isNotEmpty() || mentions.isPrinted(it) }
             else -> common.singleOrNull { it.second.isSure }?.first?.name
         }
     }

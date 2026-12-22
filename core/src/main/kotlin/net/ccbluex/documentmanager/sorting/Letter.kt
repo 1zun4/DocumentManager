@@ -75,7 +75,8 @@ public class Letter(private val text: String, private val today: LocalDate) {
     public fun fill(draft: Draft, library: List<Document>): Draft {
         val date = draft.created ?: date
         val senders = Senders(library)
-        val sender = draft.correspondent ?: senders.of(this)
+        val isSorted = draft.title.isNotBlank()
+        val sender = draft.correspondent ?: if (isSorted) null else senders.of(this)
         val earlier = Precedents(sender?.let(senders::documents).orEmpty(), this, date, folders(library))
         val types = library.mapNotNull { it.details.type }.toSet()
         val type = draft.type ?: earlier.type(types)
@@ -86,8 +87,7 @@ public class Letter(private val text: String, private val today: LocalDate) {
             type = type,
             title = draft.title.ifBlank { earlier.title ?: Subject(this).title(date, type, sender).orEmpty() },
             payment =
-                draft.payment?.let(::dated)
-                    ?: payment?.takeIf { draft.title.isBlank() }?.let { earlier.completed(it, sender) },
+                draft.payment?.let(::dated) ?: payment?.takeUnless { isSorted }?.let { earlier.completed(it, sender) },
             deadline = deadline,
         )
     }
@@ -110,11 +110,10 @@ public class Letter(private val text: String, private val today: LocalDate) {
         val placed = found[Evidence.POSITION].orEmpty()
         val written = found[Evidence.WRITTEN].orEmpty()
         val loose = placed + written + found[Evidence.LOOSE].orEmpty()
-        val head = loose.filter { (index, _) -> places[index] < 10 }
         val only = loose.takeIf { all.distinctBy { it.second.date }.size == 1 }.orEmpty()
         val latest = year.findAll(plain.joinToString("\n")).map { it.value.toInt() }.filter { it <= today.year }
         return sure
-            ?: listOf(placed, written, only, head)
+            ?: listOf(placed, written, only)
                 .firstNotNullOfOrNull { dates -> dates.map { it.second }.distinct().singleOrNull() }
                 ?.takeIf { it.year >= (latest.maxOrNull() ?: it.year) - 1 }
     }

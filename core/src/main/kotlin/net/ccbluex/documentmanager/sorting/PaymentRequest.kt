@@ -92,8 +92,7 @@ internal class PaymentRequest(private val letter: Letter) {
     }
 
     private fun due(): LocalDate? {
-        val labelled = dates { before, _ -> dueLabel.containsMatchIn(before) }
-        val dates = labelled.ifEmpty { dates { before, after -> isDue(before, after) } }
+        val dates = dates { before, after -> dueLabel.containsMatchIn(before) || isDue(before, after) }
         val sent = letter.date
         if (dates.isNotEmpty()) return dates.singleOrNull()?.takeIf { sent == null || it >= sent }
         val days =
