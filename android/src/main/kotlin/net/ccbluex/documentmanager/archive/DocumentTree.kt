@@ -2,6 +2,7 @@ package net.ccbluex.documentmanager.archive
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document as Column
 import java.io.File
@@ -184,13 +185,32 @@ class DocumentTree(context: Context, val uri: Uri) : Files {
         if (name.startsWith(".") && name.endsWith(REPLACED)) name.removePrefix(".").removeSuffix(REPLACED) else null
 
     private fun rename(id: String, from: String?, to: String): String {
-        val renamed =
-            DocumentsContract.renameDocument(resolver, document(id), to) ?: throw IOException("Can't rename to $to")
-        val new = DocumentsContract.getDocumentId(renamed)
-        if (isNamed(new, to)) return new
-        if (from != null) DocumentsContract.renameDocument(resolver, renamed, from)
+        val isTaken = Build.VERSION.SDK_INT == Build.VERSION_CODES.P && isThere(sibling(id, to))
+        val new = if (isTaken) null else renamed(id, to)
+        if (new != null && isNamed(new, to)) return new
+        if (new != null && from != null) renamed(new, from)
         throw FileAlreadyExistsException(to)
     }
+
+    private fun renamed(id: String, name: String): String {
+        val renamed =
+            try {
+                DocumentsContract.renameDocument(resolver, document(id), name)
+            } catch (e: FileNotFoundException) {
+                if (isThere(id) || !isThere(sibling(id, name))) throw e
+                document(sibling(id, name))
+            }
+        return DocumentsContract.getDocumentId(renamed ?: throw IOException("Can't rename to $name"))
+    }
+
+    private fun sibling(id: String, name: String): String = id.dropLastWhile { it != '/' && it != ':' } + name
+
+    private fun isThere(id: String): Boolean =
+        try {
+            displayName(id) != null
+        } catch (_: IllegalArgumentException) {
+            false
+        }
 
     private fun carry(id: String, folder: String, target: String): String {
         val moved = DocumentsContract.moveDocument(resolver, document(id), document(folder), document(target))
