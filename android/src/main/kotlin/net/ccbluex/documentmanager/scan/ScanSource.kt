@@ -28,7 +28,10 @@ import androidx.compose.ui.unit.dp
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.ServiceException
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 fun ScanSource(
     onScanned: (List<String>) -> Unit,
@@ -37,7 +40,7 @@ fun ScanSource(
     onStart: () -> Unit = {},
     button: @Composable (onClick: () -> Unit) -> Unit,
 ) {
-    val camera = rememberScanner(onScanned)
+    val camera = rememberScanner(onScanned, onPhoto = onPrinted)
     LaunchedEffect(start) {
         if (start) {
             onStart()
