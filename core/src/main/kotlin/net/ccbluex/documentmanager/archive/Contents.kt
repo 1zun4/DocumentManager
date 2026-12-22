@@ -24,7 +24,11 @@ public data class Document(
     val size: Long = 0,
     val modified: Long = 0,
     val deleted: Long? = null,
+    val revision: String? = null,
 ) {
+    public val path: String
+        get() = (project + name).joinToString("/")
+
     public val title: String
         get() = details.title.ifBlank { name.substringBeforeLast('.') }
 
@@ -67,12 +71,16 @@ public data class Project(val path: List<String>, val count: Int, val heading: S
         get() = path.joinToString(" / ")
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Serializable
 public data class Contents(
     val documents: List<Document> = emptyList(),
     val folders: List<List<String>> = emptyList(),
     val headings: Map<String, String> = emptyMap(),
+    val absent: List<Document> = emptyList(),
 ) {
     public val projects: List<Project> by lazy {
         val counts =
@@ -120,7 +128,8 @@ public data class Contents(
     public fun documents(project: List<String>): List<Document> =
         documents.filter { it.project == project }.sortedByDescending { it.date }
 
-    public fun document(id: String): Document? = documents.firstOrNull { it.id == id }
+    public fun document(id: String): Document? =
+        documents.firstOrNull { it.id == id } ?: documents.firstOrNull { it.path == id }
 
     public fun copyOf(fingerprint: Long, text: String): Document? {
         val marks = marks(text)

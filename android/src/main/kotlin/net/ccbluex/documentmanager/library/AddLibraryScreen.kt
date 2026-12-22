@@ -53,6 +53,7 @@ import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.paperless.Paperless
 import net.ccbluex.documentmanager.settings.Library
@@ -272,11 +273,15 @@ private suspend fun paperless(app: App, address: String, user: String, secret: S
 /** @agent claude-opus-5-5 */
 private fun id(): String = UUID.randomUUID().toString()
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 fun describe(app: App, e: Exception): String =
     when {
         e is ServiceException && e.isRejectedKey -> app.getString(R.string.setup_wrong_login)
         e is UnknownHostException || e is ConnectException -> app.getString(R.string.setup_unreachable)
+        e is DocumentGoneException -> app.getString(R.string.document_gone)
         e is FileNotFoundException -> app.getString(R.string.library_missing_folder)
         else -> app.getString(R.string.library_unavailable)
     }

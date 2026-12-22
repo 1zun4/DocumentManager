@@ -35,14 +35,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
 import java.time.LocalDate
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.library.describe
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditScreen(library: String, id: String, back: () -> Unit) {
@@ -69,8 +75,11 @@ fun EditScreen(library: String, id: String, back: () -> Unit) {
                             scope.launch {
                                 problem =
                                     try {
-                                        val updated = shelf.update(document, change = form::details)
-                                        if (form.project != updated.project) shelf.move(updated, form.project)
+                                        withContext(NonCancellable) {
+                                            val updated = shelf.update(document, change = form::details)
+                                            if (form.project != updated.project) shelf.move(updated, form.project)
+                                        }
+                                        ensureActive()
                                         back()
                                         null
                                     } catch (e: IOException) {

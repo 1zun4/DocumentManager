@@ -7,9 +7,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Document
@@ -57,13 +59,13 @@ class ProjectModel(private val app: App, library: String, val path: List<String>
 
     fun move(project: List<String>) = attempt {
         val shelf = shelf ?: return@attempt
-        chosen().forEach { shelf.move(it, project) }
+        withContext(NonCancellable) { chosen().forEach { shelf.move(it, project) } }
         clear()
     }
 
     fun delete() = attempt {
         val shelf = shelf ?: return@attempt
-        chosen().forEach { shelf.delete(it) }
+        withContext(NonCancellable) { chosen().forEach { shelf.delete(it) } }
         clear()
     }
 

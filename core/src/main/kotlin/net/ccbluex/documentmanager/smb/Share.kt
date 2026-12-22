@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.EnumSet
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,7 +26,10 @@ import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Entry
 import net.ccbluex.documentmanager.archive.Files
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class Share(
     private val host: String,
     private val share: String,
@@ -74,7 +78,7 @@ public class Share(
         access(path) { disk ->
             disk
                 .openFile(
-                    path.replace(Regex("[^/]+$")) { ".${it.value}.part" },
+                    path.replace(Regex("[^/]+$"), ".${UUID.randomUUID()}.part"),
                     EnumSet.of(AccessMask.GENERIC_WRITE, AccessMask.DELETE),
                     null,
                     SMB2ShareAccess.ALL,

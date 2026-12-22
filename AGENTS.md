@@ -7,7 +7,7 @@ Android app: capture with the phone camera or an eSCL scanner, sort with AI, fil
 Follow dependency direction strictly; `core` never imports Android or UI code.
 
 - `core` (Kotlin/JVM, shared with desktop and iOS later)
-  - `archive/`: `Archive` is one library. `FolderArchive` works on any `Files` (`webdav/WebDav`, `smb/Share`, `Directory`, `Subfolder`, Android's `DocumentTree`): projects are subfolders, details live in `.document-manager.json` at its root, deletes go to `.trash/` for 30 days, file names `YYYY-MM-DD Sender - Title.pdf`
+  - `archive/`: `Archive` is one library. `FolderArchive` works on any `Files` (`webdav/WebDav`, `smb/Share`, `Directory`, `Subfolder`, Android's `DocumentTree`): projects are subfolders, details live in one `.document-manager/<key>.json` per document (`Register`), deleted files and earlier versions in `.trash/` for 30 days, file names `YYYY-MM-DD Sender - Title.pdf`. `Index` only takes over libraries of 0.1.0
   - `paperless/`: API client, custom fields (payment, contact, paid, reminder), `PaperlessArchive` with projects as nested tags
   - `scan/`: eSCL client, JPEG-to-PDF writer, OCR page model with printed page numbers, `Raster` (receipt regions, page fingerprints)
   - `payment/`: IBAN, amounts, GiroCode (EPC069-12), BezahlCode, e-invoices (CII and UBL)
@@ -46,7 +46,9 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 - `androidx.pdf` 1.0.0-beta01: `PdfView` can stay blank until the first scroll (the reader nudges its size once after the first page layout), draws no underline annotations (the reader draws them) and needs Android 11 plus a current system PDF module for forms. `PdfRenderer` draws no annotations at all; the engine flattens them into a copy before rasterising.
 - Paperless can't replace a file: a changed PDF (tools, reader edits, added pages) uploads a new document and trashes the old one, so the id changes. Screens that hold an id follow it (`DocumentModel.key`, `PdfTools.moved`); reader edits are saved 2 s after the last change to keep uploads rare.
 - pdfbox-android knows only Gray and RGB; Make smaller and Black and white skip ICC, indexed and CMYK pictures.
-- Saving writes a hidden `.<name>.part` file and renames it, so folder sync apps never pick up half a PDF. The index is written the same way (`.document-manager.json.new`). Never write into the folder another way.
+- Folder libraries: `Document.id` is the key of the details file and survives renames and moves; a file nobody edited has a key derived from its path. Use `Document.path` for the file.
+- Every change in `FolderArchive` writes the details file first, with the new `path` and the old one in `from`, then moves the file (`place`), so a stop in between loses nothing; `linked` matches files and details again on load. `StoppedTest` stops at every write; extend it with every new change.
+- `Files.write` goes through a hidden part file with a random name and `Files.move` never overwrites. Never write into the folder another way. Phone storage can't replace in one step: `DocumentTree` moves the old file aside as `.<name>.dm-replaced`, and `list` puts it back.
 - R8 full mode strips ML Kit's `ComponentRegistrar` constructors and smbj's `@Handler` event methods; keep the rules in `android/proguard-rules.pro`.
 - pdfbox-android brings `bcprov-jdk15to18`, smbj `bcprov-jdk18on`; the first is excluded in `android/build.gradle.kts`.
 - WebDAV: Apache answers a folder URL without trailing slash with 301, and OkHttp turns the redirected MOVE/DELETE into a GET; `WebDav` looks the type up first.
@@ -54,7 +56,7 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 - `targetSdk = 37` needs `ACCESS_LOCAL_NETWORK` for LAN servers and scanners; raise both together.
 - The camera scanner needs Google Play services (an emulator image with the Play Store has them); text recognition and barcodes are built in and must keep working without. For the scanner, start the emulator with `-camera-back imagefile:<png>` and swap that file to scan another page.
 - Debug builds are `net.ccbluex.documentmanager.debug` and install next to the released app. Shortcut targets take no placeholders, so `src/debug/res/xml/shortcuts.xml` repeats the launcher shortcut; change both.
-- Instrumented tests (`android/src/androidTest`) run with `ANDROID_SERIAL=<emulator> ./gradlew :android:connectedDebugAndroidTest`.
+- Instrumented tests (`android/src/androidTest`) run with `ANDROID_SERIAL=<emulator> ./gradlew :android:connectedDebugAndroidTest`. `DocumentTreeTest` skips unless the debug app has the phone folder `Documents/Contract` as a library.
 
 ## Code Rules
 

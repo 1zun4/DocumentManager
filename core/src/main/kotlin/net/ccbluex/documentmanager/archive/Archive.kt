@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.archive
 
+import java.io.FileNotFoundException
 import java.util.UUID
 
 /**
@@ -41,3 +42,6 @@ public interface Archive {
 
     public suspend fun search(query: String, contents: Contents): List<Document> = contents.search(query)
 }
+
+/** @agent claude-opus-5-6 */
+public class DocumentGoneException(path: String) : FileNotFoundException(path)

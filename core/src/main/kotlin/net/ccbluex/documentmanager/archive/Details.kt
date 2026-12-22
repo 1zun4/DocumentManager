@@ -3,9 +3,7 @@ package net.ccbluex.documentmanager.archive
 import java.time.LocalDate
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import net.ccbluex.documentmanager.DateSerializer
-import net.ccbluex.documentmanager.json
 import net.ccbluex.documentmanager.payment.Payment
 
 /** @agent claude-opus-5-5 */
@@ -28,9 +26,6 @@ public data class Details(
         val name = "${created ?: date} ${words.joinToString(" - ").ifEmpty { "Scan" }}"
         return name.take(120).trimEnd() + ".pdf"
     }
-
-    private fun clean(text: String): String =
-        text.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), " ").replace(Regex("""\s+"""), " ").trim().trimEnd('.')
 
     public companion object {
         private val meaningless =
@@ -74,23 +69,5 @@ public data class Details(
 public data class Reminder(@Serializable(with = DateSerializer::class) val date: LocalDate?, val note: String = "")
 
 /** @agent claude-opus-5-5 */
-@Serializable public data class Trashed(val path: String, val details: Details = Details(), val deleted: Long = 0)
-
-/** @agent claude-opus-5-5 */
-@Serializable
-public data class Index(
-    val documents: Map<String, Details> = emptyMap(),
-    val headings: Map<String, String> = emptyMap(),
-    val trash: Map<String, Trashed> = emptyMap(),
-) {
-    public val text: String
-        get() = format.encodeToString(serializer(), this)
-
-    public companion object {
-        public const val NAME: String = ".document-manager.json"
-
-        private val format = Json(json) { prettyPrint = true }
-
-        public fun parse(text: String): Index = format.decodeFromString(serializer(), text)
-    }
-}
+internal fun clean(text: String): String =
+    text.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), " ").replace(Regex("""\s+"""), " ").trim().trimEnd('.')

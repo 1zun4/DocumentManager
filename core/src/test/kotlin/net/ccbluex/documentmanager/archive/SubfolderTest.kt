@@ -16,7 +16,7 @@ class SubfolderTest {
         val saved = archive.save(listOf("Steuer"), Details(title = "Quittung"), byteArrayOf(2))
         assertEquals(listOf("Steuer"), saved.project)
         assertEquals(listOf(saved.id), archive.load().documents.map { it.id })
-        assertContentEquals(byteArrayOf(2), share.read("Scans/Belege/${saved.id}"))
+        assertContentEquals(byteArrayOf(2), share.read("Scans/Belege/${saved.path}"))
         assertEquals("Belege", Subfolder(share, "Scans/Belege").name)
     }
 }
