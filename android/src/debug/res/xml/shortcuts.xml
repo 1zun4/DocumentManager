@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="scan"
+        android:shortcutShortLabel="@string/scan">
+        <intent
+            android:action="net.ccbluex.documentmanager.SCAN"
+            android:targetClass="net.ccbluex.documentmanager.MainActivity"
+            android:targetPackage="net.ccbluex.documentmanager.debug" />
+    </shortcut>
+</shortcuts>
