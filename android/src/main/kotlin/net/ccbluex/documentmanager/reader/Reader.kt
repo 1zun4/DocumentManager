@@ -126,7 +126,12 @@ private fun Pages(state: ReaderState, dark: Boolean, modifier: Modifier) {
     AndroidView(
         factory = { context ->
             TapFrame(context).apply {
-                addView(PdfView(context).apply { id = viewId })
+                addView(
+                    PdfView(context).apply {
+                        id = viewId
+                        fastScrollPageIndicatorMarginEnd = -resources.displayMetrics.widthPixels
+                    }
+                )
                 reader = state
             }
         },
@@ -231,19 +236,22 @@ internal fun AutoScroll(state: ReaderState, isRunning: Boolean, scroll: (Int) ->
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun PageIndicator(state: ReaderState) {
-    var isIdle by remember { mutableStateOf(true) }
+    var isMoving by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
         state.motion.collectLatest {
-            isIdle = false
-            delay(2000)
-            isIdle = true
+            isMoving = true
+            delay(1500)
+            isMoving = false
         }
     }
     AnimatedVisibility(
-        visible = state.pageCount > 0 && (isIdle || state.isTextMode),
+        visible = state.pageCount > 1 && (isMoving || state.isTextMode),
         enter = fadeIn(),
         exit = fadeOut(),
     ) {

@@ -2,4 +2,6 @@
 <resources>
     <color name="surface">#FAF9F6</color>
     <color name="launcher_background">#F3F1EB</color>
+    <color name="scroll_thumb">#E6E4DE</color>
+    <color name="scroll_arrows">#575852</color>
 </resources>

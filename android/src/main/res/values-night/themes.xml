@@ -2,5 +2,7 @@
 <resources>
     <style name="Theme.DocumentManager" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/surface</item>
+        <item name="colorSurfaceContainerHigh">@color/scroll_thumb</item>
+        <item name="colorOnSurfaceVariant">@color/scroll_arrows</item>
     </style>
 </resources>
