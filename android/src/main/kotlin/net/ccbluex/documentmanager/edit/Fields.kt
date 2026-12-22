@@ -336,14 +336,17 @@ private fun CurrencyDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val all = remember {
         Currency.getAvailableCurrencies()
             .filter { it.defaultFractionDigits >= 0 }
-            .associate { it.currencyCode to "${it.currencyCode} · ${it.displayName}" }
+            .associate { "${it.currencyCode} · ${it.displayName}" to it.currencyCode }
     }
-    val code = name.trim().take(3).uppercase().takeIf { all[it] == name || it == name.trim().uppercase() && it in all }
+    val code = name.trim().uppercase().takeIf { it in all.values }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.payment_currency)) },
         text = {
-            SuggestField(stringResource(R.string.payment_currency_name), name, all.values.sorted()) { name = it }
+            SuggestField(stringResource(R.string.payment_currency_name), name, all.keys.sorted()) { text ->
+                name = text
+                all[text]?.let(onPick)
+            }
         },
         confirmButton = {
             TextButton(onClick = { code?.let(onPick) }, enabled = code != null) { Text(stringResource(R.string.done)) }

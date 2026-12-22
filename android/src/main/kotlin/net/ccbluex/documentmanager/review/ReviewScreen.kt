@@ -440,7 +440,11 @@ private fun SaveBar(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit
                 )
             }
             if (!model.isPaymentValid) {
-                Text(stringResource(R.string.review_payment_typo), color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(R.string.review_payment_typo),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
             Button(
                 onClick = ::save,
