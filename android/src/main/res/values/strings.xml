@@ -187,6 +187,29 @@
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
     </plurals>
+    <string name="select_all">Select all</string>
+    <string name="share_zip">One Zip file with an overview</string>
+    <string name="share_save">Save Zip file…</string>
+    <string name="share_files">Separate files</string>
+    <string name="selection_fetching">Getting the documents…</string>
+    <string name="selection_saving">Saving…</string>
+    <string name="selection_saved">The Zip file is saved in %s.</string>
+    <string name="selection_not_saved">The Zip file couldn\'t be saved in %s. Try another place.</string>
+    <string name="selection_moving">Moving…</string>
+    <string name="selection_deleting">Deleting…</string>
+    <string name="selection_progress">%1$d of %2$d</string>
+    <plurals name="selection_missing">
+        <item quantity="one">%d document couldn\'t be fetched</item>
+        <item quantity="other">%d documents couldn\'t be fetched</item>
+    </plurals>
+    <plurals name="selection_leave_out">
+        <item quantity="one">Leave it out</item>
+        <item quantity="other">Leave them out</item>
+    </plurals>
+    <string name="overview">Overview</string>
+    <string name="overview_paid_on">Paid on</string>
+    <string name="overview_file">File</string>
+    <string name="overview_total">Total</string>
     <plurals name="deleted">
         <item quantity="one">Deleted %d document</item>
         <item quantity="other">Deleted %d documents</item>

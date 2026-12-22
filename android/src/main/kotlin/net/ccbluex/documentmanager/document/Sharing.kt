@@ -2,17 +2,25 @@ package net.ccbluex.documentmanager.document
 
 import android.content.ClipData
 import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.MainActivity
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.archive.fill
 import net.ccbluex.documentmanager.scan.isPdf
 
 /**
@@ -32,17 +40,97 @@ private suspend fun named(document: Document, file: File): File =
     }
 
 /** @agent claude-opus-5-6 */
-private fun provided(context: Context, file: File): Uri =
+fun provided(context: Context, file: File): Uri =
     FileProvider.getUriForFile(context, "${context.packageName}.files", file)
 
 /** @agent claude-opus-5-6 */
-suspend fun handOut(context: Context, name: String, write: (File) -> Unit): Uri {
+suspend fun handOut(context: Context, name: String, write: suspend (File) -> Unit): Uri =
+    provided(context, prepared(context, name, write))
+
+/** @agent claude-opus-5-6 */
+suspend fun prepared(context: Context, name: String, write: suspend (File) -> Unit): File {
     val file = File(context.cacheDir, "shared/${UUID.randomUUID()}/$name")
     withContext(Dispatchers.IO) {
         file.parentFile?.mkdirs()
-        write(file)
+        var isWritten = false
+        try {
+            write(file)
+            isWritten = true
+        } finally {
+            if (!isWritten) file.parentFile?.deleteRecursively()
+        }
     }
-    return provided(context, file)
+    return file
+}
+
+/** @agent claude-opus-5-6 */
+suspend fun save(context: Context, file: File, place: Uri?): Boolean =
+    withContext(Dispatchers.IO) {
+        try {
+            place != null && copy(file, context.contentResolver, place)
+        } finally {
+            file.parentFile?.deleteRecursively()
+        }
+    }
+
+/** @agent claude-opus-5-6 */
+private fun CoroutineScope.copy(file: File, resolver: ContentResolver, place: Uri): Boolean {
+    var isOurs = false
+    var isSaved = false
+    try {
+        isOurs = isEmpty(resolver, place)
+        file.inputStream().use { from ->
+            val target = open(resolver, place, isOurs) ?: return false
+            isOurs = true
+            target.fill { to ->
+                val buffer = ByteArray(64 * 1024)
+                generateSequence { from.read(buffer).takeIf { it >= 0 } }
+                    .forEach { count ->
+                        ensureActive()
+                        to.write(buffer, 0, count)
+                    }
+            }
+        }
+        ensureActive()
+        isSaved = true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {} finally {
+        if (isOurs && !isSaved) discard(resolver, place)
+    }
+    return isSaved
+}
+
+/** @agent claude-opus-5-6 */
+private fun open(resolver: ContentResolver, place: Uri, isNew: Boolean): ParcelFileDescriptor? =
+    try {
+        resolver.openFileDescriptor(place, "wt")
+    } catch (e: Exception) {
+        if (isNew) resolver.openFileDescriptor(place, "w") else throw e
+    }
+
+/** @agent claude-opus-5-6 */
+private fun discard(resolver: ContentResolver, place: Uri) {
+    try {
+        DocumentsContract.deleteDocument(resolver, place)
+    } catch (_: Exception) {}
+}
+
+/** @agent claude-opus-5-6 */
+private fun isEmpty(resolver: ContentResolver, place: Uri): Boolean =
+    resolver.query(place, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        cursor.moveToFirst() && !cursor.isNull(0) && cursor.getLong(0) == 0L
+    } ?: false
+
+/** @agent claude-opus-5-6 */
+fun placeName(context: Context, place: Uri): String {
+    val authority = place.authority.orEmpty()
+    val isPhone = authority == "com.android.externalstorage.documents"
+    val folder =
+        if (isPhone) DocumentsContract.getDocumentId(place).substringAfter(':').substringBeforeLast('/', "") else ""
+    val packages = context.packageManager
+    val provider = packages.resolveContentProvider(authority, 0)
+    return folder.ifEmpty { provider?.loadLabel(packages)?.toString() ?: authority }
 }
 
 /** @agent claude-opus-5-6 */

@@ -2,8 +2,6 @@ package net.ccbluex.documentmanager.pdf
 
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import java.io.ByteArrayInputStream
-import java.util.zip.ZipInputStream
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -65,15 +63,5 @@ class TextTest {
         val old = lines(listOf("a\nb\nc", "d\ne"))
         val new = lines(listOf("a\nB\nc", "d\ne\nf"))
         assertEquals(listOf(Change(0, listOf("b"), listOf("B")), Change(1, emptyList(), listOf("f"))), diff(old, new))
-    }
-
-    @Test
-    fun zipsFiles() = runBlocking {
-        val zip = engine.zip(mapOf("a.pdf" to sample(pages = 1), "b.txt" to "hi".toByteArray()))
-        val names =
-            ZipInputStream(ByteArrayInputStream(zip)).use { input ->
-                generateSequence { input.nextEntry?.name }.toList()
-            }
-        assertEquals(listOf("a.pdf", "b.txt"), names)
     }
 }

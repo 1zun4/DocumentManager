@@ -22,17 +22,16 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Filter
 import net.ccbluex.documentmanager.archive.Results
 import net.ccbluex.documentmanager.archive.search
-import net.ccbluex.documentmanager.library.LibraryModel
 import net.ccbluex.documentmanager.library.describe
-import net.ccbluex.documentmanager.payment.contents
+import net.ccbluex.documentmanager.selection.SelectionModel
 
 /** @agent claude-opus-5-6 */
 @OptIn(ExperimentalCoroutinesApi::class)
-class SearchModel(app: App, library: String) : LibraryModel(app, library) {
-    private val contents = shelf.filterNotNull().flatMapLatest(app::contents).filterNotNull()
+class SearchModel(app: App, library: String) : SelectionModel(app, library) {
     private val words = MutableStateFlow("")
     private val filter = MutableStateFlow(Filter())
 
@@ -45,12 +44,24 @@ class SearchModel(app: App, library: String) : LibraryModel(app, library) {
     val results: StateFlow<Results?> =
         words
             .flatMapLatest { words ->
-                combine(contents, filter, found(words)) { contents, filter, found ->
+                combine(contents.filterNotNull(), filter, found(words)) { contents, filter, found ->
                     contents.search(words, filter, found)
                 }
             }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    override val label: String
+        get() {
+            val chosen = filter.value.run { listOfNotNull(year?.toString(), sender, type, project?.last()) }
+            return (chosen + words.value)
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+                .ifEmpty { app.getString(R.string.home_title) }
+        }
+
+    override val documents: List<Document>
+        get() = results.value?.documents.orEmpty()
 
     fun search(words: String, filter: Filter) {
         this.words.value = words.trim()

@@ -63,7 +63,6 @@ import net.ccbluex.documentmanager.pdf.setMetadata
 import net.ccbluex.documentmanager.pdf.text
 import net.ccbluex.documentmanager.pdf.toImages
 import net.ccbluex.documentmanager.pdf.watermark
-import net.ccbluex.documentmanager.pdf.zip
 
 /** @agent claude-opus-5-5 */
 @Composable
@@ -78,7 +77,6 @@ fun OptionsTool(model: ToolsModel, tool: Tool, frame: Frame) {
         Tool.METADATA -> MetadataTool(model, frame)
         Tool.TO_IMAGES -> ImagesTool(model, frame)
         Tool.OVERVIEW -> OverviewTool(model, frame)
-        Tool.ZIP -> ZipTool(model, frame)
         else -> PlainTool(model, tool, frame)
     }
 }
@@ -495,21 +493,6 @@ private fun OverviewTool(model: ToolsModel, frame: Frame) {
             Text(stringResource(R.string.tools_overview_columns), style = MaterialTheme.typography.labelLarge)
             Segments(listOf(2 to "2", 3 to "3", 4 to "4"), columns) { columns = it }
         }
-    }
-}
-
-/** @agent claude-opus-5-5 */
-@Composable
-private fun ZipTool(model: ToolsModel, frame: Frame) {
-    val name = stringResource(R.string.tools_zip_name)
-    val documents = model.documents
-    val files = fileNames(documents)
-    val action =
-        Action(stringResource(R.string.tools_zip_action)) {
-            model.run { Outcome.Files(mapOf(fileName(name, "zip") to zip(files))) }
-        }
-    ToolPage(model, frame, action) {
-        Form { files.keys.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) } }
     }
 }
 

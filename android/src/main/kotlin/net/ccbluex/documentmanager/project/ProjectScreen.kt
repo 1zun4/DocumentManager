@@ -1,6 +1,5 @@
 package net.ccbluex.documentmanager.project
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -12,13 +11,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.Label
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,7 +34,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -54,36 +47,34 @@ import net.ccbluex.documentmanager.home.Notice
 import net.ccbluex.documentmanager.home.ProjectItem
 import net.ccbluex.documentmanager.home.UndoDelete
 import net.ccbluex.documentmanager.library.Messages
+import net.ccbluex.documentmanager.selection.SelectionBar
+import net.ccbluex.documentmanager.selection.SelectionWork
 
-/** @agent claude-opus-5-5 */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 fun ProjectScreen(library: String, path: List<String>, open: (Screen) -> Unit, back: () -> Unit) {
-    val context = LocalContext.current
-    val app = context.app
+    val app = LocalContext.current.app
     val model = viewModel(key = "project-$library-${path.joinToString("/")}") { ProjectModel(app, library, path) }
     val contents by model.contents.collectAsStateWithLifecycle()
     val shelf by model.shelf.collectAsStateWithLifecycle()
     val project = contents?.project(path)
-    val selecting = model.selected.isNotEmpty()
     var grouping by rememberSaveable { mutableStateOf(false) }
-    var moving by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
-    BackHandler(selecting) { model.clear() }
     shelf?.let { UndoDelete(it, snackbar) }
     Messages(model, snackbar)
+    SelectionWork(model)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            ProjectBar(
-                model = model,
-                onGroup = { grouping = true },
-                onMove = { moving = true },
-                onShare = { model.share(context) },
-                onTools = { open(Screen.Tools(library, model.selected.toList())) },
-                back = back,
-            )
+            if (model.selected.isEmpty()) {
+                ProjectBar(model, onGroup = { grouping = true }, back = back)
+            } else {
+                SelectionBar(model, library, path, open)
+            }
         },
     ) { padding ->
         ProjectList(model, library, path, open, Modifier.padding(padding))
@@ -98,17 +89,6 @@ fun ProjectScreen(library: String, path: List<String>, open: (Screen) -> Unit, b
             grouping = false
             model.group(heading)
         }
-    }
-    if (moving) {
-        MoveDialog(
-            projects = contents?.projects.orEmpty(),
-            current = path,
-            onMove = { target ->
-                moving = false
-                model.move(target)
-            },
-            onDismiss = { moving = false },
-        )
     }
 }
 
@@ -150,42 +130,15 @@ private fun HeadingDialog(current: String?, headings: List<String>, onDismiss: (
 /** @agent claude-opus-5-5 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProjectBar(
-    model: ProjectModel,
-    onGroup: () -> Unit,
-    onMove: () -> Unit,
-    onShare: () -> Unit,
-    onTools: () -> Unit,
-    back: () -> Unit,
-) {
+private fun ProjectBar(model: ProjectModel, onGroup: () -> Unit, back: () -> Unit) {
     val shelf by model.shelf.collectAsStateWithLifecycle()
-    val selecting = model.selected.isNotEmpty()
     TopAppBar(
-        title = {
-            Text(
-                if (selecting) {
-                    pluralStringResource(R.plurals.selected, model.selected.size, model.selected.size)
-                } else {
-                    model.path.last()
-                }
-            )
-        },
+        title = { Text(model.path.last()) },
         navigationIcon = {
-            if (selecting) {
-                IconButton(onClick = model::clear) { Icon(Icons.Outlined.Close, stringResource(R.string.cancel)) }
-            } else {
-                IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
-            }
+            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
         },
         actions = {
-            if (selecting) {
-                IconButton(onClick = onShare) { Icon(Icons.Outlined.Share, stringResource(R.string.share)) }
-                IconButton(onClick = onMove) {
-                    Icon(Icons.AutoMirrored.Outlined.DriveFileMove, stringResource(R.string.move_title))
-                }
-                IconButton(onClick = onTools) { Icon(Icons.Outlined.Build, stringResource(R.string.tools)) }
-                IconButton(onClick = model::delete) { Icon(Icons.Outlined.Delete, stringResource(R.string.delete)) }
-            } else if (model.path.size == 1 && shelf?.archive?.canGroup == true) {
+            if (model.path.size == 1 && shelf?.archive?.canGroup == true) {
                 IconButton(onClick = onGroup) {
                     Icon(Icons.AutoMirrored.Outlined.Label, stringResource(R.string.project_heading))
                 }

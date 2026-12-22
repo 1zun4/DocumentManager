@@ -60,8 +60,6 @@
     <string name="tools_print_summary">Send it to a printer</string>
     <string name="tools_merge">Combine</string>
     <string name="tools_merge_summary">Put these documents into one PDF</string>
-    <string name="tools_zip">Zip file</string>
-    <string name="tools_zip_summary">Pack these documents into one file to send</string>
     <string name="tools_compare">Compare</string>
     <string name="tools_compare_summary">Show what changed between two versions</string>
 
@@ -207,8 +205,6 @@
 
     <string name="tools_merge_hint">Drag the documents into the order you want.</string>
     <string name="tools_merge_action">Combine</string>
-    <string name="tools_zip_action">Make zip file</string>
-    <string name="tools_zip_name">Documents</string>
     <string name="tools_compare_older">Older version</string>
     <string name="tools_compare_newer">Newer version</string>
     <string name="tools_compare_swap">Swap</string>
