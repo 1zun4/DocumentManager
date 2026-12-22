@@ -18,6 +18,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
+import java.net.UnknownHostException
 import java.util.EnumSet
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -181,6 +182,7 @@ public class Share(
     }
 
     private fun connect(): DiskShare {
+        if (port !in 1..65535) throw UnknownHostException("$host:$port")
         client.close()
         val session =
             client.connect(host, port).authenticate(AuthenticationContext(user, password.toCharArray(), domain))

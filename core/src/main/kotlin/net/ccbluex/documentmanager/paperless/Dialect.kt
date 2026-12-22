@@ -6,7 +6,9 @@ import okhttp3.Request
 import okhttp3.Response
 
 /** @agent claude-opus-5-6 */
-internal class Dialect(private val token: String) : Interceptor {
+internal class Dialect(token: String) : Interceptor {
+    private val token = token.filter { it in '!'..'~' }
+
     @Volatile private var version = 10
 
     @Volatile private var release: Pair<Int, Int>? = null

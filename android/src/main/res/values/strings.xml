@@ -304,6 +304,7 @@
     <string name="refused_too_large">This document is too large for the server.</string>
     <string name="refused_not_allowed">Your account on the server isn\'t allowed to do this.</string>
     <string name="refused_full">The server has no space left.</string>
+    <string name="refused_address">Paperless isn\'t set up for this address: use the one that works in your browser, or add this one to PAPERLESS_ALLOWED_HOSTS.</string>
     <string name="library_missing_folder">This folder doesn\'t exist.</string>
     <string name="setup_address">Address</string>
     <string name="setup_username">User name</string>
@@ -313,6 +314,7 @@
     <string name="setup_use_token">Use a token instead</string>
     <string name="setup_use_login">Use user name and password</string>
     <string name="setup_unreachable">Nothing answers at this address.</string>
+    <string name="setup_readable">Without https, others can read your password and documents on the way.</string>
     <string name="setup_wrong_login">User name or password is wrong.</string>
     <string name="smb_address">NAS or computer name</string>
     <string name="smb_share">Share</string>

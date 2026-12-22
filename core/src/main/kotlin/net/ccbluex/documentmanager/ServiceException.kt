@@ -8,6 +8,7 @@ public enum class Refusal {
     TOO_LARGE,
     NOT_ALLOWED,
     FULL,
+    ADDRESS,
     OTHER;
 
     public companion object {

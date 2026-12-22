@@ -17,9 +17,9 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Entry
 import net.ccbluex.documentmanager.archive.Files
+import net.ccbluex.documentmanager.webAddress
 import okhttp3.Credentials
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -34,7 +34,7 @@ import org.xml.sax.SAXException
  * @agent claude-opus-5-6
  */
 public class WebDav(address: String, user: String, password: String, private val client: OkHttpClient) : Files {
-    private val root = (address.trim().trimEnd('/') + "/").toHttpUrl()
+    private val root = webAddress(address)
     private val credentials = Credentials.basic(user, password, Charsets.UTF_8)
 
     override val name: String = root.pathSegments.lastOrNull { it.isNotEmpty() } ?: root.host

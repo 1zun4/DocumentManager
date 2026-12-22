@@ -16,6 +16,7 @@ import net.ccbluex.documentmanager.archive.Original
 import net.ccbluex.documentmanager.call
 import net.ccbluex.documentmanager.json
 import net.ccbluex.documentmanager.retrofit
+import net.ccbluex.documentmanager.webAddress
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -239,7 +240,7 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
         }
 
     private fun refusal(e: HttpException): Refusal? =
-        Refusal.of(e.code()).takeUnless { it == Refusal.NOT_ALLOWED && !e.isFromPaperless }
+        address(e) ?: Refusal.of(e.code()).takeUnless { it == Refusal.NOT_ALLOWED && !e.isFromPaperless }
 
     private val HttpException.isFromPaperless: Boolean
         get() = response()?.headers()?.get("X-Version") != null
@@ -248,19 +249,20 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
         private const val SERVICE = "Paperless"
 
         public suspend fun signIn(address: String, username: String, password: String, client: OkHttpClient): String =
-            call(SERVICE) {
+            call(SERVICE, ::address) {
                 try {
                     retrofit(baseUrl(address), client).create<Api>().token(username, password).token
                 } catch (e: HttpException) {
-                    if (e.code() == 400) throw ServiceException(SERVICE, 401, "Wrong user name or password", e)
-                    throw e
+                    if (e.code() != 400 || address(e) != null) throw e
+                    throw ServiceException(SERVICE, 401, "Wrong user name or password", e)
                 }
             }
 
-        public fun baseUrl(address: String): String {
-            val trimmed = address.trim().trimEnd('/')
-            val withScheme = if ("://" in trimmed) trimmed else "https://$trimmed"
-            return "$withScheme/"
+        private fun address(e: HttpException): Refusal? {
+            val isPage = e.response()?.headers()?.get("Content-Type").orEmpty().startsWith("text/html")
+            return Refusal.ADDRESS.takeIf { e.code() == 400 && isPage }
         }
+
+        public fun baseUrl(address: String): String = webAddress(address).toString()
     }
 }
