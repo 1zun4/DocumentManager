@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-22",
+  "change": "fix(review): payment codes without an amount",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 82, "cachedInput": 8806731, "cacheWrite": 292760, "output": 56998 },
+      "usd": 5.24
+    }
+  ]
+}
