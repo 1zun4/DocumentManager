@@ -33,7 +33,7 @@ internal class Line(val a: Double, val b: Double, private val c: Double) {
 }
 
 /** @agent claude-opus-5-6 */
-internal class Edges(colors: List<Raster>) {
+internal class Edges(private val colors: List<Raster>) {
     private val width = colors.first().width
     private val height = colors.first().height
     private val strength = FloatArray(width * height)
@@ -52,6 +52,7 @@ internal class Edges(colors: List<Raster>) {
         val votes = Votes()
         for (pixel in pixels) {
             isLoose[pixel] = true
+            level(pixel)
             votes.add(pixel, 1)
         }
         lines = generateSequence { next(votes) }.take(80).toList()
@@ -81,6 +82,38 @@ internal class Edges(colors: List<Raster>) {
         val ahead = down[pixel].roundToInt() * width + across[pixel].roundToInt()
         return strength[pixel] >= strength[pixel + ahead] && strength[pixel] > strength[pixel - ahead]
     }
+
+    private fun level(pixel: Int) {
+        if (pixel % width !in 5 until width - 5 || pixel / width !in 5 until height - 5) return
+        var steepest = 0f
+        for (color in colors) {
+            var dx = 0f
+            var dy = 0f
+            for (v in -5..5) {
+                for (u in -5..5) {
+                    if (u * u + v * v > 27) continue
+                    val level = color.level(pixel + v * width + u)
+                    dx += u * level
+                    dy += v * level
+                }
+            }
+            val size = sqrt(dx * dx + dy * dy)
+            if (size <= steepest) continue
+            steepest = size
+            across[pixel] = dx / size
+            down[pixel] = dy / size
+        }
+    }
+
+    fun rims(gray: Raster, paper: Int, ground: Int): List<Point> =
+        pixels
+            .filter {
+                val step = (down[it] * 3).roundToInt() * width + (across[it] * 3).roundToInt()
+                val bright = gray.level((it + step).coerceIn(strength.indices))
+                val dark = gray.level((it - step).coerceIn(strength.indices))
+                max(bright, dark) * 2 > paper + ground && abs(bright - dark) * 2 >= paper - ground
+            }
+            .map(::point)
 
     private fun next(votes: Votes): Line? {
         val line =

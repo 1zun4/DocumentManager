@@ -186,7 +186,6 @@ public class Photo(private val width: Int, private val height: Int, private val 
     private fun leavesPaper(sides: List<Line>, region: Region): Boolean {
         val inside = IntArray(256)
         val around = IntArray(256)
-        val outside = IntArray(256)
         val (a, b, c, d) = sides
         for (row in region.top until region.bottom step 2) {
             for (column in region.left until region.right step 2) {
@@ -195,12 +194,14 @@ public class Photo(private val width: Int, private val height: Int, private val 
                 val away = max(max(a.away(x, y), b.away(x, y)), max(c.away(x, y), d.away(x, y)))
                 val level = gray.level(row * width + column)
                 if (away < -6) inside[level]++
-                if (away > 4) outside[level]++
                 if (away > 6 && away < 90) around[level]++
             }
         }
-        val limit = (percentile(inside, 0.9) + percentile(around, 0.5)) / 2
-        return around.sum() == 0 || (limit + 1..255).sumOf { outside[it] } > 3
+        if (around.sum() == 0) return true
+        return edges.rims(gray, percentile(inside, 0.9), percentile(around, 0.5)).count { rim ->
+            val isHere = rim.x > region.left && rim.y > region.top && rim.x < region.right && rim.y < region.bottom
+            isHere && sides.any { it.away(rim) > 6 }
+        } > 10
     }
 
     /** @agent claude-opus-5-6 */
