@@ -185,6 +185,7 @@
     <string name="untitled">Ohne Titel</string>
     <string name="more">Mehr</string>
     <string name="share">Teilen</string>
+    <string name="share_black_out">Vorher schwärzen</string>
     <string name="print">Drucken</string>
     <string name="delete">Löschen</string>
     <string name="details">Details</string>

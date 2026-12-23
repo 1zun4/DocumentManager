@@ -59,13 +59,17 @@ class UnreadableImageException(cause: Throwable? = null) : PdfException(cause)
 /** @agent claude-opus-5-5 */
 class RecognitionUnavailableException(cause: Throwable? = null) : PdfException(cause)
 
-/** @agent claude-opus-5-5 */
+internal val storage: MemoryUsageSetting = MemoryUsageSetting.setupMixed(16_000_000)
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 internal fun load(pdf: ByteArray, password: String = ""): PDDocument =
-    opened(password) { PDDocument.load(pdf, password) }
+    opened(password) { PDDocument.load(pdf, password, null, null, storage) }
 
 /** @agent claude-opus-5-6 */
-internal fun load(pdf: File): PDDocument =
-    opened("") { PDDocument.load(pdf, "", MemoryUsageSetting.setupMixed(16_000_000)) }
+internal fun load(pdf: File): PDDocument = opened("") { PDDocument.load(pdf, "", storage) }
 
 /** @agent claude-opus-5-5 */
 private inline fun opened(password: String, open: () -> PDDocument): PDDocument =

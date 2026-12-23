@@ -39,6 +39,8 @@
     <string name="tools_remove_comments_summary">Entfernt Markierungen, Notizen und Kommentare</string>
     <string name="tools_repair">Reparieren</string>
     <string name="tools_repair_summary">Baut eine Datei neu auf, die andere Apps nicht öffnen</string>
+    <string name="tools_blackout">Schwärzen</string>
+    <string name="tools_blackout_summary">Verdecke, was andere nicht sehen müssen, und teile eine Kopie</string>
     <string name="tools_protect">Passwort setzen</string>
     <string name="tools_protect_summary">Nur wer das Passwort kennt, kann es öffnen</string>
     <string name="tools_change_password">Passwort ändern</string>
@@ -131,6 +133,7 @@
     <string name="tools_title_dark">%s (dunkel)</string>
     <string name="tools_title_overview">%s (Übersicht)</string>
     <string name="tools_title_combined">%s (zusammengefügt)</string>
+    <string name="tools_title_blackout">%s (geschwärzt)</string>
 
     <string name="tools_crop_all">Alle Seiten</string>
     <string name="tools_crop_one">Nur diese Seite</string>
@@ -176,6 +179,22 @@
     <string name="tools_flatten_action">Festschreiben</string>
     <string name="tools_remove_comments_hint">Links und Formularfelder bleiben.</string>
     <string name="tools_repair_action">Reparieren</string>
+    <string name="tools_blackout_hint">Zieh über das, was andere nicht sehen sollen. Tipp auf ein Feld, um es zu entfernen. Zoome mit zwei Fingern.</string>
+    <string name="tools_blackout_again">Auch an anderen Stellen</string>
+    <string name="tools_blackout_again_text">Diese Wörter sind woanders im Dokument noch lesbar.</string>
+    <plurals name="tools_blackout_pages">
+        <item quantity="one">Seite %s</item>
+        <item quantity="other">Seiten %s</item>
+    </plurals>
+    <string name="tools_blackout_too">Auch schwärzen</string>
+    <string name="tools_blackout_leave">So lassen</string>
+    <string name="tools_blackout_discard">Diese Kopie verwerfen?</string>
+    <string name="tools_blackout_done">Die Kopie enthält nur, was du siehst. Das Original bleibt, wie es ist.</string>
+    <string name="tools_copy_open">Die Kopie lässt sich ohne Passwort öffnen.</string>
+    <plurals name="tools_blackout_boxes">
+        <item quantity="one">Seite %1$d, %2$d schwarzes Feld</item>
+        <item quantity="other">Seite %1$d, %2$d schwarze Felder</item>
+    </plurals>
 
     <string name="tools_sanitize_details">Titel, Autor und die App, aus der es stammt</string>
     <string name="tools_sanitize_attachments">Angehängte Dateien</string>

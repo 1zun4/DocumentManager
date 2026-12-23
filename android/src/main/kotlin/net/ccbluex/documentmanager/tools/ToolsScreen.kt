@@ -25,7 +25,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,7 +41,10 @@ import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.pdf.print
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 fun ToolsScreen(
     pdf: ByteArray,
@@ -46,8 +54,10 @@ fun ToolsScreen(
     start: Tool? = null,
 ) {
     val app = LocalContext.current.applicationContext as Application
-    val model = viewModel { ToolsModel(app, listOf(TitledPdf(title, pdf))).apply { tool = start } }
+    var last by rememberSaveable { mutableStateOf(start) }
+    val model = viewModel { ToolsModel(app, listOf(TitledPdf(title, pdf))).apply { tool = last } }
     val tool = model.tool
+    LaunchedEffect(tool) { last = tool }
     val leave = {
         model.reset()
         if (start == null) model.tool = null else onClose()
@@ -64,8 +74,7 @@ fun ToolsScreen(
                     onBack = leave,
                     onResult = { result ->
                         onResult(result)
-                        model.reset()
-                        if (start == null) model.tool = null
+                        if (tool !in Tool.forOthers || result !is ToolResult.Share) leave()
                     },
                 )
             ToolHost(model, tool, frame)
@@ -73,7 +82,10 @@ fun ToolsScreen(
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 fun ToolHost(model: ToolsModel, tool: Tool, frame: Frame) {
     when (tool) {
@@ -83,6 +95,7 @@ fun ToolHost(model: ToolsModel, tool: Tool, frame: Frame) {
         Tool.SPLIT -> SplitTool(model, frame)
         Tool.CROP -> CropTool(model, frame)
         Tool.SIGN -> SignTool(model, frame)
+        Tool.BLACK_OUT -> BlackoutTool(model, frame)
         Tool.MERGE -> MergeTool(model, frame)
         Tool.COMPARE -> CompareTool(model, frame)
         else -> OptionsTool(model, tool, frame)

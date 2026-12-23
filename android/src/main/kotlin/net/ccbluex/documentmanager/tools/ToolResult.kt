@@ -1,7 +1,12 @@
 package net.ccbluex.documentmanager.tools
 
-/** @agent claude-opus-5-5 */
-class TitledPdf(val title: String, val pdf: ByteArray)
+import net.ccbluex.documentmanager.sorting.Secrets
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+class TitledPdf(val title: String, val pdf: ByteArray, val secrets: Secrets? = null)
 
 /** @agent claude-opus-5-5 */
 sealed interface ToolResult {

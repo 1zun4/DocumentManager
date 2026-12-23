@@ -7,6 +7,7 @@ import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.common.PDNameTreeNode
@@ -21,6 +22,9 @@ import kotlin.math.max
 import kotlin.time.TimeMark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -161,30 +165,38 @@ internal suspend fun Pdf.recognize(
     pdf: ByteArray,
     pages: List<Int>,
     onProgress: (Float) -> Unit,
-): Map<Int, Recognition> {
-    if (pages.isEmpty()) return emptyMap()
-    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    try {
-        return withContext(Dispatchers.IO) {
-            renderer(pdf) { renderer ->
-                pages.withIndex().associate { (done, index) ->
-                    ensureActive()
-                    val bitmap = renderer.bitmap(index) { it * 3 }
-                    val text =
-                        try {
-                            recognizer.process(InputImage.fromBitmap(bitmap, 0)).await()
-                        } catch (e: MlKitException) {
-                            throw RecognitionUnavailableException(e)
-                        }
-                    onProgress((done + 1f) / pages.size)
-                    (index to Recognition(bitmap.width, text.lines)).also { bitmap.recycle() }
-                }
-            }
-        }
-    } finally {
-        recognizer.close()
+): Map<Int, Recognition> = buildMap {
+    recognized(pdf, pages).collect { (page, recognition) ->
+        put(page, recognition)
+        onProgress(size.toFloat() / pages.size)
     }
 }
+
+/** @agent claude-opus-5-6 */
+internal fun Pdf.recognized(pdf: ByteArray, pages: List<Int>): Flow<Pair<Int, Recognition>> = flow {
+    if (pages.isEmpty()) return@flow
+    recognizer().use { recognizer ->
+        renderer(pdf) { renderer ->
+            pages.forEach { index ->
+                val bitmap = renderer.bitmap(index) { it * 3 }
+                emit(index to recognizer.read(bitmap))
+                bitmap.recycle()
+            }
+        }
+    }
+}
+    .flowOn(Dispatchers.IO)
+
+/** @agent claude-opus-5-6 */
+internal fun recognizer(): TextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+/** @agent claude-opus-5-6 */
+internal suspend fun TextRecognizer.read(bitmap: Bitmap): Recognition =
+    try {
+        Recognition(bitmap.width, process(InputImage.fromBitmap(bitmap, 0)).await().lines)
+    } catch (e: MlKitException) {
+        throw RecognitionUnavailableException(e)
+    }
 
 /** @agent claude-opus-5-6 */
 val Text.lines: List<TextLine>

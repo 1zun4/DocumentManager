@@ -24,8 +24,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +54,11 @@ val Context.hasScreenLock: Boolean
     get() = getSystemService<KeyguardManager>()?.isDeviceSecure == true
 
 /** @agent claude-opus-5-6 */
+val LocalIsClosed: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
+
+/** @agent claude-opus-5-6 */
 @Composable
-fun Lockable(lock: Lock, content: @Composable (isClosed: Boolean) -> Unit) {
+fun Lockable(lock: Lock, content: @Composable () -> Unit) {
     val activity = LocalActivity.current ?: return
     val settings = activity.app.current.collectAsStateWithLifecycle().value ?: return
     val isLocked = settings.isLocked && activity.hasScreenLock
@@ -65,7 +71,7 @@ fun Lockable(lock: Lock, content: @Composable (isClosed: Boolean) -> Unit) {
     }
     LaunchedEffect(isLocked) { activity.hideInRecents(isLocked) }
     LaunchedEffect(isClosed) { if (!isClosed) activity.showWindows(true) }
-    if (wasOpen || !isClosed) content(isClosed)
+    if (wasOpen || !isClosed) CompositionLocalProvider(LocalIsClosed provides isClosed, content)
     if (isClosed) LockScreen(lock) { activity.moveTaskToBack(true) }
 }
 

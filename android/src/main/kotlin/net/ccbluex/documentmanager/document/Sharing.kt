@@ -1,14 +1,18 @@
 package net.ccbluex.documentmanager.document
 
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.service.chooser.ChooserAction
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.UUID
@@ -18,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.MainActivity
+import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.archive.fill
@@ -140,8 +145,11 @@ suspend fun Shelf.original(context: Context, document: Document): Uri? {
     return handOut(context, File(original.name).name.ifBlank { document.name }) { it.writeBytes(original.bytes) }
 }
 
-/** @agent claude-opus-5-5 */
-fun share(context: Context, uris: List<Uri>, title: String? = null) {
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+fun share(context: Context, uris: List<Uri>, title: String? = null, blackOut: Intent? = null) {
     if (uris.isEmpty()) return
     val types = uris.map { context.contentResolver.getType(it) ?: "application/pdf" }.distinct()
     val intent =
@@ -155,7 +163,20 @@ fun share(context: Context, uris: List<Uri>, title: String? = null) {
         ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     title?.let { intent.putExtra(Intent.EXTRA_SUBJECT, it) }
-    context.startActivity(Intent.createChooser(intent, null))
+    val chooser = Intent.createChooser(intent, null)
+    if (blackOut != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val open =
+            PendingIntent.getActivity(
+                context,
+                0,
+                blackOut,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        val icon = Icon.createWithResource(context, R.drawable.ic_black_out)
+        val action = ChooserAction.Builder(icon, context.getString(R.string.share_black_out), open).build()
+        chooser.putExtra(Intent.EXTRA_CHOOSER_CUSTOM_ACTIONS, arrayOf(action))
+    }
+    context.startActivity(chooser)
 }
 
 /** @agent claude-opus-5-5 */

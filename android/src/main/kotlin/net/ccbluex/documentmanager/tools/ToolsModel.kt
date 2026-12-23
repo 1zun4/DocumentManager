@@ -5,8 +5,10 @@ import android.util.SizeF
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
@@ -15,6 +17,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectIndexed
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.pdf.Change
@@ -27,6 +30,10 @@ import net.ccbluex.documentmanager.pdf.WrongPasswordException
 import net.ccbluex.documentmanager.pdf.pages
 import net.ccbluex.documentmanager.pdf.protect
 import net.ccbluex.documentmanager.pdf.unlock
+import net.ccbluex.documentmanager.pdf.words
+import net.ccbluex.documentmanager.scan.PlacedWord
+import net.ccbluex.documentmanager.scan.Recurrence
+import net.ccbluex.documentmanager.sorting.Secrets
 
 /** @agent claude-opus-5-5 */
 enum class Lock {
@@ -54,7 +61,12 @@ sealed interface Work {
 /** @agent claude-opus-5-5 */
 sealed interface Outcome {
     /** @agent claude-opus-5-5 */
-    class Document(val pdf: ByteArray, val newTitle: String? = null, val summary: String? = null) : Outcome {
+    class Document(
+        val pdf: ByteArray,
+        val newTitle: String? = null,
+        val summary: String? = null,
+        val secrets: Secrets? = null,
+    ) : Outcome {
         internal var open: ByteArray = pdf
         internal var password: String? = null
     }
@@ -73,9 +85,15 @@ sealed interface Outcome {
 
     /** @agent claude-opus-5-5 */
     class Note(@StringRes val text: Int) : Outcome
+
+    /** @agent claude-opus-5-6 */
+    class Recurrences(val found: List<Recurrence>) : Outcome
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class ToolsModel(app: Application, documents: List<TitledPdf>) : ViewModel() {
     val pdf = Pdf(app)
 
@@ -94,10 +112,13 @@ class ToolsModel(app: Application, documents: List<TitledPdf>) : ViewModel() {
 
     val thumbnails = mutableStateListOf<ImageBitmap?>()
 
+    val words = mutableStateMapOf<Int, List<PlacedWord>>()
+
     var password by mutableStateOf<String?>(null)
         private set
 
     private var job: Job? = null
+    private var reading: Job? = null
     private var again: () -> Unit = {}
 
     val document: ByteArray
@@ -171,6 +192,23 @@ class ToolsModel(app: Application, documents: List<TitledPdf>) : ViewModel() {
         load()
     }
 
+    fun read(first: Int) {
+        reading?.cancel()
+        val unread = sizes.indices.filter { it !in words }.sortedBy { (it - first).mod(sizes.size) }
+        if (unread.isEmpty()) return
+        reading = viewModelScope.launch {
+            try {
+                pdf.words(document, unread).collect { (page, read) -> words[page] = read }
+            } catch (_: IOException) {} catch (_: OutOfMemoryError) {}
+            unread.filter { it !in words }.forEach { words[it] = emptyList() }
+        }
+    }
+
+    suspend fun awaitWords(onProgress: (Float) -> Unit): Map<Int, List<PlacedWord>> {
+        snapshotFlow { words.size.toFloat() / sizes.size }.takeWhile { it < 1 }.collect { onProgress(it) }
+        return words.toMap()
+    }
+
     private suspend fun locked(outcome: Outcome, key: String): Outcome =
         when (outcome) {
             is Outcome.Document ->
@@ -185,6 +223,8 @@ class ToolsModel(app: Application, documents: List<TitledPdf>) : ViewModel() {
 
     private fun load() {
         thumbnails.clear()
+        reading?.cancel()
+        words.clear()
         viewModelScope.launch {
             try {
                 sizes = pdf.pageSizes(document)
