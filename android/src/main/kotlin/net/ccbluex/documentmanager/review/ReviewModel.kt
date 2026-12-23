@@ -430,7 +430,25 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
         items = items.filterIndexed { i, _ -> i != index }
     }
 
-    fun choose(id: String) = change { it.copy(library = id) }
+    fun choose(id: String) {
+        val earlier = shelf
+        change { it.copy(library = id) }
+        if (earlier == null || earlier.library.id == id) return
+        viewModelScope.launch { working.withLock { lookUp(earlier) } }
+    }
+
+    private suspend fun lookUp(earlier: Shelf) {
+        val chosen = shelf ?: return
+        if (chosen.contents.value == null) chosen.refresh()
+        val found = items.associate { item ->
+            item.key to listOf(earlier, chosen).map { prefill(Item.of(filled(Draft(item.pages), it))) }
+        }
+        val suggested = review.suggested.associateBy { it.key }
+        items = items.map { item ->
+            val (before, now) = found[item.key] ?: return@map item
+            item.lookedUp(before, now, suggested[item.key])
+        }
+    }
 
     private suspend fun read() {
         val offset = recognized.size
@@ -501,7 +519,7 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
         return if (pages.isEmpty()) items else items.dropLast(1) + last.copy(pages = pages)
     }
 
-    private suspend fun filled(draft: Draft): Draft {
+    private suspend fun filled(draft: Draft, shelf: Shelf? = this.shelf): Draft {
         val library = shelf?.contents?.value?.documents.orEmpty()
         val filled =
             withContext(Dispatchers.Default) {

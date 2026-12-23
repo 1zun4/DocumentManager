@@ -29,6 +29,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Details
+import net.ccbluex.documentmanager.archive.Directory
+import net.ccbluex.documentmanager.archive.FolderArchive
 import net.ccbluex.documentmanager.archive.Pending
 import net.ccbluex.documentmanager.pdf.ScannedPage
 import net.ccbluex.documentmanager.pdf.append
@@ -172,6 +174,42 @@ class ReviewModelTest {
         assertEquals(emptyList(), again.unread)
         assertEquals(listOf((0..7).toList()), again.items.map { it.pages })
         assertEquals(8, File(app.reviews.folder(id), Reviews.PAGES).list()?.size)
+    }
+
+    private suspend fun library(name: String, vararg projects: String): Library {
+        val folder = File(scratch, name).apply { mkdirs() }
+        val library = Library("test-${UUID.randomUUID()}", name, Location.WebDav("http://localhost:1", "", ""))
+        app.settings.updateData { it.copy(libraries = it.libraries + library) }
+        val shelf = app.shelves().first { it.library.id == library.id }
+        shelf.connect(library, FolderArchive(Directory(folder.toPath())))
+        val pdf = File(scratch, "a.pdf").apply { writeText("a") }
+        projects.forEach { project ->
+            val bill = Details("Stromrechnung", correspondent = "Stadtwerke Musterstadt", type = "Rechnung")
+            shelf.save(listOf(project), bill, pdf, UUID.randomUUID().toString())
+        }
+        app.shelves.first { shelves -> shelves.any { it.library.id == library.id } }
+        return library
+    }
+
+    @Test
+    fun looksAgainInAnotherLibraryAndLeavesWhatWasTyped() = runBlocking {
+        val libraries = listOf(library("Leer"), library("Haushalt", "Wohnung"))
+        try {
+            val scan = Arrival(letter("Stadtwerke Musterstadt Stromrechnung").path, isPage = true)
+            val id = app.reviews.start(Review(libraries[0].id, arrivals = listOf(scan))).also { ids += it }
+            val model = opened(id)
+            ready(model)
+            assertEquals(null, model.items.single().project)
+            withContext(Dispatchers.Main) {
+                model.update(0) { it.copy(title = "Mein Strom") }
+                model.choose(libraries[1].id)
+            }
+            withTimeout(20_000) { while (model.items.single().project == null) delay(50) }
+            assertEquals(listOf("Wohnung"), model.items.single().project)
+            assertEquals("Mein Strom", model.items.single().title)
+        } finally {
+            libraries.forEach { app.remove(it) }
+        }
     }
 
     private suspend fun savedAgain(pending: Pending, edit: (ReviewModel) -> Unit): Pending {

@@ -96,6 +96,15 @@ data class Item(
     val isPrintedOrder: Boolean
         get() = printed != null && pages == printed
 
+    fun lookedUp(before: Item, now: Item, suggested: Item?): Item =
+        copy(
+            title = if (title == before.title) now.title else title,
+            project = if (project in setOf(before.project, suggested?.project)) now.project else project,
+            type = if (type == before.type) now.type else type,
+            correspondent = if (correspondent == before.correspondent) now.correspondent else correspondent,
+            transfer = if (transfer == before.transfer) now.transfer else transfer,
+        )
+
     companion object {
         fun of(draft: Draft): Item {
             val pages = draft.pages
