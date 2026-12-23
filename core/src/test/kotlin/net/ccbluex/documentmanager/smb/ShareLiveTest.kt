@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.smb
 
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -9,20 +10,25 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Files
 import net.ccbluex.documentmanager.archive.FilesContract
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /** @agent claude-opus-5-5 */
 class ShareLiveTest : FilesContract() {
-    override fun files(): Files = share(host(), System.getenv("SMB_TEST_PORT")?.toInt() ?: 445)
+    private val port = System.getenv("SMB_TEST_PORT")?.toInt() ?: 445
+
+    override fun files(): Files = share(host(), port)
 
     @Test
     fun `keeps one connection and reconnects once it drops`() =
         runBlocking<Unit> {
-            Proxy(host(), System.getenv("SMB_TEST_PORT")?.toInt() ?: 445).use { proxy ->
+            Proxy(host(), port).use { proxy ->
                 share("127.0.0.1", proxy.port).use { share ->
                     share.list("")
                     share.list("")
@@ -36,20 +42,29 @@ class ShareLiveTest : FilesContract() {
             }
         }
 
+    @Test
+    fun `tells a wrong password from a share that isn't there`() =
+        runBlocking<Unit> {
+            share(host(), port, password = "wrong").use { share ->
+                assertTrue(assertFailsWith<ServiceException> { share.list("") }.isRejectedKey)
+            }
+            share(host(), port, name = "Nirgends").use { share ->
+                assertFailsWith<FileNotFoundException> { share.list("") }
+            }
+        }
+
     private fun host(): String {
         val host = System.getenv("SMB_TEST_HOST")
         assumeTrue(host != null, "SMB_TEST_HOST is not set")
         return checkNotNull(host)
     }
 
-    private fun share(host: String, port: Int) =
-        Share(
-            host = host,
-            share = System.getenv("SMB_TEST_SHARE").orEmpty(),
-            user = System.getenv("SMB_TEST_USER").orEmpty(),
-            password = System.getenv("SMB_TEST_PASSWORD").orEmpty(),
-            port = port,
-        )
+    private fun share(
+        host: String,
+        port: Int,
+        name: String = System.getenv("SMB_TEST_SHARE").orEmpty(),
+        password: String = System.getenv("SMB_TEST_PASSWORD").orEmpty(),
+    ) = Share(host, name, System.getenv("SMB_TEST_USER").orEmpty(), password, port = port)
 }
 
 /** @agent claude-opus-5-5 */

@@ -35,6 +35,7 @@ import net.ccbluex.documentmanager.archive.Notice.About
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.reminder.dismiss
 import net.ccbluex.documentmanager.reminder.post
+import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
 
 /** @agent claude-opus-5-6 */
@@ -89,6 +90,12 @@ data class Settlement(
             manager.pruneWork()
         }
 
+        suspend fun retry(context: Context, library: Library) =
+            waiting(context)
+                .first()
+                .filter { it.library == library.id }
+                .forEach { it.enqueue(context, library.location) }
+
         fun waiting(context: Context): Flow<List<Settlement>> =
             WorkManager.getInstance(context).getWorkInfosByTagFlow(KEY).map { infos ->
                 infos
@@ -130,7 +137,7 @@ class SettlementWorker(context: Context, parameters: WorkerParameters) : Corouti
         } catch (_: FileNotFoundException) {
             failed(settlement)
         } catch (e: IOException) {
-            if (e is ServiceException && e.isRefused) failed(settlement) else Result.retry()
+            if (e is ServiceException && e.isRefused && !e.isRejectedKey) failed(settlement) else Result.retry()
         } catch (e: CancellationException) {
             throw e
         } catch (_: RuntimeException) {

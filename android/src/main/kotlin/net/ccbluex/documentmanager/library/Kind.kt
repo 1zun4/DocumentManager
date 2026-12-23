@@ -28,6 +28,9 @@ enum class Kind(val key: String, val title: Int, val text: Int, val icon: ImageV
     SMB("smb", R.string.kind_smb, R.string.kind_smb_text, Icons.Outlined.Dns),
     WEBDAV("webdav", R.string.kind_webdav, R.string.kind_webdav_text, Icons.Outlined.Cloud);
 
+    val connection: Int
+        get() = if (this == PHONE) R.string.library_folder else R.string.library_connection
+
     companion object {
         fun of(key: String): Kind = entries.firstOrNull { it.key == key } ?: PHONE
     }

@@ -22,9 +22,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.archive.Archive
 import net.ccbluex.documentmanager.archive.Backlog
+import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.FolderArchive
 import net.ccbluex.documentmanager.archive.Notice
@@ -73,9 +76,10 @@ class App : Application() {
     val current: StateFlow<Settings?> by lazy { settings.data.stateIn(scope, SharingStarted.Eagerly, null) }
 
     private val opened = mutableMapOf<String, Shelf>()
+    private val opening = Mutex()
 
     val shelves: StateFlow<List<Shelf>> by lazy {
-        settings.data.map { open(it.libraries) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+        settings.data.map { shelves() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     }
 
     val shelf: StateFlow<Shelf?> by lazy {
@@ -99,7 +103,9 @@ class App : Application() {
 
     val lock: Lock = Lock()
 
-    suspend fun shelves(): List<Shelf> = withContext(Dispatchers.IO) { open(settings.data.first().libraries) }
+    suspend fun shelves(): List<Shelf> = opening.withLock {
+        withContext(Dispatchers.IO) { open(settings.data.first().libraries) }
+    }
 
     suspend fun tell(text: String) =
         withContext(Dispatchers.Main) { Toast.makeText(this@App, text, Toast.LENGTH_LONG).show() }
@@ -130,13 +136,47 @@ class App : Application() {
         forget(this, library.id)
         Settlement.forget(this, library.id)
         shelf?.close()
+        shelf?.join()
         dropCopies()
         val kept = shelves().flatMap { it.copied }.toSet()
         withContext(Dispatchers.IO) {
             val copies = File(cacheDir, "shared").listFiles().orEmpty()
             copies.filterNot { it.name in kept }.forEach { it.deleteRecursively() }
         }
-        if (library.location is Location.Phone) giveBack(library.location)
+        giveBack(library.location)
+    }
+
+    suspend fun change(library: String, change: (Library) -> Library) = settings.updateData { settings ->
+        settings.copy(libraries = settings.libraries.map { if (it.id == library) change(it) else it })
+    }
+
+    suspend fun relocate(library: Library, contents: Contents) {
+        val shelf = shelves().firstOrNull { it.library.id == library.id } ?: return
+        val old = shelf.library.location
+        shelf.pause {
+            change(library.id) { it.copy(location = library.location) }
+            shelves()
+            shelf.show(contents)
+            outbox.retry { it.library == library.id }
+            Settlement.retry(this, library)
+            giveBack(old)
+        }
+    }
+
+    suspend fun replace(library: Library, other: Library) {
+        val shelf = shelves().firstOrNull { it.library.id == library.id } ?: return
+        shelf.pause {
+            settings.updateData { settings ->
+                val changed =
+                    settings.libraries.map {
+                        if (it.id == library.id) it.copy(id = other.id, location = other.location) else it
+                    }
+                settings.copy(changed, current = if (settings.current == library.id) other.id else settings.current)
+            }
+            outbox.move(outbox.items.first().filter { it.library == library.id }.map { it.key }.toSet(), other.id)
+            shelf.close()
+            scope.launch { remove(library) }
+        }
     }
 
     private suspend fun dropCopies() =
@@ -146,17 +186,17 @@ class App : Application() {
             copies.filter { it.name.substringBefore('.') !in known }.forEach { it.delete() }
         }
 
-    private suspend fun giveBack(folder: Location.Phone) {
-        if (settings.data.first().libraries.any { it.location == folder }) return
+    suspend fun giveBack(folder: Location) {
+        if (folder !is Location.Phone || settings.data.first().libraries.any { it.location == folder }) return
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         try {
             contentResolver.releasePersistableUriPermission(folder.uri.toUri(), flags)
         } catch (_: SecurityException) {}
     }
 
-    fun archive(library: Library): Archive? =
+    fun archive(library: Library): Archive =
         when (val location = library.location) {
-            is Location.Phone -> granted(location.uri.toUri())?.let { FolderArchive(DocumentTree(this, it)) }
+            is Location.Phone -> FolderArchive(DocumentTree(this, location.uri.toUri()))
             is Location.WebDav -> FolderArchive(WebDav(location.url, location.user, location.password, http))
             is Location.Smb -> {
                 val share =
@@ -179,13 +219,11 @@ class App : Application() {
         }
 
     @Synchronized
-    private fun open(libraries: List<Library>): List<Shelf> = libraries.mapNotNull { library ->
-        opened[library.id]?.takeIf { it.library == library }
-            ?: archive(library)?.let { Shelf(this, library, it) }?.also { opened[library.id] = it }
-    }
-
-    private fun granted(uri: Uri): Uri? = uri.takeIf {
-        contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+    private fun open(libraries: List<Library>): List<Shelf> = libraries.map { library ->
+        val shelf = opened.getOrPut(library.id) { Shelf(this, library, archive(library)) }
+        val isThere = shelf.library.location == library.location
+        shelf.connect(library, if (isThere) shelf.archive else archive(library))
+        shelf
     }
 
     fun tidy() {

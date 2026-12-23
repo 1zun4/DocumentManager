@@ -67,6 +67,7 @@ class AddressTest {
                 "http://172.31.0.1",
                 "http://10.0.0.2",
                 "http://100.64.0.7",
+                "http://nas.tail1234.ts.net",
                 "http://[fd12:3456::1]:8000",
                 "http://[fe80::1]",
                 "http://[::1]",
@@ -74,5 +75,40 @@ class AddressTest {
                 "http://",
             )
         assertEquals(open, (open + fine).filter(::isReadableByOthers))
+    }
+
+    @Test
+    fun `a stored password only goes where it already went or stays at home`() {
+        val kept =
+            listOf(
+                "https://cloud.example.com/dav" to "https://cloud.example.com/dav",
+                "https://cloud.example.com/dav" to "https://Cloud.Example.com:8443/remote.php",
+                "http://cloud.example.com" to "https://cloud.example.com",
+                "http://nas.tail1234.ts.net" to "https://nas.tail1234.ts.net:5006",
+                "http://192.168.1.20/dav" to "http://192.168.1.34/dav",
+                "https://192.168.1.20" to "http://10.0.0.2:8010",
+                "http://nas" to "http://nas.local:8000",
+                "http://nas.local" to "http://192.168.178.5",
+                "nas" to "nas.fritz.box",
+                "http://[fd12:3456::1]" to "http://[fe80::1]",
+            )
+        val typed =
+            listOf(
+                "http://192.168.1.20" to "https://cloud.example.com",
+                "http://nas" to "https://nas.example.com",
+                "http://nas.local" to "https://nas.local.example.com",
+                "https://cloud.example.com" to "http://192.168.1.20",
+                "https://cloud.example.com" to "https://cloud.example.org",
+                "https://cloud.example.com" to "https://example.com",
+                "https://cloud.example.com" to "https://cloud.example.com@example.org",
+                "https://cloud.example.com" to "http://cloud.example.com",
+                "http://cloud.example.com" to "http://cloud.example.com:8080",
+                "http://192.168.1.20" to "https://nas.tail1234.ts.net",
+                "http://192.168.1.20" to "http://3405803783",
+                "http://192.168.1.20" to "http://203.0.113",
+                "http://192.168.1.20" to "http://my nas",
+                "http://192.168.1.20" to "",
+            )
+        assertEquals(kept, (kept + typed).filter { (old, new) -> canKeepPassword(old, new) })
     }
 }

@@ -3,6 +3,8 @@ package net.ccbluex.documentmanager.home
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +69,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
+import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Document
@@ -83,6 +86,7 @@ import net.ccbluex.documentmanager.payment.Payment
 import net.ccbluex.documentmanager.review.Arrival
 import net.ccbluex.documentmanager.review.Review
 import net.ccbluex.documentmanager.scan.ScanSource
+import net.ccbluex.documentmanager.settings.Location
 import net.ccbluex.documentmanager.theme.figures
 import net.ccbluex.documentmanager.total
 
@@ -142,10 +146,8 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
     ) { padding ->
         val current = shelf
         when {
-            settings == null -> Unit
-            current == null ->
-                Unopened(model, waiting, settings?.libraries.isNullOrEmpty(), open, Modifier.padding(padding))
-            else -> Listing(model, current, waiting, open, Modifier.padding(padding))
+            current != null -> Listing(model, current, waiting, open, Modifier.padding(padding))
+            settings?.libraries?.isEmpty() == true -> Start(model, waiting, open, Modifier.padding(padding))
         }
     }
     waiting.documents
@@ -164,23 +166,11 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
 
 /** @agent claude-opus-5-6 */
 @Composable
-private fun Unopened(
-    model: HomeModel,
-    waiting: Waiting,
-    isNew: Boolean,
-    open: (Screen) -> Unit,
-    modifier: Modifier,
-) {
+private fun Start(model: HomeModel, waiting: Waiting, open: (Screen) -> Unit, modifier: Modifier) {
     LazyColumn(modifier.fillMaxSize()) {
         item(key = "top") { Spacer(Modifier.height(1.dp)) }
         waiting(waiting, null, model, open)
-        item {
-            if (isNew) {
-                Welcome { open(Screen.AddLibrary(it.key)) }
-            } else {
-                Notice(stringResource(R.string.library_lost))
-            }
-        }
+        item { Welcome { open(Screen.AddLibrary(it.key)) } }
     }
 }
 
@@ -205,7 +195,9 @@ private fun Listing(
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = model::refresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
             item(key = "top") { Spacer(Modifier.height(1.dp)) }
-            problem?.let { item { Unreachable(it) { model.startOver(shelf) } } }
+            problem?.let {
+                item { Unreachable(it, shelf, { model.startOver(shelf) }) { open(Screen.SignIn(library)) } }
+            }
             waiting(waiting, shelf, model, open)
             val loaded = contents
             if (loaded == null) {
@@ -230,14 +222,26 @@ private fun Listing(
 }
 
 /** @agent claude-opus-5-6 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Unreachable(problem: Exception, onStartOver: () -> Unit) {
+private fun Unreachable(problem: Exception, shelf: Shelf, onStartOver: () -> Unit, onSignIn: () -> Unit) {
     Notice(describe(LocalContext.current.app, problem))
-    if (problem is DocumentsMissingException) {
-        TextButton(onClick = onStartOver, modifier = Modifier.padding(horizontal = 4.dp)) {
-            Text(stringResource(R.string.library_emptied))
-        }
+    FlowRow {
+        if (problem is DocumentsMissingException) NoticeButton(R.string.library_emptied, onStartOver)
+        val text =
+            when {
+                shelf.library.location is Location.Phone -> R.string.welcome_choose
+                problem is ServiceException && problem.isRejectedKey -> R.string.library_sign_in
+                else -> R.string.library_address
+            }
+        NoticeButton(text, onSignIn)
     }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun NoticeButton(text: Int, onClick: () -> Unit) {
+    TextButton(onClick, Modifier.padding(horizontal = 4.dp)) { Text(stringResource(text)) }
 }
 
 /** @agent claude-opus-5-6 */

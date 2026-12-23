@@ -31,6 +31,8 @@ import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.archive.Hold
 import net.ccbluex.documentmanager.archive.Pending
 import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.archive.isHeld
+import net.ccbluex.documentmanager.archive.needsUser
 import net.ccbluex.documentmanager.review.Review
 
 /** @agent claude-opus-5-6 */
@@ -85,7 +87,7 @@ fun LazyListScope.waiting(waiting: Waiting, shelf: Shelf?, model: HomeModel, ope
                 val library = waiting.libraries[document.library].takeIf { document.library != shelf?.library?.id }
                 Text(
                     listOfNotNull(library, document.status(waiting)).joinToString(" · "),
-                    color = if (document.hold == Hold.REFUSED) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    color = if (document.needsUser) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
             },
         ) {
@@ -170,10 +172,6 @@ private fun Pending.status(waiting: Waiting): String {
         }
     return error.takeUnless { waiting.isStranded(this) } ?: stringResource(text)
 }
-
-/** @agent claude-opus-5-6 */
-private val Pending.isHeld: Boolean
-    get() = hold == Hold.CONNECTION || hold == Hold.REFUSED
 
 /** @agent claude-opus-5-6 */
 private val Pending.fate: Int

@@ -1,6 +1,5 @@
 package net.ccbluex.documentmanager.settings
 
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +46,8 @@ import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.library.KindDialog
-import net.ccbluex.documentmanager.library.icon
+import net.ccbluex.documentmanager.library.kind
+import net.ccbluex.documentmanager.library.summary
 import net.ccbluex.documentmanager.lock.hasScreenLock
 import net.ccbluex.documentmanager.payment.BankChooser
 import net.ccbluex.documentmanager.payment.installedApps
@@ -85,7 +85,7 @@ fun SettingsScreen(open: (Screen) -> Unit, back: () -> Unit) {
             current.libraries.forEach { library ->
                 ListItem(
                     onClick = { open(Screen.EditLibrary(library.id)) },
-                    leadingContent = { Icon(library.location.icon, null) },
+                    leadingContent = { Icon(library.location.kind.icon, null) },
                     supportingContent = { Text(library.location.summary) },
                 ) {
                     Text(library.name.ifBlank { stringResource(R.string.home_title) })
@@ -195,13 +195,3 @@ private fun Key(label: String, value: String, onChange: (String) -> Unit) {
     }
     OutlinedSecureTextField(state = state, label = { Text(label) }, modifier = Modifier.fillMaxWidth())
 }
-
-/** @agent claude-opus-5-5 */
-private val Location.summary: String
-    get() =
-        when (this) {
-            is Location.Phone -> Uri.decode(uri).substringAfterLast(":")
-            is Location.Paperless -> url
-            is Location.Smb -> listOf(host, share, folder).filter { it.isNotBlank() }.joinToString("/")
-            is Location.WebDav -> url
-        }

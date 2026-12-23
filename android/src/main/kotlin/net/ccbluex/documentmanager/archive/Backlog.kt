@@ -129,11 +129,11 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
         shelf.isRefreshing.first { !it }
         if (shelf.problem.value != null) return false
         shelf.contents.value?.let { shelf.texts?.follow(it) }
-        val own = if (shelf.library.location is Location.Smb) app.archive(shelf.library) as? FolderArchive else null
+        val own = if (shelf.library.location is Location.Smb) app.archive(shelf.library) else null
         try {
             return Recognizer().use { Run(shelf.library, own ?: shelf.archive, it).work() }
         } finally {
-            withContext(NonCancellable + Dispatchers.IO) { (own?.files as? AutoCloseable)?.close() }
+            withContext(NonCancellable + Dispatchers.IO) { own?.close() }
         }
     }
 

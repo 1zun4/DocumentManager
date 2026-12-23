@@ -284,6 +284,8 @@
     <string name="home_reminders">Coming up</string>
     <string name="home_waiting">Waiting to be saved</string>
     <string name="home_waiting_connection">Saves once the connection is back.</string>
+    <string name="home_waiting_folder">Saves once the folder is back.</string>
+    <string name="home_waiting_login">Saves once you have signed in again.</string>
     <string name="home_waiting_discard">Throw away</string>
     <string name="home_waiting_edit">Edit or save elsewhere</string>
     <string name="home_saving">Saving…</string>
@@ -330,7 +332,7 @@
         <item quantity="one">%d document still waits to be saved there. It stays on this phone until you save it in another library.</item>
         <item quantity="other">%d documents still wait to be saved there. They stay on this phone until you save them in another library.</item>
     </plurals>
-    <string name="library_lost">This library can\'t be opened anymore. Add it again in Settings.</string>
+    <string name="library_lost">This library can\'t be opened anymore.</string>
     <string name="library_unavailable">This library can\'t be reached right now.</string>
     <string name="server_working">The server is still working on this document.</string>
     <string name="refused">The server didn\'t accept this document.</string>
@@ -345,10 +347,22 @@
         <item quantity="other">None of your %d documents are in this folder. Is a disk or memory card missing?</item>
     </plurals>
     <string name="library_emptied">I emptied the folder</string>
+    <string name="library_connection">Address and login</string>
+    <string name="library_folder">Folder</string>
+    <string name="library_change">Change</string>
+    <string name="library_sign_in">Sign in again</string>
+    <string name="library_address">Change address</string>
+    <plurals name="library_elsewhere_title">
+        <item quantity="one">Your document isn\'t there</item>
+        <item quantity="other">None of your %d documents are there</item>
+    </plurals>
+    <string name="library_elsewhere_text">If you use this place anyway, the library shows what is there. Nothing gets deleted.</string>
+    <string name="library_elsewhere_use">Use it anyway</string>
     <string name="setup_address">Address</string>
     <string name="setup_username">User name</string>
     <string name="setup_password">Password</string>
     <string name="setup_token">Token</string>
+    <string name="setup_kept">Leave it empty if it hasn\'t changed.</string>
     <string name="setup_connect">Connect</string>
     <string name="setup_use_token">Use a token instead</string>
     <string name="setup_use_login">Use user name and password</string>

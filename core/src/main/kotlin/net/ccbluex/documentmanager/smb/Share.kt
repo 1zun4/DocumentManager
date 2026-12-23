@@ -196,7 +196,8 @@ public class Share(
         when (e.status) {
             NtStatus.STATUS_OBJECT_NAME_NOT_FOUND,
             NtStatus.STATUS_OBJECT_PATH_NOT_FOUND,
-            NtStatus.STATUS_NO_SUCH_FILE -> FileNotFoundException(path).apply { initCause(e) }
+            NtStatus.STATUS_NO_SUCH_FILE,
+            NtStatus.STATUS_BAD_NETWORK_NAME -> FileNotFoundException(path).apply { initCause(e) }
             NtStatus.STATUS_LOGON_FAILURE -> ServiceException(SERVICE, 401, e.message.orEmpty(), e)
             NtStatus.STATUS_ACCESS_DENIED -> ServiceException(SERVICE, 403, e.message.orEmpty(), e, Refusal.NOT_ALLOWED)
             NtStatus.STATUS_DISK_FULL -> ServiceException(SERVICE, 507, e.message.orEmpty(), e, Refusal.FULL)

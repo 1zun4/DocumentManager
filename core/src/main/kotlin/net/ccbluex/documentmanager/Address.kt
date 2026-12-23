@@ -13,24 +13,38 @@ internal fun webAddress(text: String): HttpUrl {
 
 /** @agent claude-opus-5-6 */
 public fun isReadableByOthers(address: String): Boolean {
-    val url =
-        try {
-            webAddress(address)
-        } catch (_: UnknownHostException) {
-            return false
-        }
-    return !url.isHttps && !isPrivate(url.host)
+    val url = known(address) ?: return false
+    val isUnfinished = isNumber(url.host) && url.host.split('.').size < 4
+    return !url.isHttps && !isUnfinished && !isAtHome(url.host) && !url.host.endsWith(".ts.net")
 }
 
 /** @agent claude-opus-5-6 */
-private fun isPrivate(host: String): Boolean =
+public fun canKeepPassword(old: String, new: String): Boolean {
+    val from = known(old)?.host ?: return false
+    val to = known(new)?.host ?: return false
+    return !isReadableByOthers(new) && (from == to || isAtHome(from) && isAtHome(to))
+}
+
+/** @agent claude-opus-5-6 */
+private fun known(address: String): HttpUrl? =
+    try {
+        webAddress(address)
+    } catch (_: UnknownHostException) {
+        null
+    }
+
+/** @agent claude-opus-5-6 */
+private fun isNumber(host: String): Boolean = host.all { it.isDigit() || it == '.' }
+
+/** @agent claude-opus-5-6 */
+private fun isAtHome(host: String): Boolean =
     when {
         ':' in host -> Regex("::1|fe[89ab].:.*|f[cd]..:.*").matches(host)
-        host.all { it.isDigit() || it == '.' } -> host.split('.').size < 4 || privateNumbers.matches(host)
+        isNumber(host) -> privateNumbers.matches(host)
         else -> '.' !in host || privateNames.any { host.endsWith(".$it") }
     }
 
 private val privateNumbers =
     Regex("""(10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\..*""")
 
-private val privateNames = listOf("local", "lan", "home", "internal", "localdomain", "home.arpa", "fritz.box", "ts.net")
+private val privateNames = listOf("local", "lan", "home", "internal", "localdomain", "home.arpa", "fritz.box")
