@@ -52,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -83,6 +84,25 @@ val Location.summary: String
             is Location.WebDav -> url
         }
 
+/** @agent claude-opus-5-6 */
+private val Location.server: String?
+    get() =
+        when (this) {
+            is Location.Phone -> null
+            is Location.Paperless -> url.toUri().host
+            is Location.Smb -> host
+            is Location.WebDav -> url.toUri().host
+        }
+
+/** @agent claude-opus-5-6 */
+fun places(libraries: List<Library>, onPhone: String): Map<String, String> {
+    val namesakes = libraries.groupBy { it.name }.values.filter { it.size > 1 }
+    return namesakes
+        .flatMap { named -> named.groupBy { it.location.server ?: onPhone }.entries }
+        .flatMap { (server, there) -> there.map { it.id to if (there.size > 1) it.location.summary else server } }
+        .toMap()
+}
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
@@ -96,6 +116,7 @@ fun LibrarySwitcher(
     onAdd: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    val places = places(shelves.map { it.library }, stringResource(R.string.kind_phone))
     Box {
         Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -108,7 +129,18 @@ fun LibrarySwitcher(
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             shelves.forEach { shelf ->
                 DropdownMenuItem(
-                    text = { Text(shelf.name.ifBlank { stringResource(R.string.home_title) }) },
+                    text = {
+                        Column {
+                            Text(shelf.name.ifBlank { stringResource(R.string.home_title) })
+                            places[shelf.library.id]?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
                     leadingIcon = { Icon(shelf.library.location.kind.icon, null) },
                     trailingIcon = { if (shelf == current) Icon(Icons.Outlined.Check, null) },
                     onClick = {
