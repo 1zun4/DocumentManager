@@ -52,7 +52,7 @@ public class Photo(private val width: Int, private val height: Int, private val 
             .distinct()
             .mapNotNull(::fit)
             .sortedByDescending { it.worth }
-            .firstOrNull { !leavesPrint(it.sides, region) && !leavesPaper(it.sides, it.corners, region) }
+            .firstOrNull { !leavesPrint(it.sides, region) && !leavesPaper(it, region) }
             ?.let { sheet(it.corners) }
     }
 
@@ -184,10 +184,22 @@ public class Photo(private val width: Int, private val height: Int, private val 
             mark.across(region) > 0 && mark.down(region) > 0 && sides.any { it.away(middle) > 6 }
         } > 5
 
-    private fun leavesPaper(sides: List<Line>, corners: List<Point>, region: Region): Boolean {
+    private fun leavesPaper(fit: Fit, region: Region): Boolean {
+        val (paper, ground) = levels(fit, region) ?: return true
+        if (paper - ground < 24) return true
+        val faintest = fit.rise() * 0.4
+        return edges.rims(gray, paper, ground).count { fit.isOutside(it, region) } > 10 ||
+            traces.any { trace ->
+                trace.rises(fit.middle).count {
+                    it.share >= faintest && it.before * 2 >= ground && fit.isOutside(it.point, region)
+                } >= 5
+            }
+    }
+
+    private fun levels(fit: Fit, region: Region): Pair<Int, Int>? {
         val inside = IntArray(256)
         val around = IntArray(256)
-        val (a, b, c, d) = sides
+        val (a, b, c, d) = fit.sides
         for (row in region.top until region.bottom step 2) {
             for (column in region.left until region.right step 2) {
                 val x = column.toDouble()
@@ -198,33 +210,7 @@ public class Photo(private val width: Int, private val height: Int, private val 
                 if (away > 6 && away < 90) around[level]++
             }
         }
-        val paper = percentile(inside, 0.9)
-        val ground = percentile(around, 0.5)
-        if (around.sum() == 0 || paper - ground < 24) return true
-        fun isOutside(point: Point): Boolean =
-            point.x > max(10, region.left) &&
-                point.y > max(10, region.top) &&
-                point.x < min(width - 10, region.right) &&
-                point.y < min(height - 10, region.bottom) &&
-                sides.any { it.away(point) > 6 }
-        val own =
-            sides.indices.flatMap { side ->
-                val (from, to) = corners[side] to corners[(side + 1) % 4]
-                (1..9).map {
-                    val point = Point(from.x + (to.x - from.x) * it / 10, from.y + (to.y - from.y) * it / 10)
-                    -Rise(point, surface(sides[side], point, -1), surface(sides[side], point, 1)).share
-                }
-            }
-        val faintest = own.sorted()[own.size / 2] * 0.4
-        val middle = middle(corners)
-        return edges.rims(gray, paper, ground).count(::isOutside) > 10 ||
-            traces.any { trace ->
-                val isTurned = trace.line.away(middle) > 0
-                trace.rises.count {
-                    val rise = if (isTurned) Rise(it.point, it.beyond, it.before) else it
-                    rise.share >= faintest && rise.before * 2 >= ground && isOutside(rise.point)
-                } >= 5
-            }
+        return if (around.sum() == 0) null else percentile(inside, 0.9) to percentile(around, 0.5)
     }
 
     private fun surface(line: Line, point: Point, side: Int): Double =
@@ -233,6 +219,8 @@ public class Photo(private val width: Int, private val height: Int, private val 
     /** @agent claude-opus-5-6 */
     private class Rise(val point: Point, val before: Double, val beyond: Double) {
         val share: Double = (beyond - before) / max(1.0, max(beyond, before))
+
+        fun turned(): Rise = Rise(point, beyond, before)
     }
 
     /** @agent claude-opus-5-6 */
@@ -246,12 +234,14 @@ public class Photo(private val width: Int, private val height: Int, private val 
                 middle to if (holds(middle)) step(line, start, 8) else 0.0
             }
         private val steps = blocks.map { (_, step) -> if (step >= 11) 1 else if (step <= -11) -1 else 0 }
-        val rises: List<Rise> =
+        private val rises: List<Rise> =
             blocks
                 .filter { (_, step) -> abs(step) >= 11 }
                 .map { (middle, _) -> Rise(middle, surface(line, middle, -1), surface(line, middle, 1)) }
         private val clear = steps.runningFold(0) { sum, step -> sum + abs(step) }
         private val drops = steps.runningFold(0, Int::plus)
+
+        fun rises(from: Point): List<Rise> = if (line.away(from) > 0) rises.map { it.turned() } else rises
 
         fun clear(from: Point, to: Point): Double = share(clear, from, to)
 
@@ -265,7 +255,28 @@ public class Photo(private val width: Int, private val height: Int, private val 
     }
 
     /** @agent claude-opus-5-6 */
-    private class Fit(val sides: List<Line>, val corners: List<Point>, val worth: Double)
+    private inner class Fit(val sides: List<Line>, val corners: List<Point>, val worth: Double) {
+        val middle = middle(corners)
+
+        fun isOutside(point: Point, region: Region): Boolean =
+            point.x > max(10, region.left) &&
+                point.y > max(10, region.top) &&
+                point.x < min(width - 10, region.right) &&
+                point.y < min(height - 10, region.bottom) &&
+                sides.any { it.away(point) > 6 }
+
+        fun rise(): Double {
+            val rises =
+                sides.indices.flatMap { side ->
+                    val (from, to) = corners[side] to corners[(side + 1) % 4]
+                    (1..9).map {
+                        val point = Point(from.x + (to.x - from.x) * it / 10, from.y + (to.y - from.y) * it / 10)
+                        Rise(point, surface(sides[side], point, 1), surface(sides[side], point, -1)).share
+                    }
+                }
+            return rises.sorted()[rises.size / 2]
+        }
+    }
 
     /** @agent claude-opus-5-6 */
     private inner class Outline(private val traces: List<Trace>, private val corners: List<Point>) {

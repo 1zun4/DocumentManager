@@ -3,7 +3,9 @@ package net.ccbluex.documentmanager.scan
 import java.awt.Color
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlin.test.Test
@@ -43,7 +45,35 @@ class PhotoTest {
     fun `is not misled by a shadow across the letter`() {
         for (pose in poses) {
             val letter = Paper(pose)
-            assertFound(letter, photo(Table.GRAY, letter, hasShadow = true).sheets(isStraight = false).single())
+            val photo = photo(Table.GRAY, letter) { x, y -> 1 - 0.4 * ((x + y / 2 - 480) / 60).coerceIn(0.0, 1.0) }
+            assertFound(letter, photo.sheets(isStraight = false).single())
+        }
+    }
+
+    @Test
+    fun `finds a letter on a pale desk with glare`() {
+        for (pose in poses) {
+            val letter = Paper(pose)
+            val photo = photo(Table.PALE, letter) { x, y -> 0.75 + spot(x - 640, y - 110) }
+            assertFound(letter, photo.sheets(isStraight = false).single())
+        }
+    }
+
+    @Test
+    fun `notices a second letter in the dark part of a pale desk`() {
+        for (pose in listOf(Pose(4.0), Pose(-7.0, 3.0))) {
+            val letters =
+                arrayOf(Paper(Pose(2.0), y = -60.0), Paper(pose, x = 10.0, y = 262.0, ink = Color(200, 198, 194)))
+            val photo = photo(Table.PALE, *letters) { x, y -> 0.6 + spot((x - 330) / 2, (y - 250) / 2) }
+            assertTrue(photo.sheets(isStraight = false).size != 1, "$pose")
+        }
+    }
+
+    @Test
+    fun `finds a letter with jagged edges`() {
+        for (pose in poses) {
+            val letter = Paper(pose, isJagged = true)
+            assertFound(letter, photo(Table.GRAY, letter).sheets(isStraight = false).single())
         }
     }
 
@@ -121,16 +151,22 @@ class PhotoTest {
         }
     }
 
-    private fun photo(table: Table, vararg papers: Paper, hasShadow: Boolean = false): Photo {
+    private fun spot(x: Double, y: Double): Double = 0.5 * exp(-(hypot(x, y) / 130).pow(2))
+
+    private fun photo(
+        table: Table,
+        vararg papers: Paper,
+        light: (Double, Double) -> Double = { _, _ -> 1.0 },
+    ): Photo {
         val random = Random(7)
         val pixels =
             IntArray(WIDTH * HEIGHT) {
                 val x = it % WIDTH + 0.5
                 val y = it / WIDTH + 0.5
                 val color = papers.fold(table.color(x, y)) { below, paper -> paper.color(x, y, below) }
-                val light = if (hasShadow) 1 - 0.4 * ((x + y / 2 - 480) / 60).coerceIn(0.0, 1.0) else 1.0
+                val brightness = light(x, y)
                 val grain = random.nextInt(-5, 6)
-                fun level(value: Int) = (value * light + grain).toInt().coerceIn(0, 255)
+                fun level(value: Int) = (value * brightness + grain).toInt().coerceIn(0, 255)
                 Color(level(color.red), level(color.green), level(color.blue)).rgb
             }
         return Photo(WIDTH, HEIGHT, pixels)
@@ -141,6 +177,7 @@ class PhotoTest {
         BLACK,
         GRAY,
         WOOD,
+        PALE,
         WHITE,
         FORM;
 
@@ -149,6 +186,7 @@ class PhotoTest {
                 BLACK -> Color(35, 35, 38)
                 GRAY -> Color(120, 124, 128)
                 WOOD -> (8 * sin(x / 7 + 2 * sin(y / 140))).toInt().let { Color(150 + it, 105 + it, 65 + it) }
+                PALE -> Color(178, 172, 164)
                 WHITE -> Color(226, 226, 224)
                 FORM -> if (y !in 300.0..700.0 && y % 60 < 8 && x % 13 < 6) Color(60, 60, 60) else Color(196, 200, 206)
             }
@@ -165,6 +203,8 @@ class PhotoTest {
         x: Double = 0.0,
         y: Double = 0.0,
         private val band: Color? = null,
+        private val ink: Color = Color(70, 70, 75),
+        private val isJagged: Boolean = false,
     ) {
         private val middle = doubleArrayOf(x, y, 330.0)
         private val across = turned(doubleArrayOf(1.0, 0.0, 0.0), pose)
@@ -189,10 +229,11 @@ class PhotoTest {
                 when {
                     band != null && v < 32 ->
                         if (v in 12.0..17.0 && u in 20.0..90.0 && u % 5 < 3.5) Color.WHITE else band
-                    isInk && u > 9 && u < width - 9 && v > 12 && v < height - 12 -> Color(70, 70, 75)
+                    isInk && u > 9 && u < width - 9 && v > 12 && v < height - 12 -> ink
                     else -> Color(228, 226, 220)
                 }
-            val cover = (listOf(u, width - u, v, height - v).min() * FOCUS / middle[2] + 0.5).coerceIn(0.0, 1.0)
+            val inside = listOf(u, width - u, v, height - v).min() * FOCUS / middle[2] + 0.5
+            val cover = if (isJagged) (if (inside > 0.5) 1.0 else 0.0) else inside.coerceIn(0.0, 1.0)
             fun mix(own: Int, other: Int) = (own * cover + other * (1 - cover)).toInt()
             return Color(mix(color.red, below.red), mix(color.green, below.green), mix(color.blue, below.blue))
         }
