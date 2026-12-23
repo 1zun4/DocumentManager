@@ -410,7 +410,7 @@ private fun Pages(model: ReviewModel, index: Int, item: Item) {
             var menu by remember { mutableStateOf(false) }
             Box {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val name = stringResource(R.string.review_page, page + 1)
+                    val name = stringResource(R.string.review_page, position + 1)
                     Thumbnail(model.file(page).path, name, Modifier.clickable { large = position })
                     Row(
                         Modifier.clickable(onClickLabel = stringResource(R.string.more)) { menu = true }
