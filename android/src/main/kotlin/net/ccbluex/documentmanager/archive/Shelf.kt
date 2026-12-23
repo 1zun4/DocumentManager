@@ -2,6 +2,9 @@ package net.ccbluex.documentmanager.archive
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -22,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
@@ -32,14 +36,14 @@ import net.ccbluex.documentmanager.settings.Location
  */
 class Shelf(
     context: Context,
-    val library: Library,
-    val archive: Archive,
+    library: Library,
+    archive: Archive,
     private val outbox: Outbox = context.app.outbox,
 ) {
     private val scope = context.app.scope
-    private val cache = File(context.filesDir, "libraries/${library.id}.json")
+    private val cache = cache(context, library.id)
     private val copies = File(context.cacheDir, "shared")
-    private val state = MutableStateFlow(read())
+    private val state = MutableStateFlow(contents(context, library.id))
     private val loading = Mutex()
     private val busy = MutableStateFlow(false)
     private val failure = MutableStateFlow<Exception?>(null)
@@ -48,8 +52,18 @@ class Shelf(
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val followers = MutableStateFlow<Map<String, String>>(emptyMap())
     private val caching = Mutex()
+    private val pausing = Mutex()
+    private val running = MutableStateFlow(0)
     private var writing: Job? = null
     @Volatile private var isClosed = false
+    @Volatile private var isReached = false
+
+    var library: Library by mutableStateOf(library)
+        private set
+
+    @Volatile
+    var archive: Archive = archive
+        private set
 
     val contents: StateFlow<Contents?> = state.asStateFlow()
 
@@ -100,10 +114,30 @@ class Shelf(
         } catch (_: IOException) {} catch (_: SecurityException) {}
     }
 
-    suspend fun close() {
-        isClosed = true
-        loading.withLock { caching.withLock {} }
+    fun connect(library: Library, archive: Archive) {
+        val old = this.archive
+        this.library = library
+        if (archive === old) return
+        this.archive = archive
+        scope.launch(Dispatchers.IO) { old.close() }
     }
+
+    suspend fun pause(block: suspend () -> Unit) = pausing.withLock {
+        running.first { it == 0 }
+        withContext(NonCancellable) { block() }
+    }
+
+    fun show(contents: Contents) {
+        edits.incrementAndGet()
+        publish(contents)
+        failure.value = null
+    }
+
+    fun close() {
+        isClosed = true
+    }
+
+    suspend fun join() = loading.withLock { caching.withLock {} }
 
     suspend fun refresh() {
         if (!loading.tryLock()) return
@@ -119,21 +153,33 @@ class Shelf(
     private suspend fun load(known: () -> Contents?) {
         if (isClosed) return
         busy.value = true
+        var used = archive
         try {
             var loaded: Contents
             do {
                 val start = edits.get()
-                loaded = archive.load(known())
+                used = archive
+                loaded = used.load(known())
             } while (edits.get() != start)
             publish(loaded)
             failure.value = null
+            if (!isReached) {
+                isReached = true
+                outbox.retry { it.library == library.id && it.hold == Hold.LOGIN }
+            }
         } catch (e: IOException) {
-            failure.value = e
+            failed(used, e)
         } catch (e: SecurityException) {
-            failure.value = e
+            failed(used, e)
         } finally {
             busy.value = false
         }
+    }
+
+    private fun failed(used: Archive, e: Exception) {
+        if (used !== archive) return
+        failure.value = e
+        isReached = false
     }
 
     suspend fun read(document: Document): ByteArray {
@@ -279,15 +325,25 @@ class Shelf(
         } catch (e: DocumentGoneException) {
             check()
             throw e
+        } catch (e: ServiceException) {
+            if (e.isRejectedKey) scope.launch { refresh() }
+            throw e
         }
 
-    private suspend fun <T> edit(block: suspend () -> T): T =
-        try {
+    private suspend fun <T> edit(block: suspend () -> T): T {
+        pausing.withLock {
+            if (isClosed) throw IOException("${library.name} is closed")
+            running.update { it + 1 }
+        }
+        return try {
             withContext(NonCancellable) { stored(block) }.also { if (failure.value != null) scope.launch { refresh() } }
         } catch (e: IOException) {
             if (e is DocumentGoneException || e is DocumentsMissingException) scope.launch { refresh() }
             throw e
+        } finally {
+            running.update { it - 1 }
         }
+    }
 
     private suspend fun <T> edit(document: Document, block: suspend (Document) -> T): T =
         locks
@@ -336,15 +392,6 @@ class Shelf(
         write()
     }
 
-    private fun read(): Contents? =
-        try {
-            cache.takeIf { it.exists() }?.readText()?.let { format.decodeFromString(Contents.serializer(), it) }
-        } catch (_: IOException) {
-            null
-        } catch (_: SerializationException) {
-            null
-        }
-
     @Synchronized
     private fun write() {
         writing?.cancel()
@@ -363,7 +410,23 @@ class Shelf(
             }
     }
 
-    private companion object {
-        val format = Json { ignoreUnknownKeys = true }
+    companion object {
+        private val format = Json { ignoreUnknownKeys = true }
+
+        private fun cache(context: Context, library: String) = File(context.filesDir, "libraries/$library.json")
+
+        fun contents(context: Context, library: String): Contents? =
+            try {
+                cache(context, library)
+                    .takeIf { it.exists() }
+                    ?.readText()
+                    ?.let {
+                        format.decodeFromString(Contents.serializer(), it)
+                    }
+            } catch (_: IOException) {
+                null
+            } catch (_: SerializationException) {
+                null
+            }
     }
 }

@@ -13,8 +13,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -218,6 +220,57 @@ class OutboxTest {
         plugIn()
         assertTrue(outbox.deliver())
         assertEquals(setOf("Strom", "Gas"), theirs.load().documents.map { it.title }.toSet())
+    }
+
+    @Test
+    fun aLibraryMovesAfterTheRunningUploadAndLeavesTheOldPlaceAlone() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        val second = File(app.cacheDir, "$name-2")
+        assertTrue(folder.copyRecursively(second))
+        val elsewhere = FolderArchive(Directory(second.toPath()))
+        val isUploading = CompletableDeferred<Unit>()
+        val isAllowed = CompletableDeferred<Unit>()
+        server.duringWrite = {
+            isUploading.complete(Unit)
+            isAllowed.await()
+        }
+        outbox.add(pending(key(), "Gas")) { it.writeText("b") }
+        val upload = launch { outbox.deliver() }
+        isUploading.await()
+        val move = launch {
+            shelf.pause {
+                shelf.connect(library.copy(name = "Neu"), elsewhere)
+                shelf.show(elsewhere.load())
+            }
+        }
+        val payment = launch { shelf.update(document) { it.copy(isPaid = true) } }
+        delay(500)
+        assertEquals("Test", shelf.name)
+        isAllowed.complete(Unit)
+        listOf(upload, move, payment).joinAll()
+        assertEquals("Neu", shelf.name)
+        outbox.add(pending(key(), "Wasser")) { it.writeText("c") }
+        assertTrue(outbox.deliver())
+
+        fun Contents.summary() = documents.associate { it.title to it.details.isPaid }
+        assertEquals(mapOf("Strom" to false, "Gas" to false), theirs.load().summary())
+        assertEquals(mapOf("Strom" to true, "Wasser" to false), elsewhere.load().summary())
+        assertEquals(elsewhere.load().summary(), shelf.contents.value?.summary())
+        second.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aClosedLibraryGetsNothingMore() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.close()
+        outbox.add(pending(key(), "Gas")) { it.writeText("b") }
+        assertFalse(outbox.deliver())
+        assertFailsWith<IOException> { shelf.update(document) { it.copy(isPaid = true) } }
+        assertEquals("Gas", waiting().single().details.title)
+        assertEquals(listOf(document.id), theirs.load().documents.map { it.id })
     }
 
     @Test
@@ -428,6 +481,35 @@ class OutboxTest {
         outbox.deliver()
         assertEquals(emptyList(), waiting())
         assertEquals(1, theirs.load().documents.size)
+    }
+
+    @Test
+    fun aRejectedLoginIsNotTriedAgainUntilTheLibraryIsBack() = runBlocking {
+        var tries = 0
+        var isRejecting = true
+        val shelf = answering { _, _ ->
+            tries++
+            if (isRejecting) throw ServiceException("Test", 401, "no")
+        }
+        repeat(3) { number -> outbox.add(pending(key(), "Rechnung $number")) { it.writeText("a") } }
+        outbox.deliver()
+        delay(3_000)
+        val settled = tries
+        repeat(3) { assertTrue(outbox.deliver()) }
+        assertTrue(settled <= 2)
+        assertEquals(settled, tries)
+        val login = app.getString(R.string.home_waiting_login)
+        assertEquals(List(3) { Hold.LOGIN to login }, waiting().map { it.hold to it.error })
+
+        isRejecting = false
+        shelf.refresh()
+        assertEquals(3, waiting().size)
+        server.isDown = true
+        shelf.refresh()
+        server.isDown = false
+        shelf.refresh()
+        withTimeout(10_000) { outbox.items.first { it.isEmpty() } }
+        assertEquals(3, theirs.load().documents.size)
     }
 
     @Test

@@ -172,6 +172,12 @@ public data class Contents(
     public fun document(id: String): Document? =
         documents.firstOrNull { it.id == id } ?: documents.firstOrNull { it.path == id }
 
+    public fun sharesDocuments(other: Contents): Boolean {
+        val ids = other.documents.map { it.id to it.details.added }.toSet()
+        val files = other.documents.filter { it.size > 0 }.map { it.path to it.size }.toSet()
+        return documents.any { (it.id to it.details.added) in ids || (it.path to it.size) in files }
+    }
+
     public fun copyOf(fingerprint: Long, text: String): Document? {
         val marks = marks(text)
         if (marks.isEmpty()) return null

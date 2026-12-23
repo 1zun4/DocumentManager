@@ -41,6 +41,7 @@ import net.ccbluex.documentmanager.home.TrashScreen
 import net.ccbluex.documentmanager.home.UnpaidScreen
 import net.ccbluex.documentmanager.library.AddLibraryScreen
 import net.ccbluex.documentmanager.library.EditLibraryScreen
+import net.ccbluex.documentmanager.library.SignInScreen
 import net.ccbluex.documentmanager.lock.LocalIsClosed
 import net.ccbluex.documentmanager.lock.Lockable
 import net.ccbluex.documentmanager.project.ProjectScreen
@@ -202,7 +203,8 @@ private fun Navigation(requests: Requests) {
                 }
                 entry<Screen.Settings> { SettingsScreen(open = backStack::open, back = backStack::back) }
                 entry<Screen.AddLibrary> { AddLibraryScreen(it.kind, done = backStack::added, back = backStack::back) }
-                entry<Screen.EditLibrary> { EditLibraryScreen(it.id, back = backStack::back) }
+                entry<Screen.SignIn> { SignInScreen(it.library, done = backStack::added, back = backStack::back) }
+                entry<Screen.EditLibrary> { EditLibraryScreen(it.id, open = backStack::open, back = backStack::back) }
                 entry<Screen.Search> {
                     SearchScreen(it.library, it.sender, open = backStack::open, back = backStack::back)
                 }

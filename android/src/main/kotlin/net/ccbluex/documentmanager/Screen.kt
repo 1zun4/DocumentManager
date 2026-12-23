@@ -19,6 +19,9 @@ sealed interface Screen : NavKey {
     /** @agent claude-opus-5-5 */
     @Serializable data class EditLibrary(val id: String) : Screen
 
+    /** @agent claude-opus-5-6 */
+    @Serializable data class SignIn(val library: String) : Screen
+
     /** @agent claude-opus-5-5 */
     @Serializable data class Project(val library: String, val path: List<String>) : Screen
 

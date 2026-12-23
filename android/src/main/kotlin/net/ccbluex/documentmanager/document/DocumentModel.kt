@@ -35,9 +35,9 @@ import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.DocumentGoneException
-import net.ccbluex.documentmanager.archive.Hold
 import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.archive.changes
+import net.ccbluex.documentmanager.archive.isHeld
 import net.ccbluex.documentmanager.library.LibraryModel
 import net.ccbluex.documentmanager.library.Message
 import net.ccbluex.documentmanager.library.describe
@@ -105,7 +105,7 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
         }
         viewModelScope.launch {
             waiting
-                .map { item -> item?.takeIf { it.hold in setOf(Hold.CONNECTION, Hold.REFUSED) } }
+                .map { item -> item?.takeIf { it.isHeld } }
                 .distinctUntilChangedBy { it?.error to it?.hold }
                 .filterNotNull()
                 .collect { item ->

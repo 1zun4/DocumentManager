@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.library
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,19 +50,30 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
 
-/** @agent claude-opus-5-5 */
-val Location.icon: ImageVector
+/** @agent claude-opus-5-6 */
+val Location.kind: Kind
     get() =
         when (this) {
-            is Location.Phone -> Kind.PHONE.icon
-            is Location.Paperless -> Kind.PAPERLESS.icon
-            is Location.Smb -> Kind.SMB.icon
-            is Location.WebDav -> Kind.WEBDAV.icon
+            is Location.Phone -> Kind.PHONE
+            is Location.Paperless -> Kind.PAPERLESS
+            is Location.Smb -> Kind.SMB
+            is Location.WebDav -> Kind.WEBDAV
+        }
+
+/** @agent claude-opus-5-5 */
+val Location.summary: String
+    get() =
+        when (this) {
+            is Location.Phone -> Uri.decode(uri).substringAfterLast(":")
+            is Location.Paperless -> url
+            is Location.Smb -> listOf(host, share, folder).filter { it.isNotBlank() }.joinToString("/")
+            is Location.WebDav -> url
         }
 
 /** @agent claude-opus-5-5 */
@@ -82,7 +93,7 @@ fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -
             shelves.forEach { shelf ->
                 DropdownMenuItem(
                     text = { Text(shelf.name.ifBlank { stringResource(R.string.home_title) }) },
-                    leadingIcon = { Icon(shelf.library.location.icon, null) },
+                    leadingIcon = { Icon(shelf.library.location.kind.icon, null) },
                     trailingIcon = { if (shelf == current) Icon(Icons.Outlined.Check, null) },
                     onClick = {
                         open = false
@@ -109,7 +120,7 @@ fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditLibraryScreen(id: String, back: () -> Unit) {
+fun EditLibraryScreen(id: String, open: (Screen) -> Unit, back: () -> Unit) {
     val app = LocalContext.current.app
     val settings by app.current.collectAsStateWithLifecycle()
     val library = settings?.libraries?.firstOrNull { it.id == id } ?: return
@@ -119,18 +130,14 @@ fun EditLibraryScreen(id: String, back: () -> Unit) {
     var inbox by remember { mutableStateOf(library.inbox) }
     var removing by remember { mutableStateOf(false) }
     val waiting = app.outbox.items.collectAsStateWithLifecycle(emptyList()).value.count { it.library == id }
-    fun leave() {
+    fun save() {
         val renamed = name.text.toString().trim()
         app.scope.launch {
-            app.settings.updateData { settings ->
-                settings.copy(
-                    libraries =
-                        settings.libraries.map {
-                            if (it.id == id) it.copy(name = renamed.ifBlank { it.name }, inbox = inbox) else it
-                        }
-                )
-            }
+            app.change(id) { it.copy(name = renamed.ifBlank { it.name }, inbox = inbox) }
         }
+    }
+    fun leave() {
+        save()
         back()
     }
     BackHandler(onBack = ::leave)
@@ -157,6 +164,20 @@ fun EditLibraryScreen(id: String, back: () -> Unit) {
                 lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text(stringResource(library.location.kind.connection), style = MaterialTheme.typography.titleSmall)
+            Text(
+                library.location.summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = {
+                    save()
+                    open(Screen.SignIn(id))
+                }
+            ) {
+                Text(stringResource(R.string.library_change))
+            }
             if (library.location !is Location.Paperless) {
                 Text(stringResource(R.string.library_inbox), style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -164,16 +185,16 @@ fun EditLibraryScreen(id: String, back: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                var open by remember { mutableStateOf(false) }
+                var choosing by remember { mutableStateOf(false) }
                 Box {
-                    OutlinedButton(onClick = { open = true }) {
+                    OutlinedButton(onClick = { choosing = true }) {
                         Text(inbox.ifBlank { stringResource(R.string.library_inbox_none) })
                     }
-                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.library_inbox_none)) },
                             onClick = {
-                                open = false
+                                choosing = false
                                 inbox = ""
                             },
                         )
@@ -181,7 +202,7 @@ fun EditLibraryScreen(id: String, back: () -> Unit) {
                             DropdownMenuItem(
                                 text = { Text(project.label) },
                                 onClick = {
-                                    open = false
+                                    choosing = false
                                     inbox = project.path.joinToString("/")
                                 },
                             )

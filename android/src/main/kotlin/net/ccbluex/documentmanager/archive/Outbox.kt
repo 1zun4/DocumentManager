@@ -78,6 +78,7 @@ data class Pending(
 enum class Hold {
     CONNECTION,
     SERVER,
+    LOGIN,
     REFUSED,
 }
 
@@ -151,8 +152,11 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         }
     }
 
-    suspend fun retry(key: String) {
-        store.updateData { items -> items.map { if (it.key == key) it.copy(hold = null, error = null) else it } }
+    suspend fun retry(key: String) = retry { it.key == key }
+
+    suspend fun retry(isMeant: (Pending) -> Boolean) {
+        if (store.data.first().none(isMeant)) return
+        store.updateData { items -> items.map { if (isMeant(it)) it.copy(hold = null, error = null) else it } }
         deliverNow()
     }
 
@@ -201,26 +205,26 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
                 }
             }
 
-    suspend fun deliver(isDue: (Pending) -> Boolean = { it.hold != Hold.REFUSED }): Boolean {
+    suspend fun deliver(isDue: (Pending) -> Boolean = { !it.needsUser }): Boolean {
         recovery.await()
         val open = shelves().associateBy { it.library.id }
         val done = mutableListOf<Scans>()
         try {
             delivering.withLock {
-                val silent = mutableSetOf<String>()
+                val closed = mutableMapOf<String, IOException>()
                 store.data.first().filter(isDue).forEach { pending ->
-                    val shelf = open[pending.library]
-                    when {
-                        shelf == null -> Unit
-                        pending.library in silent -> failed(pending, Hold.CONNECTION, null)
-                        deliver(pending.key, shelf, done).isSilence -> silent += pending.library
-                    }
+                    val shelf = open[pending.library] ?: return@forEach
+                    val reason = closed[pending.library]
+                    if (reason != null) return@forEach failed(pending, reason, shelf)
+                    deliver(pending.key, shelf, done)
+                        ?.takeIf { it.isAboutLibrary }
+                        ?.let { closed[pending.library] = it }
                 }
             }
         } finally {
             withContext(NonCancellable) { done.forEach { scans -> open[scans.library]?.let { clear(it, scans) } } }
         }
-        return store.data.first().none { it.hold != Hold.REFUSED && it.library in open }
+        return store.data.first().none { !it.needsUser && it.library in open }
     }
 
     suspend fun deliver(shelf: Shelf, document: String) {
@@ -238,7 +242,7 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
 
     private suspend fun schedule() {
         val open = shelves().associate { it.library.id to it.library.location }
-        val due = store.data.first().filter { it.hold != Hold.REFUSED && it.library in open }
+        val due = store.data.first().filter { !it.needsUser && it.library in open }
         if (due.isEmpty()) return
         val isOnPhone = due.any { open[it.library] is Location.Phone }
         val network = if (isOnPhone) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
@@ -304,7 +308,7 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
                 finish(pending, Change(saved.id, pdf.length()))?.let { done += it }
                 null
             } catch (e: IOException) {
-                failed(pending, hold(e), problem(e, shelf.library.location is Location.Phone))
+                failed(pending, e, shelf)
                 e
             } catch (e: CancellationException) {
                 throw e
@@ -314,20 +318,24 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
             }
         }
 
-    private val IOException?.isSilence: Boolean
-        get() = this is ServiceException && status == null && hold(this) == Hold.CONNECTION
+    private val IOException.isAboutLibrary: Boolean
+        get() = this is ServiceException && (isRejectedKey || status == null && hold(this) == Hold.CONNECTION)
 
     private fun hold(e: IOException): Hold =
         when {
             e is StillWorkingException -> Hold.SERVER
-            e is TooLargeException || e is ServiceException && (e.isRejectedKey || e.refusal != null) -> Hold.REFUSED
+            e is ServiceException && e.isRejectedKey -> Hold.LOGIN
+            e is TooLargeException || e is ServiceException && e.refusal != null -> Hold.REFUSED
             else -> Hold.CONNECTION
         }
 
-    private fun problem(e: IOException, isOnPhone: Boolean): String? {
-        val isTold = isOnPhone || hold(e) != Hold.CONNECTION || e is FileNotFoundException || app.isFull(e)
-        return if (isTold) describe(app, e) else null
-    }
+    private fun problem(e: IOException, isOnPhone: Boolean): String? =
+        when {
+            hold(e) == Hold.LOGIN -> app.getString(R.string.home_waiting_login)
+            hold(e) != Hold.CONNECTION || e is FileNotFoundException || app.isFull(e) -> describe(app, e)
+            isOnPhone -> app.getString(R.string.home_waiting_folder)
+            else -> null
+        }
 
     private suspend fun taken(key: String): Pending? = files.withLock {
         store.data.first().firstOrNull { it.key == key }.also { uploading = it?.pdf }
@@ -382,6 +390,9 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
             } catch (_: IOException) {}
         }
 
+    private suspend fun failed(pending: Pending, e: IOException, shelf: Shelf) =
+        failed(pending, hold(e), problem(e, shelf.library.location is Location.Phone))
+
     private suspend fun failed(pending: Pending, hold: Hold, problem: String?) = files.withLock {
         val items = store.updateData { items ->
             items.map {
@@ -401,6 +412,14 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         store.updateData { items -> items.filterNot { it.key == pending.key } }
     }
 }
+
+/** @agent claude-opus-5-6 */
+val Pending.isHeld: Boolean
+    get() = hold != null && hold != Hold.SERVER
+
+/** @agent claude-opus-5-6 */
+val Pending.needsUser: Boolean
+    get() = hold == Hold.LOGIN || hold == Hold.REFUSED
 
 /** @agent claude-opus-5-6 */
 fun Pending.changes(library: String, document: String): Boolean =

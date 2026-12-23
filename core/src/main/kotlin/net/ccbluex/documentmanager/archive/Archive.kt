@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
-public interface Archive {
+public interface Archive : AutoCloseable {
     public val name: String
 
     public val canGroup: Boolean
@@ -61,6 +61,8 @@ public interface Archive {
     public suspend fun group(project: List<String>, heading: String?)
 
     public suspend fun search(query: String): Set<String> = emptySet()
+
+    override fun close() {}
 }
 
 /** @agent claude-opus-5-6 */

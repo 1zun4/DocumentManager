@@ -200,6 +200,10 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         register.write(headings)
     }
 
+    override fun close() {
+        (files as? AutoCloseable)?.close()
+    }
+
     private suspend fun <T> edit(block: suspend () -> T): T = lock.withLock { withContext(NonCancellable) { block() } }
 
     private suspend fun <T> reading(document: Document, block: suspend (String) -> T): T {

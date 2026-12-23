@@ -72,7 +72,9 @@ sealed interface Location {
     ) : Location
 
     /** @agent claude-opus-5-5 */
-    @Serializable @SerialName("paperless") data class Paperless(val url: String, val token: String) : Location
+    @Serializable
+    @SerialName("paperless")
+    data class Paperless(val url: String, val token: String, val user: String = "") : Location
 }
 
 /** @agent claude-opus-5-5 */

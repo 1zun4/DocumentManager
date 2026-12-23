@@ -281,6 +281,8 @@
     <string name="home_reminders">Demnächst</string>
     <string name="home_waiting">Noch nicht gespeichert</string>
     <string name="home_waiting_connection">Wird gespeichert, sobald die Verbindung wieder da ist.</string>
+    <string name="home_waiting_folder">Wird gespeichert, sobald der Ordner wieder da ist.</string>
+    <string name="home_waiting_login">Wird gespeichert, sobald du dich neu angemeldet hast.</string>
     <string name="home_waiting_discard">Verwerfen</string>
     <string name="home_waiting_edit">Bearbeiten oder woanders speichern</string>
     <string name="home_saving">Wird gespeichert…</string>
@@ -327,7 +329,7 @@
         <item quantity="one">%d Dokument muss dort noch gespeichert werden. Es bleibt auf diesem Handy, bis du es in einer anderen Ablage speicherst.</item>
         <item quantity="other">%d Dokumente müssen dort noch gespeichert werden. Sie bleiben auf diesem Handy, bis du sie in einer anderen Ablage speicherst.</item>
     </plurals>
-    <string name="library_lost">Diese Ablage lässt sich nicht mehr öffnen. Füge sie in den Einstellungen neu hinzu.</string>
+    <string name="library_lost">Diese Ablage lässt sich nicht mehr öffnen.</string>
     <string name="library_unavailable">Diese Ablage ist gerade nicht erreichbar.</string>
     <string name="server_working">Der Server arbeitet noch an diesem Dokument.</string>
     <string name="refused">Der Server hat dieses Dokument nicht angenommen.</string>
@@ -342,10 +344,22 @@
         <item quantity="other">Keins deiner %d Dokumente ist in diesem Ordner. Fehlt eine Festplatte oder Speicherkarte?</item>
     </plurals>
     <string name="library_emptied">Ich habe den Ordner geleert</string>
+    <string name="library_connection">Adresse und Anmeldung</string>
+    <string name="library_folder">Ordner</string>
+    <string name="library_change">Ändern</string>
+    <string name="library_sign_in">Neu anmelden</string>
+    <string name="library_address">Adresse ändern</string>
+    <plurals name="library_elsewhere_title">
+        <item quantity="one">Dein Dokument liegt dort nicht</item>
+        <item quantity="other">Keins deiner %d Dokumente liegt dort</item>
+    </plurals>
+    <string name="library_elsewhere_text">Wenn du diesen Ort trotzdem nimmst, zeigt die Ablage, was dort liegt. Gelöscht wird nichts.</string>
+    <string name="library_elsewhere_use">Trotzdem nehmen</string>
     <string name="setup_address">Adresse</string>
     <string name="setup_username">Benutzername</string>
     <string name="setup_password">Passwort</string>
     <string name="setup_token">Token</string>
+    <string name="setup_kept">Leer lassen, wenn es sich nicht geändert hat.</string>
     <string name="setup_connect">Verbinden</string>
     <string name="setup_use_token">Stattdessen ein Token verwenden</string>
     <string name="setup_use_login">Benutzername und Passwort verwenden</string>

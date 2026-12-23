@@ -3,7 +3,9 @@ package net.ccbluex.documentmanager.archive
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import net.ccbluex.documentmanager.json
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Payment
@@ -150,5 +152,20 @@ class ContentsTest {
             listOf("Leer" to 0, "Rechnungen" to 4, "Wohnung" to 1),
             contents.projects.map { it.label to it.count },
         )
+    }
+
+    @Test
+    fun `another place counts as the same library only with a document in common`() {
+        fun place(vararg documents: Document) = Contents(documents.toList())
+        fun paperless(id: String, added: Long) = Document(id, "scan.pdf", details = Details(added = added))
+        val server = place(paperless("1", 1000), paperless("2", 2000))
+        assertTrue(server.sharesDocuments(place(paperless("2", 2000), paperless("3", 3000))))
+        assertFalse(server.sharesDocuments(place(paperless("1", 1001), paperless("2", 2001))))
+
+        val filed = Document("a1", "Strom.pdf", listOf("Wohnung"), Details(title = "Strom", added = 1000), size = 7)
+        assertTrue(place(filed).sharesDocuments(place(filed.copy(project = emptyList(), size = 9))))
+        assertTrue(place(filed).sharesDocuments(place(filed.copy(id = "b2", details = Details()))))
+        assertFalse(place(filed).sharesDocuments(place(filed.copy(id = "b2", size = 8))))
+        assertFalse(place(filed).sharesDocuments(place()))
     }
 }
