@@ -86,9 +86,10 @@
     <string name="payment_channel">Zahlungen</string>
     <string name="payment_notification_title">%s bezahlen</string>
     <string name="payment_iban_copied">IBAN kopiert</string>
-    <string name="payment_copy_name">Name kopieren</string>
-    <string name="payment_copy_amount">Betrag kopieren</string>
-    <string name="payment_copy_reference">Zweck kopieren</string>
+    <string name="payment_iban_copied_more">IBAN kopiert. Auch kopieren:</string>
+    <string name="payment_copy_name">Name</string>
+    <string name="payment_copy_amount">Betrag</string>
+    <string name="payment_copy_reference">Zweck</string>
     <string name="payment_invalid_iban">In dieser IBAN steckt ein Tippfehler.</string>
     <string name="payment_invalid_amount">Gib nur die Zahl ein.</string>
     <string name="payment_add">Zahlungsdaten hinzufügen</string>

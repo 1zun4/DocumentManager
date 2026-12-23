@@ -89,9 +89,10 @@
     <string name="payment_channel">Payments</string>
     <string name="payment_notification_title">Pay %s</string>
     <string name="payment_iban_copied">IBAN copied</string>
-    <string name="payment_copy_name">Copy name</string>
-    <string name="payment_copy_amount">Copy amount</string>
-    <string name="payment_copy_reference">Copy reference</string>
+    <string name="payment_iban_copied_more">IBAN copied. Also copy:</string>
+    <string name="payment_copy_name">Name</string>
+    <string name="payment_copy_amount">Amount</string>
+    <string name="payment_copy_reference">Reference</string>
     <string name="payment_invalid_iban">This IBAN has a typo somewhere.</string>
     <string name="payment_invalid_amount">Enter only the number.</string>
     <string name="payment_add">Add payment details</string>
