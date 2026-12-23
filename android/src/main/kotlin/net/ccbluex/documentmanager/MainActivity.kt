@@ -8,11 +8,13 @@ import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -27,9 +29,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,8 +55,7 @@ import net.ccbluex.documentmanager.tools.PdfTools
  * @agent claude-opus-5-6
  */
 class MainActivity : ComponentActivity() {
-    private val requests = MutableStateFlow<Screen?>(null)
-    private val scan = MutableStateFlow(false)
+    private val requests by viewModels<Requests>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -73,20 +72,14 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             Theme {
-                Lockable(app.lock) { isClosed -> Navigation(requests, scan, isClosed) { requests.value = null } }
+                Lockable(app.lock) { isClosed -> Navigation(requests, isClosed) }
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        app.lock.comeBack()
         app.backlog.look()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        app.lock.leave()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -98,16 +91,16 @@ class MainActivity : ComponentActivity() {
         val library = intent.getStringExtra(EXTRA_LIBRARY)
         val document = intent.getStringExtra(EXTRA_DOCUMENT)
         when {
-            library != null && document != null -> requests.value = Screen.Document(library, document)
-            library != null -> requests.value = Screen.Unpaid(library)
+            library != null && document != null -> requests.screen.value = Screen.Document(library, document)
+            library != null -> requests.screen.value = Screen.Unpaid(library)
             intent.action == ACTION_SCAN -> {
-                requests.value = Screen.Home
-                scan.value = true
+                requests.screen.value = Screen.Home
+                requests.scan.value = true
             }
-            intent.action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_VIEW) ->
-                lifecycleScope.launch {
-                    app.scope.async { review(streams(intent)) }.await()?.let { requests.value = Screen.Review(it) }
-                }
+            intent.action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_VIEW) -> {
+                val screen = requests.screen
+                app.scope.launch { review(streams(intent))?.let { screen.value = Screen.Review(it) } }
+            }
         }
     }
 
@@ -163,27 +156,28 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** @agent claude-opus-5-6 */
+class Requests : ViewModel() {
+    val screen: MutableStateFlow<Screen?> = MutableStateFlow(null)
+    val scan: MutableStateFlow<Boolean> = MutableStateFlow(false)
+}
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
 @Composable
-private fun Navigation(
-    requests: StateFlow<Screen?>,
-    scan: MutableStateFlow<Boolean>,
-    isClosed: Boolean,
-    handled: () -> Unit,
-) {
+private fun Navigation(requests: Requests, isClosed: Boolean) {
     val backStack = rememberNavBackStack(Screen.Home)
-    val request by requests.collectAsStateWithLifecycle()
-    LaunchedEffect(request) {
-        val screen = request ?: return@LaunchedEffect
+    val request by requests.screen.collectAsStateWithLifecycle()
+    LaunchedEffect(request, isClosed) {
+        val screen = request?.takeUnless { isClosed } ?: return@LaunchedEffect
         if (screen == Screen.Home) {
             repeat(backStack.size - 1) { backStack.removeLastOrNull() }
         } else {
             backStack.add(screen)
         }
-        handled()
+        requests.screen.value = null
     }
     NavDisplay(
         backStack = backStack,
@@ -193,8 +187,12 @@ private fun Navigation(
         entryProvider =
             entryProvider {
                 entry<Screen.Home> {
-                    val scanning by scan.collectAsStateWithLifecycle()
-                    HomeScreen(open = backStack::open, scan = scanning && !isClosed, onScan = { scan.value = false })
+                    val scanning by requests.scan.collectAsStateWithLifecycle()
+                    HomeScreen(
+                        open = backStack::open,
+                        scan = scanning && !isClosed,
+                        onScan = { requests.scan.value = false },
+                    )
                 }
                 entry<Screen.Settings> { SettingsScreen(open = backStack::open, back = backStack::back) }
                 entry<Screen.AddLibrary> { AddLibraryScreen(it.kind, done = backStack::added, back = backStack::back) }

@@ -28,9 +28,11 @@ class Lock(private val now: () -> Long = SystemClock::elapsedRealtime) {
         left = now()
     }
 
-    fun comeBack() {
-        if (now() - left < 1.minutes.inWholeMilliseconds) return
+    fun comeBack(): Boolean {
+        if (now() - left < 1.minutes.inWholeMilliseconds) return false
+        val wasOpen = !isClosed
         isClosed = true
         isAsked = false
+        return wasOpen
     }
 }

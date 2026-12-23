@@ -24,12 +24,17 @@ class LockTest {
         lock.open()
         lock.leave()
         time += 59_999
-        lock.comeBack()
+        assertFalse(lock.comeBack())
         assertFalse(lock.isClosed)
 
         lock.leave()
         time += 60_000
-        lock.comeBack()
+        assertTrue(lock.comeBack())
+        assertTrue(lock.isClosed)
+
+        lock.leave()
+        time += 60_000
+        assertFalse(lock.comeBack())
         assertTrue(lock.isClosed)
     }
 
