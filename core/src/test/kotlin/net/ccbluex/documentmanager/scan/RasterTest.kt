@@ -102,6 +102,41 @@ class RasterTest {
     }
 
     @Test
+    fun `keeps a letter together that has a dark band from edge to edge`() {
+        val page = Rectangle(600, 700, 1736, 2456)
+        val bands = listOf(Rectangle(0, 0, 2480, 420), Rectangle(0, 700, 2480, 300), Rectangle(0, 900, 2480, 18))
+        for (band in bands) {
+            for (angle in listOf(-4.0, 0.0, 2.5)) {
+                val letter = letter(seed = 2, paragraphs = 3)
+                letter.pen().apply {
+                    color = gray(40)
+                    fill(band)
+                    color = gray(250)
+                    fillRect(700, band.centerY.toInt() - 60, 1100, if (band.height > 200) 120 else 0)
+                    dispose()
+                }
+                val regions = photo(letter, page, Math.toRadians(angle)).toRaster().regions()
+                assertEquals(1, regions.size, "$band turned by $angle: $regions")
+            }
+        }
+    }
+
+    @Test
+    fun `tells receipts apart that nearly touch`() {
+        val image = canvas(3000, 4000, 85)
+        val random = Random(4)
+        val sheets = List(3) { Rectangle(300 + it * 640, 900 + it * 25, 600, 1300) } + Rectangle(300, 2260, 600, 1200)
+        image.pen().apply {
+            sheets.forEach { receipt(it, 0.0, random, 40) }
+            dispose()
+        }
+        image.noise(12, random)
+        image.shade()
+        val regions = image.jpeg(0.85f).toRaster().regions()
+        assertEquals(4, regions.size, "$regions")
+    }
+
+    @Test
     fun `returns the whole image when it shows nothing`() {
         val blank = canvas(2480, 3508, 250)
         blank.noise(6, Random(3))

@@ -65,7 +65,7 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 - R8 full mode strips ML Kit's `ComponentRegistrar` constructors and smbj's `@Handler` event methods; keep the rules in `android/proguard-rules.pro`.
 - pdfbox-android brings `bcprov-jdk15to18`, smbj `bcprov-jdk18on`; the first is excluded in `android/build.gradle.kts`.
 - WebDAV: Apache answers a folder URL without trailing slash with 301, and OkHttp turns the redirected MOVE/DELETE into a GET; `WebDav` looks the type up first.
-- Receipt cutting (`Raster.regions`): papers on a dark table stay apart; ink groups under 5% of the page join their nearest group, so a QR code stays with its letter. Shared PDFs are never cut, so e-invoices keep their original file.
+- Receipt cutting (`Raster.regions`): papers on a dark table stay apart, but two parts with a printed band between them are one sheet: the gap looks unlike the table beside it (`Sheets`). Ink groups under 5% of the page join their nearest group, so a QR code stays with its letter. Shared PDFs are never cut, so e-invoices keep their original file.
 - `targetSdk = 37` needs `ACCESS_LOCAL_NETWORK` for LAN servers and scanners; raise both together.
 - The camera scanner needs Google Play services (an emulator image with the Play Store has them); text recognition and barcodes are built in and must keep working without. For the scanner, start the emulator with `-camera-back imagefile:<png>` and swap that file to scan another page.
 - Debug builds are `net.ccbluex.documentmanager.debug` and install next to the released app. Shortcut targets take no placeholders, so `src/debug/res/xml/shortcuts.xml` repeats the launcher shortcut; change both.
