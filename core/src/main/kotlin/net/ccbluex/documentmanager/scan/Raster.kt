@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.scan
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -22,10 +23,15 @@ public data class Region(val left: Int, val top: Int, val right: Int, val bottom
     public val height: Int
         get() = bottom - top
 
+    internal val area: Int
+        get() = width * height
+
     internal infix fun union(other: Region): Region =
         Region(min(left, other.left), min(top, other.top), max(right, other.right), max(bottom, other.bottom))
 
     internal fun across(other: Region): Int = min(right, other.right) - max(left, other.left)
+
+    internal fun down(other: Region): Int = min(bottom, other.bottom) - max(top, other.top)
 
     internal fun grow(margin: Int, limit: Region): Region =
         Region(
@@ -76,19 +82,25 @@ public fun Raster.fingerprint(): Long {
 /** @agent claude-opus-5-5 */
 public fun distance(a: Long, b: Long): Int = (a xor b).countOneBits()
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public fun Raster.regions(): List<Region> {
     val factor = (max(width, height) + 999) / 1000
     val small = shrink(factor)
-    val found = small.papers() ?: attach(small.documents(), small.width * small.height)
+    val found = small.papers() ?: attach(small.documents(), small.width * small.height / 20)
     return readingOrder(found.ifEmpty { listOf(Region(0, 0, small.width, small.height)) }).map {
         Region(it.left * factor, it.top * factor, min(width, it.right * factor), min(height, it.bottom * factor))
     }
 }
 
-/** @agent claude-opus-5-5 */
-private fun attach(regions: List<Region>, area: Int): List<Region> {
-    val (large, pieces) = regions.partition { it.width * it.height * 20 >= area }
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+private fun attach(regions: List<Region>, smallest: Int): List<Region> {
+    val (large, pieces) = regions.partition { it.area >= smallest }
     if (large.isEmpty()) return listOfNotNull(regions.reduceOrNull(Region::union))
     val grown = large.toMutableList()
     pieces.forEach { piece ->
@@ -120,7 +132,10 @@ private fun Raster.shrink(factor: Int): Raster {
     return Raster(w, h, ByteArray(w * h) { (sums[it] / counts[it]).toByte() })
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 private fun Raster.papers(): List<Region>? {
     val band = max(2, min(width, height) / 30)
     val levels = IntArray(256)
@@ -135,11 +150,7 @@ private fun Raster.papers(): List<Region>? {
     val table = percentile(edge, 0.5)
     if (paper - table < 48) return null
     val threshold = table + (paper - table) * 0.35
-    val image = Region(0, 0, width, height)
-    return Mask(width, BooleanArray(gray.size) { level(it) > threshold })
-        .blobs()
-        .filter { it.pixels * 250 >= gray.size }
-        .map { it.box.grow(1, image) }
+    return Sheets(this, Mask(width, BooleanArray(gray.size) { level(it) > threshold }).dilate(2)).boxes()
 }
 
 /** @agent claude-opus-5-5 */
@@ -251,6 +262,92 @@ private fun LongArray.core(): IntRange {
         seen * 200 > total
     }
     return first..last
+}
+
+/** @agent claude-opus-5-6 */
+private class Sheets(private val raster: Raster, mask: Mask) {
+    private val labels = mask.labels()
+    private val bright =
+        mask
+            .blobs(labels)
+            .mapIndexed { index, blob -> index + 1 to blob }
+            .filter { (_, blob) -> blob.pixels * 250 >= raster.gray.size }
+            .associate { (label, blob) -> label to blob.box.grow(1, Region(0, 0, raster.width, raster.height)) }
+    private val smallest = (bright.values.maxOfOrNull { it.area } ?: 0) / 8
+    private val sheets = bright.filterValues { it.area >= smallest }.toMutableMap()
+
+    fun boxes(): List<Region> {
+        val pieces = bright.values.filter { it.area < smallest }
+        generateSequence(::parts).forEach(::join)
+        return attach(sheets.values + pieces, smallest)
+    }
+
+    private fun parts(): Pair<Int, Int>? =
+        sheets.keys.firstNotNullOfOrNull { a ->
+            sheets.keys.firstOrNull { b -> b > a && isOneSheet(a, b) }?.let { b -> a to b }
+        }
+
+    private fun join(parts: Pair<Int, Int>) {
+        val (kept, gone) = parts
+        for (i in labels.indices) if (labels[i] == gone) labels[i] = kept
+        sheets[kept] = sheets.getValue(kept) union checkNotNull(sheets.remove(gone))
+    }
+
+    private fun isOneSheet(a: Int, b: Int): Boolean {
+        val first = sheets.getValue(a)
+        val second = sheets.getValue(b)
+        val across = first.across(second)
+        val down = first.down(second)
+        return when {
+            across > 0 && down > 0 && across * down * 3 >= min(first.area, second.area) -> true
+            isAligned(first.width, second.width, across) -> isPrinted(Gap(a, b, first union second, isStacked = true))
+            isAligned(first.height, second.height, down) -> isPrinted(Gap(a, b, first union second, isStacked = false))
+            else -> false
+        }
+    }
+
+    private fun isAligned(first: Int, second: Int, shared: Int): Boolean =
+        min(first, second) * 5 >= max(first, second) * 4 && shared * 10 >= min(first, second) * 9
+
+    private fun isPrinted(gap: Gap): Boolean {
+        if (gap.inside.any { labels[it] in sheets }) return false
+        val (printed, table) = listOf(gap.inside, gap.beside).map { pixels -> pixels.filter { labels[it] == 0 } }
+        if (printed.isEmpty() || table.isEmpty()) return false
+        return abs(printed.map(raster::level).average() - table.map(raster::level).average()) >= INK
+    }
+
+    /** @agent claude-opus-5-6 */
+    private inner class Gap(private val a: Int, private val b: Int, both: Region, private val isStacked: Boolean) {
+        private val lines = if (isStacked) both.left until both.right else both.top until both.bottom
+        private val places = if (isStacked) both.top until both.bottom else both.left until both.right
+        private val gaps = lines.mapNotNull { line -> gap(line)?.let { line to it } }
+
+        val inside: List<Int> = gaps.flatMap { (line, gap) -> pixels(line, gap) }
+
+        val beside: List<Int> =
+            listOfNotNull(
+                    gaps.firstOrNull()?.let { (_, gap) -> pixels(lines.first - 6, gap) },
+                    gaps.lastOrNull()?.let { (_, gap) -> pixels(lines.last + 6, gap) },
+                )
+                .flatten()
+
+        private fun gap(line: Int): IntRange? {
+            val own = places.filter { labels[index(line, it)] == a }
+            val other = places.filter { labels[index(line, it)] == b }
+            if (own.isEmpty() || other.isEmpty()) return null
+            val (first, second) = if (own.last() < other.first()) own to other else other to own
+            return (first.last() + 1 until second.first()).takeUnless { it.isEmpty() }
+        }
+
+        private fun pixels(line: Int, gap: IntRange): List<Int> {
+            val size = if (isStacked) raster.width else raster.height
+            if (line !in 0 until size) return emptyList()
+            return gap.map { index(line, it) }
+        }
+
+        private fun index(line: Int, place: Int): Int =
+            if (isStacked) place * raster.width + line else line * raster.width + place
+    }
 }
 
 /** @agent claude-opus-5-5 */
