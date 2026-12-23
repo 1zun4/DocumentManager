@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -69,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 import kotlinx.coroutines.launch
+import net.ccbluex.documentmanager.LocalToday
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
@@ -94,6 +96,7 @@ import net.ccbluex.documentmanager.reader.rememberReaderState
 import net.ccbluex.documentmanager.reminder.ReminderModel
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.review.Review
+import net.ccbluex.documentmanager.sorting.Deadline
 import net.ccbluex.documentmanager.tools.Tool
 
 /**
@@ -116,8 +119,13 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
     var reminding by rememberSaveable { mutableStateOf(false) }
     var comparing by rememberSaveable { mutableStateOf(false) }
     val notifications = rememberNotificationPermission()
+    fun remind(reminder: Reminder?) {
+        if (reminder != null) notifications()
+        model.remind(reminder)
+    }
     var deleting by rememberSaveable { mutableStateOf(false) }
     val details = document?.details
+    val today = LocalToday.current
     val reader = rememberReaderState(id)
     val snackbar = remember { SnackbarHostState() }
     val reminders = viewModel(key = "reminders-$library") { ReminderModel(app, library) }
@@ -191,21 +199,27 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
             }
         },
         bottomBar = {
-            val payment = details?.payment
+            val payment = document?.stated(today)
+            val deadline = document?.deadline(today)
             when {
                 reader.isFullScreen -> Unit
                 payment != null ->
-                    PaymentPanel(
-                        payment = payment,
-                        isPaid = details.isPaid,
-                        paidOn = details.paidOn,
-                        bankApp = settings?.bankApp.orEmpty(),
-                        onPaid = model::markPaid,
-                        onBankApp = { chosen ->
-                            scope.launch { app.settings.updateData { it.copy(bankApp = chosen) } }
-                        },
-                    )
+                    Column {
+                        deadline?.let { DeadlinePanel(it, isLast = false, onRemind = ::remind) }
+                        PaymentPanel(
+                            payment = payment,
+                            isPaid = details?.isKnownPaid == true,
+                            paidOn = details?.paidOn,
+                            bankApp = settings?.bankApp.orEmpty(),
+                            onPaid = model::markPaid,
+                            onBankApp = { chosen ->
+                                scope.launch { app.settings.updateData { it.copy(bankApp = chosen) } }
+                            },
+                            onNoBill = model::dropPayment.takeIf { document?.isPaid != true },
+                        )
+                    }
                 reader.isCard -> CardPanel { open(Screen.Tools(library, listOf(model.id), Tool.ID_COPY)) }
+                deadline != null -> DeadlinePanel(deadline, isLast = true, onRemind = ::remind)
                 else -> document?.let { ReminderPanel(it, { reminding = true }) { reminders.finish(it) } }
             }
         },
@@ -249,11 +263,11 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
     }
     if (reminding) {
         ReminderDialog(
-            current = details?.reminder,
+            current = details?.reminder?.takeIf { it.date != null },
+            suggested = document?.deadline(today)?.suggested(today),
             onSave = { reminder ->
                 reminding = false
-                if (reminder != null) notifications()
-                model.remind(reminder)
+                remind(reminder)
             },
             onDismiss = { reminding = false },
         )
@@ -329,6 +343,43 @@ private fun ReminderPanel(document: Document, onEdit: () -> Unit, onFinish: () -
             modifier = Modifier.navigationBarsPadding(),
         ) {
             Text(reminded(date))
+        }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+private fun Deadline.suggested(today: LocalDate): Reminder = Reminder(reminder(today), sentence)
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun DeadlinePanel(deadline: Deadline, isLast: Boolean, onRemind: (Reminder) -> Unit) {
+    val today = LocalToday.current
+    Surface(tonalElevation = 2.dp) {
+        ListItem(
+            leadingContent = { Icon(Icons.Outlined.Alarm, null) },
+            trailingContent = {
+                TextButton(onClick = { onRemind(deadline.suggested(today)) }) {
+                    Text(stringResource(R.string.reminder_set))
+                }
+            },
+            supportingContent =
+                if (deadline.isPrinted) {
+                    { Text(deadline.sentence, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                } else {
+                    null
+                },
+            modifier = if (isLast) Modifier.navigationBarsPadding() else Modifier,
+        ) {
+            if (deadline.isPrinted) {
+                Text(stringResource(R.string.deadline_day, deadline.last.formatted()))
+            } else {
+                Text(
+                    stringResource(R.string.review_deadline, deadline.sentence),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -428,6 +479,14 @@ private fun DetailsSheet(
             ReminderRow(details.reminder, onRemind)
             OutlinedButton(onClick = onEdit, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(stringResource(R.string.edit_details))
+            }
+            if (document.isRead) {
+                Text(
+                    stringResource(R.string.details_read),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
         }
     }

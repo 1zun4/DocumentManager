@@ -38,6 +38,14 @@ class SettlementTest {
     }
 
     @Test
+    fun `answers whether a bill from before the app is paid`() {
+        val read = bill.copy(isPaid = true, isAssumed = true)
+        assertEquals(bill, settlement(null).applied(read))
+        assertEquals(bill.copy(isPaid = true), settlement(null).copy(isPaid = true).applied(read))
+        assertEquals(bill.paid(may), settlement(may).applied(read))
+    }
+
+    @Test
     fun `survives being handed to the worker`() {
         assertEquals(settlement(may), Settlement.parse(settlement(may).text))
     }

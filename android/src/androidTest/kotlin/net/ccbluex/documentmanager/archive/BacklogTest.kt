@@ -1,29 +1,46 @@
 package net.ccbluex.documentmanager.archive
 
+import android.graphics.Canvas
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.payment.Amount
+import net.ccbluex.documentmanager.payment.Iban
+import net.ccbluex.documentmanager.payment.Payment
 import net.ccbluex.documentmanager.pdf.FILLER
 import net.ccbluex.documentmanager.pdf.ScannedPage
 import net.ccbluex.documentmanager.pdf.append
+import net.ccbluex.documentmanager.pdf.code
 import net.ccbluex.documentmanager.pdf.engine
+import net.ccbluex.documentmanager.pdf.invoice
 import net.ccbluex.documentmanager.pdf.jpeg
 import net.ccbluex.documentmanager.pdf.protect
 import net.ccbluex.documentmanager.pdf.sample
 import net.ccbluex.documentmanager.pdf.scan
+import net.ccbluex.documentmanager.pdf.searchable
 import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
+import net.ccbluex.documentmanager.sorting.Transcript
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,7 +82,11 @@ class BacklogTest {
     fun tearDown() = runBlocking {
         delay(2_500)
         folder.deleteRecursively()
-        File(app.filesDir, "libraries").listFiles().orEmpty().filter { name in it.name }.forEach { it.delete() }
+        File(app.filesDir, "libraries")
+            .listFiles()
+            .orEmpty()
+            .filter { name in it.name }
+            .forEach { it.deleteRecursively() }
     }
 
     private fun put(path: String, bytes: ByteArray) {
@@ -116,6 +137,110 @@ class BacklogTest {
         assertEquals(6, server.copied.size)
     }
 
+    private fun day(offset: Long): String =
+        LocalDate.now().plusDays(offset).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+
+    private fun bill(number: Int): Array<String> =
+        arrayOf(
+            "Musterwerk GmbH, Am Deich 4, 43711 Musterau",
+            "Frau",
+            "Erika Muster",
+            "Teichweg 2",
+            "43712 Musterau",
+            "Datum: ${day(-4)}",
+            "Rechnung 26-08$number",
+            "Sehr geehrte Frau Muster,",
+            "Rechnungsbetrag 1$number,00 EUR",
+            "Bitte zahlen Sie bis zum ${day(9)}",
+            "IBAN DE89 3704 0044 0532 0130 00",
+        )
+
+    private suspend fun shown(id: String, isRight: (Document) -> Boolean = { it.isRead }): Document =
+        withTimeout(10_000) {
+            shelf.contents.mapNotNull { it?.document(id)?.takeIf(isRight) }.first()
+        }
+
+    @Test
+    fun readsWhatALetterNobodyDescribedSays() = runBlocking {
+        put("Haus/Scan_0070.pdf", scanned(*bill(19)))
+        put("Haus/Rechnung für die Laube.jpg", scan(bill(20).toList()).jpeg())
+        val before = state()
+        assertTrue(work())
+
+        val scan = shown("Haus/Scan_0070.pdf")
+        assertEquals("Musterwerk", scan.details.correspondent)
+        assertEquals("Rechnung", scan.details.type)
+        assertEquals(LocalDate.now().minusDays(4), scan.date)
+        assertEquals(Amount(11900) to LocalDate.now().plusDays(9), scan.proposed?.run { amount to due })
+        assertNull(scan.details.payment)
+        val photo = shown("Haus/Rechnung für die Laube.jpg")
+        assertEquals("Rechnung für die Laube", photo.title)
+        assertEquals(Amount(12000), photo.proposed?.amount)
+        assertEquals(emptyList(), shelf.contents.value?.run { unpaid + doubtful })
+        assertEquals(before, state())
+    }
+
+    @Test
+    fun takesThePaymentCodeOfATypedPdf() = runBlocking {
+        val payment =
+            Payment(
+                "Musterwerk GmbH",
+                Iban.parse("DE89370400440532013000"),
+                amount = Amount(4210),
+                reference = "RG 1",
+            )
+        val page = scan(listOf("Musterwerk GmbH", "Rechnung vom ${day(-4)}", "IBAN DE89 3704 0044 0532 0130 00"))
+        Canvas(page).drawBitmap(payment.code(480), 600f, 1000f, null)
+        put("Scan.pdf", assertNotNull(engine.searchable(engine.append(null, listOf(ScannedPage(page.jpeg()))))))
+        assertTrue(work())
+        val found = shown("Scan.pdf")
+        assertEquals(Amount(4210) to "RG 1", found.details.payment?.run { amount to reference })
+        assertTrue(found.isDoubtful)
+    }
+
+    @Test
+    fun takesTheInvoiceInsideAPdf() = runBlocking {
+        val due = LocalDate.now().plusDays(3)
+        put("Scan.pdf", invoice(due))
+        assertTrue(work())
+        val found = shown("Scan.pdf")
+        assertEquals("Musterwerk" to due.minusDays(14), found.details.run { correspondent to created })
+        assertEquals(Amount(4210) to due, found.details.payment?.run { amount to this.due })
+        assertTrue(found.isDoubtful)
+    }
+
+    @Test
+    fun goesOnWithTheLettersWhenItWasKilled() = runBlocking {
+        val papers = List(4) { "Scan_000$it.pdf" }
+        papers.forEachIndexed { index, name -> put(name, scanned(*bill(20 + index))) }
+        val texts = assertNotNull(shelf.texts)
+        val work = launch(Dispatchers.Default) { work() }
+        withTimeout(60_000) { while (texts.letters(shelf.filed.value ?: Contents()).size < 2) delay(10) }
+        work.cancelAndJoin()
+        assertTrue(server.copied.size < 4)
+
+        shelf = opened(webDav)
+        assertTrue(work())
+        papers.forEach { assertEquals("Musterwerk", shown(it).details.correspondent) }
+        assertTrue(server.copied.size <= 5)
+    }
+
+    @Test
+    fun aChangeStoresWhatTheLetterSaid() = runBlocking {
+        put("Scan_0070.pdf", invoice(LocalDate.now().plusDays(3)))
+        assertTrue(work())
+        val letter = shown("Scan_0070.pdf")
+        shelf.update(letter) { it.copy(payment = null, isPaid = false, isAssumed = false) }
+
+        val stored = FolderArchive(server).load().documents.single().details
+        assertEquals("Musterwerk" to letter.title, stored.correspondent to stored.title)
+        assertNull(stored.payment)
+        shelf = opened(webDav)
+        assertTrue(work())
+        assertNull(shown("Scan_0070.pdf") { !it.isRead }.details.payment)
+        assertEquals(emptyList(), shelf.contents.value?.doubtful)
+    }
+
     @Test
     fun leavesLibrariesAloneThatReadForThemselves() = runBlocking {
         shelf = Shelf(app, Library(name, "Test", webDav), object : Archive by FolderArchive(server) {}, app.outbox)
@@ -124,25 +249,32 @@ class BacklogTest {
         assertEquals(emptyList(), server.copied)
     }
 
-    private fun kept(): List<String> = File(app.filesDir, "libraries").list().orEmpty().filter { it.startsWith(name) }
+    private fun kept(): Set<String> =
+        File(app.filesDir, "libraries").list().orEmpty().filter { it.startsWith(name) }.toSet()
 
     @Test
     fun aRemovedLibraryTakesItsWordsAlong() = runBlocking {
         val library = Library(name, "Test", webDav)
         app.settings.updateData { it.copy(libraries = it.libraries + library) }
-        val texts = assertNotNull(app.shelves().first { it.library.id == name }.texts)
-        texts.keep(Document("Brief.pdf", "Brief.pdf"), "Wort")
-        assertEquals(listOf("$name.texts"), kept())
+        val own = app.shelves().first { it.library.id == name }
+        val texts = assertNotNull(own.texts)
+        val letter = Document("Brief.pdf", "Brief.pdf")
+        texts.keep(letter, "Wort", letter = Transcript("Wort"))
+        own.readings?.look(Contents(listOf(letter)), LocalDate.now(), isComplete = true)
+        assertEquals(setOf("$name.texts", "$name.letters", "$name.readings.json"), kept())
         app.remove(library)
         texts.keep(Document("Neu.pdf", "Neu.pdf"), "Wort")
         texts.follow(Contents())
         delay(2_500)
-        assertEquals(emptyList(), kept())
+        assertEquals(emptySet(), kept())
 
-        listOf("texts", "texts.part").forEach { File(app.filesDir, "libraries/$name.$it").writeText("x") }
+        File(app.filesDir, "libraries/$name.letters").mkdirs()
+        listOf("texts", "texts.part", "readings.json", "letters/1").forEach {
+            File(app.filesDir, "libraries/$name.$it").writeText("x")
+        }
         app.tidy()
         delay(1_000)
-        assertEquals(emptyList(), kept())
+        assertEquals(emptySet(), kept())
     }
 
     @Test

@@ -6,6 +6,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -44,20 +45,25 @@ data class Settlement(
     override val title: String,
     val day: Long?,
     val isCorrection: Boolean,
+    val isPaid: Boolean = day != null,
 ) : Mark {
     val text: String
         get() = Json.encodeToString(serializer(), this)
 
     fun applied(stored: Details): Details =
-        if (day != null && stored.isPaid && !isCorrection) stored else stored.paid(day?.let(LocalDate::ofEpochDay))
+        if (isPaid && stored.isKnownPaid && !isCorrection) {
+            stored
+        } else {
+            stored.paid(day?.let(LocalDate::ofEpochDay)).copy(isPaid = isPaid)
+        }
 
     override val label: Int
-        get() = if (day == null) R.string.home_unpaid_title else R.string.payment_paid
+        get() = if (isPaid) R.string.payment_paid else R.string.home_unpaid_title
 
     override val work: String
         get() = "$KEY/$library/$document"
 
-    override fun enqueue(context: Context, location: Location) {
+    override fun enqueue(context: Context, location: Location): Operation {
         val request =
             OneTimeWorkRequestBuilder<SettlementWorker>()
                 .setInputData(workDataOf(KEY to text))
@@ -66,8 +72,8 @@ data class Settlement(
                 .setConstraints(reaching(listOf(location)))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(work, ExistingWorkPolicy.REPLACE, request)
         dismiss(context, library, document, About.BILL)
+        return WorkManager.getInstance(context).enqueueUniqueWork(work, ExistingWorkPolicy.REPLACE, request)
     }
 
     companion object {
@@ -81,6 +87,9 @@ data class Settlement(
                 day = day?.toEpochDay(),
                 isCorrection = document.details.isPaid,
             )
+
+        fun answer(shelf: Shelf, document: Document, isPaid: Boolean): Settlement =
+            of(shelf, document, day = null).copy(isPaid = isPaid)
 
         fun parse(text: String): Settlement = Json.decodeFromString(serializer(), text)
 
@@ -96,7 +105,9 @@ fun Contents.settled(settlements: List<Settlement>): Contents {
     return copy(
         documents =
             documents.map { document ->
-                waiting[document.id]?.let { document.copy(details = it.applied(document.details)) } ?: document
+                waiting[document.id]?.let {
+                    document.copy(details = it.applied(document.details), isDoubtful = false)
+                } ?: document
             }
     )
 }

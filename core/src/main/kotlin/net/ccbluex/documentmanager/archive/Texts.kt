@@ -5,6 +5,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.Writer
 import java.text.Normalizer
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import net.ccbluex.documentmanager.json
+import net.ccbluex.documentmanager.sorting.Letter
+import net.ccbluex.documentmanager.sorting.Transcript
 
 /** @agent claude-opus-5-6 */
 @Serializable
@@ -28,16 +31,31 @@ internal data class Seen(
     val isScan: Boolean = false,
     val pages: Int = 0,
     val isRead: Boolean = false,
+    val letter: String? = null,
+    val edition: Int = 1,
 ) {
+    val isOutdated: Boolean
+        get() = isRead && edition < EDITION
+
     fun covers(file: Document): Boolean = size == file.size && (modified == 0L || modified == file.modified)
+
+    companion object {
+        const val EDITION: Int = 2
+    }
 }
 
 /** @agent claude-opus-5-6 */
 public class Unread
-internal constructor(public val document: Document, public val isScan: Boolean, public val pages: Int)
+internal constructor(
+    public val document: Document,
+    public val isScan: Boolean,
+    public val pages: Int,
+    public val isKnown: Boolean,
+)
 
 /** @agent claude-opus-5-6 */
 public class Texts(private val file: File) {
+    private val letters = File("${file.path.removeSuffix(".texts")}.letters")
     private val lock = Mutex()
     private val counter = MutableStateFlow(0)
     private var known: MutableMap<String, Seen>? = null
@@ -53,33 +71,81 @@ public class Texts(private val file: File) {
         val isSettled = moved.isEmpty() && lines <= contents.documents.size * 2 + 100
         val current = if (isSettled) known else tidied(known, contents, moved)
         val news = contents.documents.map(current::latest).filter { current[it.document] != it }
-        append(current, news)
-        news.any { !it.isRead }
+        val again =
+            contents.documents
+                .filter { it.details.isBare }
+                .mapNotNull { current[it.id] }
+                .filter { it.isOutdated && it.edition > 0 }
+                .map { it.copy(edition = 0) }
+        append(current, news + again)
+        news.any { !it.isRead } || again.isNotEmpty()
     }
 
     public suspend fun unread(contents: Contents): List<Unread> = access { known ->
         contents.documents
             .map { it to known.latest(it) }
-            .filterNot { (_, seen) -> seen.isRead }
+            .filter { (document, seen) -> !seen.isRead || seen.isOutdated && document.details.isBare }
             .sortedWith(compareBy({ it.second.tries }, { it.second.isScan }, { -it.first.modified }))
-            .map { (document, seen) -> Unread(document, seen.isScan, seen.pages) }
+            .map { (document, seen) -> Unread(document, seen.isScan, seen.pages, isKnown = seen.isRead) }
     }
+
+    public suspend fun letters(contents: Contents): Map<String, String> = access { known ->
+        contents.documents
+            .mapNotNull { document ->
+                known[document.id]?.takeIf { it.covers(document) }?.letter?.let { document.id to it }
+            }
+            .toMap()
+    }
+
+    public suspend fun letter(key: String): Transcript? =
+        withContext(Dispatchers.IO) {
+            try {
+                json.decodeFromString(Transcript.serializer(), File(letters, key).readText())
+            } catch (_: IOException) {
+                null
+            } catch (_: SerializationException) {
+                null
+            }
+        }
 
     public suspend fun tried(document: Document): Unit = access { known ->
         val last = known.latest(document)
-        append(known, listOf(last.copy(tries = last.tries + 1, isRead = last.tries >= 2)))
+        val isLost = last.tries >= 2
+        val edition = if (isLost) Seen.EDITION else last.edition
+        append(known, listOf(last.copy(tries = last.tries + 1, isRead = last.isRead || isLost, edition = edition)))
     }
 
     public suspend fun giveUp(document: Document): Unit = access { known ->
-        append(known, listOf(known.latest(document).copy(tries = 0, isRead = true)))
+        append(known, listOf(known.latest(document).copy(tries = 0, isRead = true, edition = Seen.EDITION)))
     }
 
-    public suspend fun keep(document: Document, text: String, isScan: Boolean = false, pages: Int = 0): Unit =
-        access { known ->
-            val seen = seen(document).copy(isScan = isScan, pages = pages, isRead = !isScan)
-            val earlier = if (known.latest(document).pages > 0) stored(document.id) else emptyList()
-            append(known, listOf(seen), (earlier + items(text)).distinct().joinToString("\t").take(200_000))
+    public suspend fun keep(
+        document: Document,
+        text: String,
+        isScan: Boolean = false,
+        pages: Int = 0,
+        letter: Transcript? = null,
+    ): Unit = access { known ->
+        val last = known.latest(document)
+        val key = letter?.let(::store)
+        val seen = seen(document).copy(isScan = isScan, pages = pages, isRead = !isScan, letter = key ?: last.letter)
+        val earlier = if (last.pages > 0 || last.isOutdated) stored(document.id) else emptyList()
+        append(known, listOf(seen), (earlier + items(text)).distinct().joinToString("\t").take(200_000))
+        if (key != null) last.letter?.let { File(letters, it).delete() }
+    }
+
+    private fun store(letter: Transcript): String? {
+        if (isGone) return null
+        val key = UUID.randomUUID().toString()
+        return try {
+            letters.mkdirs()
+            val start = letter.copy(text = letter.text.take(Letter.LONGEST))
+            File(letters, key).writeText(json.encodeToString(Transcript.serializer(), start))
+            key
+        } catch (_: IOException) {
+            null
         }
+    }
 
     private fun stored(document: String): List<String> {
         var items = emptyList<String>()
@@ -160,7 +226,10 @@ public class Texts(private val file: File) {
             part.delete()
         }
         counter.update { it + 1 }
-        return load()
+        return load().also { left ->
+            val needed = left.values.mapNotNull { it.letter }.toSet()
+            letters.listFiles().orEmpty().filterNot { it.name in needed }.forEach { it.delete() }
+        }
     }
 
     private inline fun scan(hasText: Boolean = false, each: (Seen, String?) -> Unit) {
@@ -191,7 +260,14 @@ private fun Writer.write(seen: Seen, words: String?) {
 
 /** @agent claude-opus-5-6 */
 private fun seen(document: Document): Seen =
-    Seen(document.id, document.name, document.size, document.modified, isScan = !document.isPdf)
+    Seen(
+        document = document.id,
+        name = document.name,
+        size = document.size,
+        modified = document.modified,
+        isScan = !document.isPdf,
+        edition = Seen.EDITION,
+    )
 
 /** @agent claude-opus-5-6 */
 private fun Map<String, Seen>.latest(document: Document): Seen {

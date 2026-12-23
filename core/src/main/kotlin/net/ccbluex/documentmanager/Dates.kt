@@ -31,3 +31,12 @@ public object DateSerializer : KSerializer<LocalDate?> {
     override fun deserialize(decoder: Decoder): LocalDate? =
         if (decoder.decodeNotNullMark()) date(decoder.decodeString()) else decoder.decodeNull()
 }
+
+/** @agent claude-opus-5-6 */
+internal object DaySerializer : KSerializer<LocalDate> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("Day", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: LocalDate): Unit = encoder.encodeString(value.toString())
+
+    override fun deserialize(decoder: Decoder): LocalDate = LocalDate.parse(decoder.decodeString())
+}

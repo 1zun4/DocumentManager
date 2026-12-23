@@ -1,36 +1,37 @@
 package net.ccbluex.documentmanager.sorting
 
-import net.ccbluex.documentmanager.archive.Document
-
 /** @agent claude-opus-5-6 */
-internal class Mentions(documents: Map<String, List<Document>>) {
-    private val texts =
-        documents.mapValues { (_, letters) -> letters.mapNotNull { it.details.text } }.filterValues { it.isNotEmpty() }
+internal class Mentions(private val index: Index, private val except: String?, senders: Set<String>) {
+    private val sizes: Map<String, Int> =
+        index.entries
+            .filter { it.sender in senders && it.document.id != except }
+            .groupingBy { it.sender.orEmpty() }
+            .eachCount()
 
-    private val many = maxOf(4, texts.size / 12)
-
-    fun isCommon(name: String): Boolean =
-        texts.entries
-            .asSequence()
-            .filter { (sender, letters) -> sender != name && letters.any { it.names(name) } }
-            .take(many)
-            .count() == many
-
-    fun isPrinted(name: String): Boolean = texts.values.any { letters -> letters.any { it.names(name) } }
+    private val many = maxOf(4, sizes.size / 12)
 
     val isEmpty: Boolean
-        get() = texts.isEmpty()
+        get() = sizes.isEmpty()
+
+    fun isCommon(name: String): Boolean = printing(name).filterNot { it == name }.distinct().take(many).count() == many
+
+    fun isPrinted(name: String): Boolean = printing(name).any()
 
     fun owner(mark: String): String? {
-        val isName = mark.none { it.isDigit() } && ' ' in mark
-        val counts =
-            texts.mapValues { (_, letters) -> letters.count { it.names(mark, isName) } }.filterValues { it > 0 }
+        val counts = printing(mark, isHeading = mark.none { it.isDigit() } && ' ' in mark).groupingBy { it }.eachCount()
         val (sender, count) = counts.maxByOrNull { it.value } ?: return null
-        val isUsual = count * 3 >= texts.getValue(sender).size
+        val isUsual = count * 3 >= sizes.getValue(sender)
         return sender.takeIf { isUsual && count * 5 >= counts.values.sum() * 4 }
     }
 
-    private fun String.names(name: String, isHeading: Boolean = false): Boolean =
+    private fun printing(name: String, isHeading: Boolean = false): Sequence<String> =
+        index
+            .printing(name)
+            .asSequence()
+            .filter { it.sender in sizes && it.document.id != except && it.text.names(name, isHeading) }
+            .mapNotNull { it.sender }
+
+    private fun String.names(name: String, isHeading: Boolean): Boolean =
         generateSequence(indexOf(name)) { indexOf(name, it + name.length) }
             .takeWhile { it >= 0 }
             .any { at ->

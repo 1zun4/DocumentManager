@@ -66,6 +66,11 @@ class HomeModel(private val app: App) : ViewModel() {
     val problem: StateFlow<Exception?> =
         app.shelf.flatMapLatest { it?.problem ?: flowOf(null) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    val unread: StateFlow<Int> =
+        app.shelf
+            .flatMapLatest { it?.let(app.backlog::unread) ?: flowOf(0) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     private val marks: Flow<List<Mark>> =
         Mark.waiting(app)
             .distinctUntilChanged()

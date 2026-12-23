@@ -7,6 +7,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -41,7 +42,7 @@ data class Finish(
     override val work: String
         get() = "$KEY/$library/$document"
 
-    override fun enqueue(context: Context, location: Location) {
+    override fun enqueue(context: Context, location: Location): Operation {
         val request =
             OneTimeWorkRequestBuilder<FinishWorker>()
                 .setInputData(
@@ -56,7 +57,7 @@ data class Finish(
                 .setConstraints(reaching(listOf(location)))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(work, ExistingWorkPolicy.REPLACE, request)
+        return WorkManager.getInstance(context).enqueueUniqueWork(work, ExistingWorkPolicy.REPLACE, request)
     }
 
     companion object {
@@ -101,7 +102,8 @@ class FinishWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         try {
             val document = shelf?.find(id) ?: return Result.success()
             shelf.update(document) {
-                if (day == null || it.reminder?.date?.toEpochDay() == day) it.copy(reminder = null) else it
+                val isSame = day == null || it.reminder?.date?.toEpochDay() == day
+                if (isSame) it.copy(reminder = document.noReminder) else it
             }
         } catch (e: IOException) {
             return if (e is FileNotFoundException) Result.success() else Result.retry()

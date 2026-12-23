@@ -5,11 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.set
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import java.io.File
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -19,7 +16,7 @@ import kotlinx.coroutines.runBlocking
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Iban
 import net.ccbluex.documentmanager.payment.Payment
-import net.ccbluex.documentmanager.payment.PaymentCode
+import net.ccbluex.documentmanager.pdf.code
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -62,16 +59,9 @@ class RecognizerTest {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 44f }
         canvas.drawText("Rechnung Dezember 2026", 100f, 200f, paint)
         canvas.drawText("Bitte bis zum 15.01.2027 zahlen", 100f, 300f, paint)
-        canvas.drawBitmap(code(), 800f, 1300f, null)
+        canvas.drawBitmap(payment.code(), 800f, 1300f, null)
         val file = File(context.cacheDir, "letter.jpg")
         file.outputStream().use { page.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         return file
-    }
-
-    private fun code(): Bitmap {
-        val matrix = QRCodeWriter().encode(assertNotNull(PaymentCode.encode(payment)), BarcodeFormat.QR_CODE, 320, 320)
-        val bitmap = createBitmap(320, 320)
-        for (x in 0 until 320) for (y in 0 until 320) bitmap[x, y] = if (matrix[x, y]) Color.BLACK else Color.WHITE
-        return bitmap
     }
 }

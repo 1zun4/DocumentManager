@@ -2,6 +2,10 @@ package net.ccbluex.documentmanager.pdf
 
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import java.io.File
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -32,13 +36,36 @@ class TextTest {
     fun readsAFileInPortions() = runBlocking {
         val file = File.createTempFile("scan", ".pdf", engine.context.cacheDir)
         file.writeBytes(engine.append(sample(pages = 1), List(3) { ScannedPage(scan(words).jpeg()) }))
-        assertEquals(listOf(false, true, true, true), engine.text(file).map { it.isScanned })
+        assertEquals(listOf(false, true, true, true), engine.typed(file).pages.map { it.text.isScanned })
         val now = TimeSource.Monotonic.markNow()
         assertEquals(1, engine.recognize(file, listOf(1, 2, 3), now) { "text" }.size)
         assertEquals(3, engine.recognize(file, listOf(1, 2, 3), now + 1.minutes) { "text" }.size)
         file.delete()
         Unit
     }
+
+    @Test
+    fun keepsTheRowsOfATypedLetter() = runBlocking {
+        val file = File.createTempFile("bill", ".pdf", engine.context.cacheDir)
+        val rows = listOf("Gesamtbetrag" to "119,00 EUR", "Bitte zahlen Sie" to "bis 03.01.2027")
+        file.writeBytes(sample(pages = 1) { rows.forEachIndexed { at, (left, right) -> addRow(at, left, right) } })
+        val layout = engine.typed(file).pages.single().layout
+        assertContains(layout, "Gesamtbetrag   119,00 EUR")
+        assertContains(layout, "Bitte zahlen Sie   bis 03.01.2027")
+        file.delete()
+        Unit
+    }
+
+    private fun PDDocument.addRow(index: Int, left: String, right: String) =
+        listOf(right to 400f, left to 72f).forEach { (text, x) ->
+            PDPageContentStream(this, getPage(0), AppendMode.APPEND, true, true).use { content ->
+                content.beginText()
+                content.setFont(PDType1Font.HELVETICA, 12f)
+                content.newLineAtOffset(x, 600f - index * 20f)
+                content.showText(text)
+                content.endText()
+            }
+        }
 
     @Test
     fun makesScansSearchable() = runBlocking {

@@ -77,6 +77,7 @@ class LetterTest {
                 "Eintritt 03.12.2016",
                 "Kunde seit 03.12.2016",
                 "Betrag   Datum\n03.12.2026   Einkauf   12,00",
+                "Am Donnerstag, den 03.12.2026, um 19 Uhr laden wir Sie ein.",
                 "Kundennummer   Lieferdatum\n4711   03.12.2026",
             ]
     )
@@ -146,6 +147,20 @@ class LetterTest {
         val library = listOf(document("Spielzeugladen Kreiselpeter"), document("Möbelhaus Ankerplatz"))
         assertEquals("Möbelhaus Ankerplatz", fill("Möbe lhaus Ankerplatz\nLieferschein", library).correspondent)
         assertEquals("Spielzeugladen Kreiselpeter", fill("Spielzeugladen Kreise1peter\nBon", library).correspondent)
+    }
+
+    @Test
+    fun namesTheSenderAboveTheAddress() {
+        val address = page("Frau", "Erika Muster", "Teichstraße 2", "43712 Musterstadt", "Sehr geehrte Frau Muster,")
+        fun sender(vararg head: String) = fill(page(*head, address)).correspondent
+        assertEquals("Fernwort Deutschland", sender("Fernwort Deutschland GmbH, 43171 Hafenstedt"))
+        assertEquals("Rahmenladen", sender("Rahmenladen", "Brunnenstraße 5, 43712 Musterstadt", "Tel. 040 123"))
+        assertEquals("Alpenhof Versand", sender("Alpenhof Versand GesmbH, Dorfplatz 1, A-6020 Innstadt"))
+        assertNull(sender("Kundenservice", "Turmweg 1, 43171 Hafenstedt"))
+        assertEquals("Maple Works", sender("Maple Works, 12 Oak Street, Springfield, IL 62701 USA"))
+        assertNull(sender("12 Oak Street", "Springfield, IL 62701 USA"))
+        assertNull(sender("12 Oak Street", "Springfield, Illinois 62701 USA"))
+        assertNull(sender("Ihr Vertrag", "Datum 03.12.2026"))
     }
 
     @Test
@@ -440,10 +455,10 @@ class LetterTest {
 
     @Test
     fun quotesTheSentenceThatNamesADeadline() {
-        fun reminder(text: String) = letter("Datum 03.12.2026\n$text").deadline?.reminder
+        fun reminder(text: String) = letter("Datum 03.12.2026\n$text").deadline?.reminder(today)
         val objection = "Gegen diesen Bescheid kann innerhalb eines Monats nach Bekanntgabe Widerspruch erhoben werden."
         assertEquals(
-            Deadline(objection, LocalDate.of(2026, 12, 27)),
+            Deadline(objection, LocalDate.of(2027, 1, 3), isPrinted = false),
             letter(page("Datum 03.12.2026", "Rechtsbehelfsbelehrung", "$objection Er ist schriftlich einzulegen."))
                 .deadline,
         )
@@ -466,6 +481,9 @@ class LetterTest {
             reminder("Kaufdatum   03.12.2026\nGarantiezeit   fünf Jahre ab Kaufdatum"),
         )
         assertEquals(LocalDate.of(2026, 12, 23), reminder("Bitte antworten Sie uns bis zum 24.12.2026."))
+        val notice =
+            "Sie können innerhalb eines Monats nach Zugang dieses Schreibens kündigen, frühestens zum 1.3.2027."
+        assertEquals(LocalDate.of(2027, 1, 3), letter("Datum 03.12.2026\n$notice").deadline?.last)
     }
 
     @ParameterizedTest
@@ -481,26 +499,74 @@ class LetterTest {
                 "Bitte antworten Sie uns bis zum 15. November 2026.",
                 "Returns are accepted within 28 days in unused condition.",
                 "Wir bestätigen die Kündigung Ihres Vertrags zum 31.01.2027.",
+                "Eine Kündigung ist frühestens zum 31.01.2027 möglich.",
+                "Der Vertrag ist erstmals zum 31.01.2027 kündbar.",
+                "Sie können Ihren Vertrag nicht vor dem 31.01.2027 kündigen.",
+                "Sie können mit einer Frist von einem Monat zum 31.01.2027 kündigen.",
+                "Der Vertrag läuft bis zum 31.01.2027 und kann mit einer Frist von einem Monat gekündigt werden.",
+                "Bitte beachten Sie, dass Ihr Vertrag nur noch bis zum 31.01.2027 läuft.",
+                "Please cancel at least 3 months before January 31, 2027.",
+                "Letzter Tag der Arbeitsunfähigkeit, arbeitsunfähig bis einschließlich   31.01.2027",
             ]
     )
     fun staysSilentAboutSmallPrint(line: String) {
         assertNull(letter("Datum 03.12.2026\n$line").deadline)
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "Angebot 4711|Zahlbar innerhalb von 14 Tagen nach Abnahme   86,00 €",
+                "Heil- und Kostenplan|Gesamtkosten   730,00 €|Zahlungsziel: 14 Tage",
+                "Rechnung|Gesamtbetrag   86,00 €|Zahlungsart: PayPal|Verwendungszweck 4711",
+                "Rechnung|Bezahlt|Zahlbetrag   86,00 €|Verwendungszweck 4711",
+            ]
+    )
+    fun asksForNothingInOffersAndPaidBills(lines: String) {
+        assertNull(
+            letter(page("Datum 03.12.2026", lines.replace('|', '\n'), "IBAN DE89 3704 0044 0532 0130 00")).payment
+        )
+    }
+
     @Test
-    fun staysOpenWhenTheLetterNamesTwoDueDates() {
-        val reminder =
-            page(
-                "Datum 03.12.2026",
-                "Mahnung",
-                "Fällig am 12.11.2026",
-                "Bitte zahlen Sie bis 17.12.2026",
-                "Betrag 119,00 €",
-                "IBAN DE89 3704 0044 0532 0130 00",
-            )
-        val payment = letter(reminder).payment
-        assertEquals(Amount(11900), payment?.amount)
-        assertNull(payment?.due)
+    fun asksForTheNextInstalment() {
+        val plan = page("01.12.2026   80,00 €", "01.02.2027   86,00 €", "01.03.2027   87,00 €")
+        val request = page("Datum 03.12.2026", "Bitte überweisen Sie folgende Abschläge:", plan)
+        val payment = letter(page(request, "IBAN DE89 3704 0044 0532 0130 00")).payment
+        assertEquals(Amount(8600) to LocalDate.of(2027, 2, 1), payment?.amount to payment?.due)
+    }
+
+    @Test
+    fun countsPaymentTermsFromTheSentenceThatAsks() {
+        fun due(line: String) =
+            letter(page("Datum 03.12.2026", "Rechnung 4711", "Betrag 119,00 €", line, "IBAN $iban")).payment?.due
+        assertEquals(sent.plusDays(14), due("Ich bitte um Überweisung innerhalb von zwei Wochen."))
+        assertEquals(sent.plusDays(30), due("Zahlbar innerhalb von 8 Tagen mit 2 % Skonto oder 30 Tagen ohne Abzug."))
+        assertEquals(
+            LocalDate.of(2026, 12, 20),
+            due("Für die Zeit vom 01.11.2026 bis 30.11.2026 bitte überweisen Sie bis zum 20.12.2026."),
+        )
+        assertNull(due("Bitte zahlen Sie. Einspruch ist innerhalb von zwei Wochen möglich."))
+    }
+
+    @Test
+    fun findsTheIbanAfterAWordThatLooksLikeOne() {
+        val payment = letter("Rechnung 1\nBitte zahlen Sie 5,00 €\nKarla Voss IBAN DE89 3704 0044 0532 0130 00").payment
+        assertEquals("DE89370400440532013000", payment?.iban?.value)
+    }
+
+    @Test
+    fun aReminderCountsToItsNewDate() {
+        fun payment(vararg lines: String) =
+            letter(page("Datum 03.12.2026", "Mahnung", *lines, "Betrag 119,00 €", "IBAN DE89 3704 0044 0532 0130 00"))
+                .payment
+        val reminder = payment("Fällig am 12.11.2026", "Bitte zahlen Sie bis 17.12.2026")
+        assertEquals(Amount(11900) to LocalDate.of(2026, 12, 17), reminder?.amount to reminder?.due)
+        val asked = payment("Fällig am 10.12.2026", "Bitte zahlen Sie bis 17.12.2026")
+        assertEquals(LocalDate.of(2026, 12, 17), asked?.due)
+        val unclear = payment("Bitte zahlen Sie bis 17.12.2026", "Bitte überweisen Sie bis 20.12.2026")
+        assertEquals(Amount(11900) to null, unclear?.amount to unclear?.due)
     }
 
     @Test

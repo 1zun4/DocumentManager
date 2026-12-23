@@ -4,7 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.set
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDDocumentNameDictionary
@@ -26,6 +30,9 @@ import com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import net.ccbluex.documentmanager.payment.Payment
+import net.ccbluex.documentmanager.payment.PaymentCode
 
 /** @agent claude-opus-5-5 */
 val engine: Pdf by lazy { Pdf(InstrumentationRegistry.getInstrumentation().targetContext) }
@@ -73,6 +80,23 @@ fun sample(
     }
 }
 
+/** @agent claude-opus-5-6 */
+fun invoice(due: LocalDate): ByteArray {
+    val xml =
+        """
+        <Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2">
+          <ID>RE-42</ID><IssueDate>${due.minusDays(14)}</IssueDate><DueDate>$due</DueDate>
+          <AccountingSupplierParty><Party><PartyLegalEntity>
+            <RegistrationName>Musterwerk GmbH</RegistrationName>
+          </PartyLegalEntity></Party></AccountingSupplierParty>
+          <PaymentMeans><PayeeFinancialAccount><ID>DE89370400440532013000</ID></PayeeFinancialAccount></PaymentMeans>
+          <LegalMonetaryTotal><PayableAmount currencyID="EUR">42.10</PayableAmount></LegalMonetaryTotal>
+        </Invoice>
+        """
+            .trimIndent()
+    return sample(pages = 1) { addAttachment("xrechnung.xml", xml.toByteArray()) }
+}
+
 /** @agent claude-opus-5-5 */
 fun picture(width: Int = 1200, height: Int = 900, color: Int = Color.rgb(30, 120, 220)): Bitmap =
     Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
@@ -97,6 +121,14 @@ fun scan(lines: List<String>): Bitmap =
             }
         lines.forEachIndexed { index, line -> canvas.drawText(line, 100f, 200f + index * 90f, paint) }
     }
+
+/** @agent claude-opus-5-6 */
+fun Payment.code(size: Int = 320): Bitmap {
+    val matrix = QRCodeWriter().encode(checkNotNull(PaymentCode.encode(this)), BarcodeFormat.QR_CODE, size, size)
+    val bitmap = createBitmap(size, size)
+    for (x in 0 until size) for (y in 0 until size) bitmap[x, y] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+    return bitmap
+}
 
 /** @agent claude-opus-5-5 */
 fun Bitmap.jpeg(): ByteArray =

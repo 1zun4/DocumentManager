@@ -86,6 +86,8 @@
     <string name="payment_girocode_share">Share as a picture</string>
     <string name="payment_mark_paid">Mark as paid</string>
     <string name="payment_mark_unpaid">Mark as unpaid</string>
+    <string name="payment_no_bill">Not a bill</string>
+    <string name="payment_no_bill_done">No longer counts as a bill</string>
     <string name="payment_choose_bank">Which app do you bank with?</string>
     <string name="payment_channel">Payments</string>
     <string name="payment_notification_title">Pay %s</string>
@@ -274,6 +276,7 @@
     <string name="trash_restored">“%s” is back</string>
     <string name="trash_open">Open</string>
     <string name="edit_details">Edit details</string>
+    <string name="details_read">The app read this in the letter.</string>
     <string name="add_pages">Add pages</string>
 
     <string name="due_today">Due today</string>
@@ -292,6 +295,13 @@
     <string name="home_unpaid_title">Unpaid</string>
     <string name="home_unpaid_older">Older, never marked as paid</string>
     <string name="home_unpaid_none">Nothing to pay.</string>
+    <string name="unpaid_question">What is already paid?</string>
+    <plurals name="home_doubtful">
+        <item quantity="one">%d bill may still be open</item>
+        <item quantity="other">%d bills may still be open</item>
+    </plurals>
+    <string name="home_doubtful_check">Check</string>
+    <string name="home_reading">Reading your papers: %1$d of %2$d</string>
     <plurals name="home_all_unpaid">
         <item quantity="one">Show %d unpaid</item>
         <item quantity="other">Show all %d unpaid</item>
@@ -415,6 +425,7 @@
     <string name="smb_domain">Domain (optional)</string>
     <string name="webdav_address">Folder address</string>
 
+    <string name="deadline_day">By %s</string>
     <string name="reminder_set">Remind me</string>
     <string name="reminder_date">Date</string>
     <string name="reminder_note">What for</string>

@@ -7,11 +7,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import net.ccbluex.documentmanager.sorting.Transcript
 import org.junit.jupiter.api.io.TempDir
 
 /** @agent claude-opus-5-6 */
@@ -257,6 +259,60 @@ class TextsTest {
         val longer = library(scanned.copy(size = 20))
         assertTrue(Texts(file).follow(longer))
         assertEquals(listOf("Scan.pdf"), Texts(file).waiting(longer))
+    }
+
+    @Test
+    fun `reads files of an older version once more, but only where nobody wrote details`() = runBlocking {
+        val bare = document("Scan.pdf")
+        val written = document("Gas.pdf").copy(details = Details("Gas"))
+        val contents = library(bare, written)
+        val old = """{"document":"%s","name":"%s","size":10,"modified":1000,"isRead":true}"""
+        file.writeText(contents.documents.joinToString("") { "\nwort\t${old.format(it.id, it.name)}" })
+        val texts = Texts(file)
+        assertTrue(texts.follow(contents))
+        assertFalse(texts.follow(contents))
+        assertEquals(listOf("Scan.pdf" to true), texts.unread(contents).map { it.document.id to it.isKnown })
+        assertEquals(emptyMap(), texts.letters(contents))
+
+        texts.tried(bare)
+        texts.keep(bare, "", letter = Transcript("Ein   Brief"))
+        assertEquals(emptyList(), Texts(file).waiting(contents))
+        assertEquals(setOf("Scan.pdf", "Gas.pdf"), Texts(file).found("wort", contents))
+        val key = Texts(file).letters(contents).getValue("Scan.pdf")
+        assertEquals("Ein   Brief", Texts(file).letter(key)?.text)
+    }
+
+    @Test
+    fun `gives up on a file of an older version that can't be read any more`() = runBlocking {
+        val bare = document("Scan.pdf")
+        file.writeText(
+            """
+            |
+            |wort	{"document":"Scan.pdf","name":"Scan.pdf","size":10,"modified":1000,"isRead":true}
+            """
+                .trimMargin()
+        )
+        repeat(3) {
+            assertEquals(listOf("Scan.pdf"), Texts(file).waiting(library(bare)))
+            Texts(file).tried(bare)
+        }
+        assertEquals(emptyList(), Texts(file).waiting(library(bare)))
+        assertEquals(setOf("Scan.pdf"), Texts(file).found("wort", library(bare)))
+    }
+
+    @Test
+    fun `keeps one letter per file and none of a file that is gone`() = runBlocking {
+        val letters = folder.resolve("library.letters").toFile()
+        val documents = List(3) { document("$it.pdf") }
+        val texts = Texts(file)
+        repeat(120) { texts.keep(documents[it % 3], "Wort", letter = Transcript("Brief $it")) }
+        assertEquals(3, letters.list().orEmpty().size)
+        val contents = Contents(documents.drop(1))
+        texts.follow(contents)
+        assertEquals(2, letters.list().orEmpty().size)
+        val last = texts.letters(contents).values.mapNotNull { Texts(file).letter(it)?.text }
+        assertEquals(listOf("Brief 118", "Brief 119"), last.sorted())
+        assertNull(texts.letter("weg"))
     }
 
     @Test

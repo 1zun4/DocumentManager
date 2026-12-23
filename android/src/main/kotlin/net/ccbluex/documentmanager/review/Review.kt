@@ -117,7 +117,7 @@ data class Item(
                 correspondent = draft.correspondent.orEmpty(),
                 created = draft.created,
                 transfer = draft.payment?.let(Transfer::of),
-                deadline = draft.deadline?.let { Reminder(it.reminder, it.sentence) },
+                deadline = draft.deadline?.let { Reminder(it.reminder(LocalDate.now()), it.sentence) },
             )
         }
 
