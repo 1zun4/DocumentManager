@@ -200,6 +200,7 @@
     <string name="search_hint">Dokumente durchsuchen</string>
     <string name="search_empty">Suche nach Titel, Absender, Betrag oder Text.</string>
     <string name="search_none">Nichts gefunden.</string>
+    <string name="search_named">Auch zu %s</string>
     <string name="search_total">%1$s aus %2$d davon</string>
     <string name="search_titles_only">%s Nur Titel, Absender und Beträge wurden durchsucht.</string>
     <string name="filter_year">Jahr</string>

@@ -60,6 +60,30 @@ class FilterTest {
     }
 
     @Test
+    fun `keeps what names a year but counts in another one apart`() {
+        val year = household.search("", Filter(year = 2025))
+        assertEquals(18, year.documents.size)
+        assertEquals(
+            listOf(
+                "Stromrechnung 2025-2026",
+                "Einkommensteuerbescheid 2025",
+                "Betriebskosten 2025",
+                "Wassergebühren 2025",
+                "Gasabrechnung 2025-2026",
+                "Lohnsteuerbescheinigung 2025",
+                "Kfz-Versicherung Beitrag 2025",
+            ),
+            year.named.map { it.title },
+        )
+        val decisions = household.search("", Filter(year = 2025, type = "Bescheid"))
+        assertEquals(listOf("Einkommensteuerbescheid 2025", "Wassergebühren 2025"), decisions.named.map { it.title })
+        assertEquals(emptyList(), household.search("lohnsteuer").named)
+
+        val contents = Contents(listOf(bill("Vertrag 120251", "2026-01-02"), bill("Strom 2024/2025", "2026-01-03")))
+        assertEquals(listOf("Strom 2024/2025"), contents.search("", Filter(year = 2025)).named.map { it.id })
+    }
+
+    @Test
     fun `finds everything from one sender, newest first`() {
         val garage = household.search("", Filter(sender = "Kfz-Meisterbetrieb Dombrowe"))
         assertEquals(

@@ -36,6 +36,16 @@ internal constructor(private val matches: List<Document>, filter: Filter, public
 
     public val months: Map<Month, List<Document>>? = filter.year?.let { documents.groupBy { it.countsOn.month } }
 
+    public val named: List<Document> =
+        filter.year
+            ?.let { year ->
+                val name = Regex("(?<!\\d)$year(?!\\d)")
+                matches.filter { it.countsOn.year != year && name in it.title }
+            }
+            .orEmpty()
+            .filter(filter.copy(year = null)::accepts)
+            .sortedByDescending { it.countsOn }
+
     private val amounts = documents.mapNotNull { it.details.payment?.amount }
 
     public val priced: Int = amounts.size
