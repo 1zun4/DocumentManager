@@ -97,7 +97,6 @@ fun Reader(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             PageIndicator(state)
-            if (state.signature != null) Placing(state)
             if (state.isAutoScrolling) SpeedBar(state)
             if (state.isAdjustingBrightness) BrightnessBar(state)
         }
@@ -105,7 +104,7 @@ fun Reader(
     }
     Sheets(state)
     WindowEffects(state)
-    BackHandler(state.signature != null || state.isSearching || state.isFullScreen || state.isTextMode) { state.back() }
+    BackHandler(state.isSearching || state.isFullScreen || state.isTextMode) { state.back() }
 }
 
 /** @agent claude-opus-5-6 */
@@ -324,19 +323,6 @@ private fun BrightnessBar(state: ReaderState) {
         IconButton(onClick = { state.isAdjustingBrightness = false }) {
             Icon(Icons.Outlined.Close, stringResource(R.string.reader_close))
         }
-    }
-}
-
-/** @agent claude-opus-5-5 */
-@Composable
-private fun Placing(state: ReaderState) {
-    Bar {
-        Text(
-            stringResource(R.string.reader_place_signature),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        TextButton(onClick = { state.signature = null }) { Text(stringResource(R.string.cancel)) }
     }
 }
 

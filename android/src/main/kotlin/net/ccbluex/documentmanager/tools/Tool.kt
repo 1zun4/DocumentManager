@@ -60,7 +60,7 @@ enum class Tool(val group: Group?, @StringRes val title: Int, @StringRes val sum
     RESIZE(Group.PAGES, R.string.tools_resize, R.string.tools_resize_summary, Icons.Outlined.AspectRatio),
     NUMBERS(Group.PAGES, R.string.tools_numbers, R.string.tools_numbers_summary, Icons.Outlined.FormatListNumbered),
     ID_COPY(Group.PAGES, R.string.tools_id_copy, R.string.tools_id_copy_summary, Icons.Outlined.Badge),
-    SIGN(Group.CONTENT, R.string.tools_sign, R.string.tools_sign_summary, Icons.Outlined.Draw),
+    FILL_IN(Group.CONTENT, R.string.tools_fill_in, R.string.tools_fill_in_summary, Icons.Outlined.Draw),
     WATERMARK(
         Group.CONTENT,
         R.string.tools_watermark,

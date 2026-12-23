@@ -181,6 +181,9 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                                         },
                                     ),
                                 reader = reader,
+                                onFillIn = {
+                                    open(Screen.Tools(library, listOf(model.id), Tool.FILL_IN, reader.page))
+                                },
                                 onDelete = { deleting = true },
                             )
                         },
@@ -351,9 +354,18 @@ private fun Viewer(model: DocumentModel, reader: ReaderState) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-private fun Overflow(isPdf: Boolean, actions: List<Action>, reader: ReaderState, onDelete: () -> Unit) {
+private fun Overflow(
+    isPdf: Boolean,
+    actions: List<Action>,
+    reader: ReaderState,
+    onFillIn: () -> Unit,
+    onDelete: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more)) }
@@ -372,7 +384,7 @@ private fun Overflow(isPdf: Boolean, actions: List<Action>, reader: ReaderState,
                 }
             if (isPdf) {
                 HorizontalDivider()
-                ReaderMenuItems(reader) { open = false }
+                ReaderMenuItems(reader, onDismiss = { open = false }, onFillIn = onFillIn)
             }
             HorizontalDivider()
             DropdownMenuItem(

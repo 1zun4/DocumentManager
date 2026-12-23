@@ -129,16 +129,18 @@ public fun Raster.aroundInk(box: Region): Region {
 }
 
 /** @agent claude-opus-5-6 */
-private fun Raster.letters(): Mask? {
+private fun Raster.letters(): Mask? =
+    marks()?.withoutLines(height * 3)?.transposed()?.withoutLines(height * 9 / 10)?.transposed()
+
+/** @agent claude-opus-5-6 */
+internal fun Raster.marks(): Mask? {
     val levels = IntArray(256)
     for (i in gray.indices) levels[level(i)]++
     val paper = levels.indices.maxBy { levels[it] }
     val distances = IntArray(256)
     levels.forEachIndexed { level, count -> distances[abs(level - paper)] += count }
     val contrast = percentile(distances, 0.999)
-    if (contrast < 32) return null
-    val ink = Mask(width, BooleanArray(gray.size) { abs(level(it) - paper) * 4 > contrast })
-    return ink.withoutLines(height * 3).transposed().withoutLines(height * 9 / 10).transposed()
+    return if (contrast < 32) null else Mask(width, BooleanArray(gray.size) { abs(level(it) - paper) * 4 > contrast })
 }
 
 /**

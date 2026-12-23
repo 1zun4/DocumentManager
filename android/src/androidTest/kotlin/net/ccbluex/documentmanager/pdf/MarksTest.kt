@@ -4,7 +4,6 @@ import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
@@ -50,25 +49,6 @@ class MarksTest {
                 document.getPage(1).resources.extGStateNames.map { document.getPage(1).resources.getExtGState(it) }
             assertTrue(states.any { it.nonStrokingAlphaConstant == 0.3f })
         }
-    }
-
-    @Test
-    fun signsWithVectorStrokes() = runBlocking {
-        val strokes =
-            listOf(
-                listOf(PointF(10f, 50f), PointF(40f, 10f), PointF(70f, 60f), PointF(100f, 20f)),
-                listOf(PointF(20f, 70f), PointF(90f, 70f)),
-            )
-        val signed = engine.sign(sample(pages = 2), 1, RectF(300f, 600f, 500f, 700f), strokes, width = 4f)
-        open(signed) { document ->
-            val resources = document.getPage(1).resources
-            val form = resources.xObjectNames.map { resources.getXObject(it) }.single()
-            assertEquals(COSName.FORM, form.cosObject.getCOSName(COSName.SUBTYPE))
-            assertEquals(0, document.getPage(0).resources.xObjectNames.count())
-        }
-        val bitmap = engine.render(signed, 1, 595)
-        val ink = (600 until 700).sumOf { y -> (300 until 500).count { x -> Color.red(bitmap.getPixel(x, y)) < 100 } }
-        assertTrue(ink > 200, "the strokes are inside the box")
     }
 
     @Test

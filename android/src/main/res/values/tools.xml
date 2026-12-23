@@ -23,8 +23,8 @@
     <string name="tools_numbers_summary">Print a number on every page</string>
     <string name="tools_id_copy">Copy of an ID</string>
     <string name="tools_id_copy_summary">Both sides on one page at real size, marked as a copy</string>
-    <string name="tools_sign">Sign</string>
-    <string name="tools_sign_summary">Draw your signature and place it on a page</string>
+    <string name="tools_fill_in">Fill in and sign</string>
+    <string name="tools_fill_in_summary">Write on it, tick boxes, add the date and your signature</string>
     <string name="tools_watermark">Watermark</string>
     <string name="tools_watermark_summary">Write a word like COPY across every page</string>
     <string name="tools_compress">Make smaller</string>
@@ -172,12 +172,24 @@
     <string name="tools_watermark_strength">Strength</string>
     <string name="tools_watermark_action">Add watermark</string>
 
-    <string name="tools_sign_draw">Draw your signature with your finger.</string>
+    <string name="tools_fill_text">Text</string>
+    <string name="tools_fill_text_hint">Tap a line and write.</string>
+    <string name="tools_fill_cross">Cross</string>
+    <string name="tools_fill_cross_hint">Tap a box.</string>
+    <string name="tools_fill_date">Date</string>
+    <string name="tools_fill_date_hint">Tap where today\'s date goes.</string>
+    <string name="tools_fill_signature">Signature</string>
+    <string name="tools_fill_signature_hint">Tap where you sign.</string>
+    <string name="tools_fill_selected_hint">Drag it to where it belongs.</string>
+    <string name="tools_fill_found_text">Text: %s</string>
+    <string name="tools_fill_change">Change</string>
+    <string name="tools_fill_redraw">Sign again</string>
+    <string name="tools_fill_smaller">Smaller</string>
+    <string name="tools_fill_bigger">Bigger</string>
+    <string name="tools_fill_discard">Throw away what you filled in?</string>
+    <string name="tools_sign_title">Sign with your finger</string>
     <string name="tools_sign_clear">Clear</string>
-    <string name="tools_sign_undo">Undo the last line</string>
-    <string name="tools_sign_next">Place it</string>
-    <string name="tools_sign_place">Drag the signature to where it belongs.</string>
-    <string name="tools_sign_size">Size</string>
+    <string name="tools_sign_turn">Turn your phone sideways for more room.</string>
 
     <string name="tools_compress_smaller">Smaller</string>
     <string name="tools_compress_smaller_hint">Good for email. Pictures stay sharp.</string>

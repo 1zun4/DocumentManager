@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.PointF
 import android.graphics.RectF
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
@@ -18,11 +17,9 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.createBitmap
 import androidx.core.util.forEach
@@ -147,12 +144,10 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
 
     internal var notice by mutableStateOf<Int?>(null)
     internal var sheet by mutableStateOf<Sheet?>(null)
-    internal var signature by mutableStateOf<Signature?>(null)
     internal var isAutoScrolling by mutableStateOf(false)
     internal var brightness by mutableStateOf<Float?>(null)
     internal var isAdjustingBrightness by mutableStateOf(false)
     internal var isRotationLocked by mutableStateOf(false)
-    internal val strokes = mutableStateListOf<List<Offset>>()
     internal val query = TextFieldState()
     internal val motion = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val jumps = MutableSharedFlow<Int>(extraBufferCapacity = 1)
@@ -270,18 +265,15 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
     }
 
     internal fun tap(point: PdfPoint?) {
-        val signature = signature
         val note = point?.let { at -> notes.firstOrNull { it.page == at.pageNum && it.area.near(at) } }
         when {
             point == null -> isFullScreen = !isFullScreen
-            signature != null -> place(signature, point)
             note != null -> sheet = Sheet.Note(point, note)
             else -> viewModelScope.launch { if (!isInteractive(point)) isFullScreen = !isFullScreen }
         }
     }
 
     internal fun press(point: PdfPoint) {
-        if (signature != null) return
         pressed = point
         viewModelScope.launch {
             delay(500)
@@ -342,21 +334,10 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
 
     internal fun back() {
         when {
-            signature != null -> signature = null
             isSearching -> closeSearch()
             isFullScreen -> isFullScreen = false
             isTextMode -> toggleText()
         }
-    }
-
-    internal fun sign(signature: Signature) {
-        dropSignature()
-        this.signature = signature
-    }
-
-    internal fun dropSignature() {
-        sheet = null
-        strokes.clear()
     }
 
     internal fun saveNote(at: PdfPoint, note: StickyNote?, text: String) {
@@ -546,16 +527,6 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
                 document.getFormWidgetInfos(point.pageNum).map { RectF(it.widgetRect) }
             }
         return (areas + fields).any { it.contains(point.x, point.y) }
-    }
-
-    private fun place(signature: Signature, point: PdfPoint) {
-        this.signature = null
-        val document = document ?: return
-        viewModelScope.launch {
-            val info = document.getPageInfo(point.pageNum)
-            val placed = signature.fit(PointF(point.x, point.y), info.width.toFloat(), info.height.toFloat())
-            edit { it.sign(point.pageNum, placed.strokes, placed.width) }
-        }
     }
 
     private fun mark(selection: TextSelection, mark: Mark) {

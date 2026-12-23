@@ -47,10 +47,6 @@
     <string name="reader_add_note">Add note</string>
     <string name="reader_note">Note</string>
     <string name="reader_remove">Remove</string>
-    <string name="reader_sign">Sign</string>
-    <string name="reader_sign_title">Sign with your finger</string>
-    <string name="reader_clear">Clear</string>
-    <string name="reader_place_signature">Tap where the signature goes</string>
     <string name="reader_share_page">Share page</string>
 
     <string name="reader_password">This PDF is protected with a password.</string>

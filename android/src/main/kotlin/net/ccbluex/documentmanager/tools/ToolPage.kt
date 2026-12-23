@@ -111,7 +111,7 @@ fun ToolPage(model: ToolsModel, frame: Frame, action: Action?, content: @Composa
  * @agent claude-opus-5-6
  */
 @Composable
-private fun Panel(model: ToolsModel, action: Action?, onResult: (ToolResult) -> Unit) {
+internal fun Panel(model: ToolsModel, action: Action?, onResult: (ToolResult) -> Unit) {
     val work = model.work.takeUnless { it is Work.Done && it.outcome is Outcome.Recurrences } ?: Work.Idle
     if (work == Work.Idle && action == null) return
     Surface(tonalElevation = 2.dp) {
