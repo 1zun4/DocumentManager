@@ -217,6 +217,7 @@ private fun Finished(model: ToolsModel, outcome: Outcome, onResult: (ToolResult)
 @Composable
 private fun DocumentChoices(model: ToolsModel, outcome: Outcome.Document, onResult: (ToolResult) -> Unit) {
     val title = outcome.newTitle ?: model.title
+    val copyTitle = naming(model.tool)(title)
     if (outcome.secrets != null) Text(title, style = MaterialTheme.typography.titleSmall)
     outcome.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     if (outcome.newTitle == null) {
@@ -230,7 +231,7 @@ private fun DocumentChoices(model: ToolsModel, outcome: Outcome.Document, onResu
             Text(stringResource(R.string.tools_replace))
         }
         OutlinedButton(
-            onClick = { onResult(ToolResult.SaveAsNew(listOf(TitledPdf(title, outcome.pdf)))) },
+            onClick = { onResult(ToolResult.SaveAsNew(listOf(TitledPdf(copyTitle, outcome.pdf)))) },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.tools_save_new))

@@ -421,7 +421,7 @@ private fun Stepper(value: Int, range: IntRange, onChange: (Int) -> Unit) {
 fun MergeTool(model: ToolsModel, frame: Frame) {
     val documents = model.documents
     val order = remember(documents) { mutableStateListOf<Int>().apply { addAll(documents.indices) } }
-    val combined = stringResource(R.string.tools_title_combined, documents[order.first()].title)
+    val combined = naming(Tool.MERGE)(documents[order.first()].title)
     val action =
         Action(stringResource(R.string.tools_merge_action), order.size > 1) {
             val pdfs = order.map { documents[it].pdf }

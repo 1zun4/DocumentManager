@@ -89,7 +89,7 @@ private class Plain(val label: String, val note: String? = null, val run: suspen
 private fun PlainTool(model: ToolsModel, tool: Tool, frame: Frame) {
     val document = model.document
     val title = model.title
-    val darkTitle = stringResource(R.string.tools_title_dark, title)
+    val darkTitle = naming(Tool.DARK)(title)
     val plain =
         when (tool) {
             Tool.GRAYSCALE ->
@@ -472,7 +472,7 @@ private fun OverviewTool(model: ToolsModel, frame: Frame) {
     var columns by rememberSaveable { mutableIntStateOf(3) }
     val one = stringResource(R.string.tools_page)
     val several = stringResource(R.string.tools_title_page)
-    val newTitle = stringResource(R.string.tools_title_overview, model.title)
+    val newTitle = naming(Tool.OVERVIEW)(model.title)
     val documents = model.documents
     val action =
         Action(stringResource(R.string.tools_overview_action)) {

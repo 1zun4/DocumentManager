@@ -37,7 +37,7 @@ fun IdCopyTool(model: ToolsModel, frame: Frame) {
     val pdfs = model.documents.map { it.pdf }
     val mark = stringResource(R.string.tools_id_copy_mark)
     val note = listOf(purpose.trim(), LocalDate.now().formatted()).filter { it.isNotEmpty() }.joinToString("\n")
-    val newTitle = stringResource(R.string.tools_title_id_copy, model.title)
+    val newTitle = naming(Tool.ID_COPY)(model.title)
     val open = stringResource(R.string.tools_copy_open)
     val back = { if (model.work == Work.Idle) frame.onBack() else model.stop() }
     BackHandler(enabled = model.work != Work.Idle, onBack = back)
