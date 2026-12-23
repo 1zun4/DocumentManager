@@ -10,9 +10,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -295,5 +297,16 @@ fun rememberNotificationPermission(): () -> Unit {
                 launcher.launch(permission)
             }
         }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+fun AskForNotifications(isNeeded: Boolean) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val activity = LocalActivity.current ?: return
+    val ask = rememberNotificationPermission()
+    LaunchedEffect(isNeeded) {
+        if (isNeeded && !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) ask()
     }
 }
