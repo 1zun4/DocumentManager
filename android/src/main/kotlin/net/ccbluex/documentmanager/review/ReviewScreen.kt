@@ -1,6 +1,5 @@
 package net.ccbluex.documentmanager.review
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.AlertDialog
@@ -87,6 +88,7 @@ import net.ccbluex.documentmanager.formatted
 import net.ccbluex.documentmanager.library.KindDialog
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.scan.ScanSource
+import net.ccbluex.documentmanager.scan.sample
 import net.ccbluex.documentmanager.tools.PasswordField
 
 /** @agent claude-opus-5-6 */
@@ -393,9 +395,13 @@ private fun Document(model: ReviewModel, index: Int, item: Item, contents: Conte
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun Pages(model: ReviewModel, index: Int, item: Item) {
+    var large by rememberSaveable { mutableStateOf<Int?>(null) }
     LazyRow(
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -404,12 +410,18 @@ private fun Pages(model: ReviewModel, index: Int, item: Item) {
             var menu by remember { mutableStateOf(false) }
             Box {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Thumbnail(model.file(page).path, Modifier.clickable { menu = true })
-                    Text(
-                        stringResource(R.string.review_page, page + 1),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val name = stringResource(R.string.review_page, position + 1)
+                    Thumbnail(model.file(page).path, name, Modifier.clickable { large = position })
+                    Row(
+                        Modifier.clickable(onClickLabel = stringResource(R.string.more)) { menu = true }
+                            .height(48.dp)
+                            .padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(name, style = MaterialTheme.typography.labelSmall, color = color)
+                        Icon(Icons.Outlined.MoreVert, null, Modifier.size(20.dp), tint = color)
+                    }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     listOf(
@@ -435,30 +447,32 @@ private fun Pages(model: ReviewModel, index: Int, item: Item) {
             }
         }
     }
+    large?.let { position ->
+        val title = item.title.ifBlank { stringResource(R.string.untitled) }
+        LargePage(title, item.pages.map(model::file), position) { large = null }
+    }
 }
 
 /** @agent claude-opus-5-5 */
 private class PageAction(val text: Int, val isEnabled: Boolean, val run: () -> Unit)
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-private fun Thumbnail(path: String, modifier: Modifier) {
-    val image by produceState<ImageBitmap?>(null, path) { value = withContext(Dispatchers.IO) { decode(path) } }
+private fun Thumbnail(path: String, name: String, modifier: Modifier) {
+    val image by
+        produceState<ImageBitmap?>(null, path) {
+            value = withContext(Dispatchers.IO) { sample(path, longest = 480)?.asImageBitmap() }
+        }
     val shape = RoundedCornerShape(6.dp)
     Box(
         modifier.width(84.dp).height(118.dp).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
         contentAlignment = Alignment.Center,
     ) {
-        image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+        image?.let { Image(it, name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
     }
-}
-
-/** @agent claude-opus-5-5 */
-private fun decode(path: String): ImageBitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
-    val options = BitmapFactory.Options().apply { inSampleSize = (bounds.outWidth / 240).coerceAtLeast(1) }
-    return BitmapFactory.decodeFile(path, options)?.asImageBitmap()
 }
 
 /**
