@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             Theme {
-                Lockable(app.lock) { Navigation(requests) }
+                Lockable(app.lock) { Today { Navigation(requests) } }
             }
         }
     }

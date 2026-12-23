@@ -68,6 +68,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.io.IOException
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import net.ccbluex.documentmanager.LocalToday
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.ServiceException
@@ -199,6 +200,7 @@ private fun Listing(
     val contents by model.contents.collectAsStateWithLifecycle()
     val refreshing by model.isRefreshing.collectAsStateWithLifecycle()
     val problem by model.problem.collectAsStateWithLifecycle()
+    val today = LocalToday.current
     val library = shelf.library.id
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = model::refresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
@@ -216,7 +218,7 @@ private fun Listing(
                     open(Screen.Review(app.reviews.start(Review(library, arrivals = arrivals))))
                 }
                 val shown =
-                    overview(loaded, onUnpaid = { open(Screen.Unpaid(library)) }, onFinish = reminders::finish) {
+                    overview(loaded, today, onUnpaid = { open(Screen.Unpaid(library)) }, onFinish = reminders::finish) {
                         open(Screen.Document(library, it.id))
                     }
                 projects(loaded, shelf.library.inbox) { open(Screen.Project(library, it.path)) }
@@ -317,11 +319,11 @@ fun ActionCard(icon: ImageVector, title: String, text: String? = null, action: S
  */
 private fun LazyListScope.overview(
     contents: Contents,
+    today: LocalDate,
     onUnpaid: () -> Unit,
     onFinish: (Document) -> Unit,
     onOpen: (Document) -> Unit,
 ): Set<Document> {
-    val today = LocalDate.now()
     val unpaid = contents.urgent(today)
     val all = contents.unpaid.size
     if (all > 0) {
@@ -524,7 +526,7 @@ private fun Due(payment: Payment, isPaid: Boolean, paidOn: LocalDate?) {
                         due(due),
                         style = MaterialTheme.typography.labelSmall.figures,
                         color =
-                            if (due < LocalDate.now()) {
+                            if (due < LocalToday.current) {
                                 MaterialTheme.colorScheme.error
                             } else {
                                 MaterialTheme.colorScheme.tertiary
@@ -539,7 +541,7 @@ private fun Due(payment: Payment, isPaid: Boolean, paidOn: LocalDate?) {
 /** @agent claude-opus-5-5 */
 @Composable
 fun due(date: LocalDate): String {
-    val days = ChronoUnit.DAYS.between(LocalDate.now(), date).toInt()
+    val days = ChronoUnit.DAYS.between(LocalToday.current, date).toInt()
     return when {
         days < 0 -> pluralStringResource(R.plurals.due_overdue, -days, -days)
         days == 0 -> stringResource(R.string.due_today)
@@ -552,7 +554,7 @@ fun due(date: LocalDate): String {
 /** @agent claude-opus-5-5 */
 @Composable
 fun relative(date: LocalDate): String {
-    val days = ChronoUnit.DAYS.between(LocalDate.now(), date).toInt()
+    val days = ChronoUnit.DAYS.between(LocalToday.current, date).toInt()
     return when {
         days < 0 -> pluralStringResource(R.plurals.date_ago, -days, -days)
         days == 0 -> stringResource(R.string.date_today)
