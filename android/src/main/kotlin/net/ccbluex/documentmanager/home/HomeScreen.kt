@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
@@ -29,7 +28,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -127,7 +125,13 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
                     if (shelves.isEmpty()) {
                         Text(stringResource(R.string.home_title))
                     } else {
-                        LibrarySwitcher(shelf, shelves, model::switch) { adding = true }
+                        LibrarySwitcher(
+                            current = shelf,
+                            shelves = shelves,
+                            onSwitch = model::switch,
+                            onTrash = { open(Screen.Trash(it.id)) },
+                            onAdd = { adding = true },
+                        )
                     }
                 },
                 actions = {
@@ -267,16 +271,6 @@ private fun LazyListScope.rest(contents: Contents, shown: Set<Document>, library
         item { Header(stringResource(R.string.home_loose)) }
         items(loose, key = { "loose-${it.id}" }) { document ->
             DocumentItem(document) { open(Screen.Document(library, document.id)) }
-        }
-    }
-    if (contents.documents.isEmpty() && contents.absent.none { it.deleted != null }) return
-    item(key = "trash") {
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        ListItem(
-            onClick = { open(Screen.Trash(library)) },
-            leadingContent = { Tile(Icons.Outlined.Delete) },
-        ) {
-            Text(stringResource(R.string.trash))
         }
     }
 }

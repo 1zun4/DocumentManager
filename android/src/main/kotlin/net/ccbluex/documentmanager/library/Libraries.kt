@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -82,9 +83,18 @@ val Location.summary: String
             is Location.WebDav -> url
         }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -> Unit, onAdd: () -> Unit) {
+fun LibrarySwitcher(
+    current: Shelf?,
+    shelves: List<Shelf>,
+    onSwitch: (Library) -> Unit,
+    onTrash: (Library) -> Unit,
+    onAdd: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
@@ -108,6 +118,16 @@ fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -
                 )
             }
             HorizontalDivider()
+            if (current != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.trash)) },
+                    leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                    onClick = {
+                        open = false
+                        onTrash(current.library)
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.library_add)) },
                 leadingIcon = { Icon(Icons.Outlined.Add, null) },
