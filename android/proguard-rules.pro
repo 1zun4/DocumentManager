@@ -1,4 +1,5 @@
 -keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, AnnotationDefault
+-keep,allowobfuscation @kotlinx.serialization.Serializable class net.ccbluex.documentmanager.**
 -keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
 -keep class net.engio.mbassy.** { *; }
 -keepclassmembers class com.hierynomus.smbj.** { @net.engio.mbassy.listener.Handler <methods>; }
