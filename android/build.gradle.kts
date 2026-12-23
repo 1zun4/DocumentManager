@@ -16,6 +16,9 @@ android {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
+    androidResources {
+        generateLocaleConfig = true
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = true

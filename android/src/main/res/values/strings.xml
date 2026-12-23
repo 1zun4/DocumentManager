@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Document Manager</string>
+    <string name="app_name" translatable="false">Document Manager</string>
 
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>

@@ -1,0 +1,376 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">Zurück</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="create">Anlegen</string>
+    <string name="done">Fertig</string>
+    <string name="retry">Erneut versuchen</string>
+    <string name="undo">Rückgängig</string>
+    <string name="remove">Entfernen</string>
+    <string name="scan">Scannen</string>
+    <string name="settings">Einstellungen</string>
+    <string name="save">Speichern</string>
+    <string name="scan_camera">Kamera</string>
+    <string name="scan_printing">Scan läuft…</string>
+    <string name="scan_printer_busy">Der Drucker ist beschäftigt. Versuch es gleich noch einmal.</string>
+    <string name="scan_printer_failed">Der Drucker hat nicht geantwortet.</string>
+    <string name="scan_no_room">Das Handy ist voll</string>
+    <string name="scan_no_room_text">Für einen Scan ist kein Platz mehr. Schaffe zuerst Platz, damit keine Seite verloren geht.</string>
+    <string name="storage_full">Das Handy ist voll. Schaffe etwas Platz und versuch es noch einmal.</string>
+    <string name="scanner_missing">Der Scanner ist auf diesem Handy nicht verfügbar.</string>
+    <string name="shared_unreadable">Die geteilte Datei ließ sich nicht öffnen.</string>
+
+    <string name="home_title">Dokumente</string>
+    <string name="home_recent">Zuletzt hinzugefügt</string>
+    <string name="home_other">Weitere</string>
+    <string name="home_projects">Projekte</string>
+    <string name="home_loose">Ohne Projekt</string>
+    <string name="home_empty">In %s gibt es noch keine Dokumente. Scanne das erste.</string>
+    <string name="welcome_title">Wo liegen deine Dokumente?</string>
+    <string name="welcome_text">Wähle den Ordner, in dem sie liegen. Neue Scans bekommen einen Namen und kommen in den passenden Unterordner.</string>
+    <string name="welcome_choose">Ordner wählen</string>
+    <plurals name="documents">
+        <item quantity="one">%d Dokument</item>
+        <item quantity="other">%d Dokumente</item>
+    </plurals>
+
+    <string name="project_empty">Hier gibt es noch keine Dokumente.</string>
+    <string name="project_heading">Überschrift</string>
+    <string name="project_heading_title">Unter einer Überschrift zeigen</string>
+    <string name="project_heading_remove">Keine Überschrift</string>
+
+    <string name="document_gone">Dieses Dokument wurde woanders verschoben oder gelöscht.</string>
+    <string name="document_failed">Dieses Dokument lässt sich nicht anzeigen.</string>
+    <string name="document_other_app">Diese Art von Datei lässt sich hier nicht anzeigen. Öffne sie über das Menü mit einer anderen App.</string>
+    <string name="document_my_version">%s (meine Änderungen)</string>
+    <string name="document_changed">„%s“ wurde woanders geändert. Deine Version ist daneben gespeichert.</string>
+    <string name="document_saved_again">„%s“ wurde woanders gelöscht. Deine Version ist als neues Dokument gespeichert.</string>
+    <string name="document_waiting">Deine Änderungen bleiben auf diesem Handy. Sie werden gespeichert, sobald die Verbindung wieder da ist.</string>
+    <string name="document_kept">%s Deine Änderungen bleiben auf diesem Handy.</string>
+    <string name="document_open_with">Mit anderer App öffnen</string>
+    <string name="document_same_sender">Alles von diesem Absender zeigen</string>
+    <string name="contact_link">Kontakt verknüpfen</string>
+    <string name="contact_remove">Kontakt entfernen</string>
+    <string name="contact_missing">Keine App für Kontakte gefunden.</string>
+
+    <string name="pay">Zahlung</string>
+    <string name="payment_due">Fällig am %s</string>
+    <string name="payment_paid">Bezahlt</string>
+    <string name="payment_paid_on">Bezahlt am %s</string>
+    <string name="payment_change_day">Datum ändern</string>
+    <string name="payment_add_day">Datum eintragen</string>
+    <string name="payment_not_saved">„Bezahlt“ wurde nicht gespeichert. Öffne das Dokument und versuch es noch einmal.</string>
+    <string name="payment_recipient">Empfänger</string>
+    <string name="payment_iban">IBAN</string>
+    <string name="payment_bic">BIC</string>
+    <string name="payment_amount">Betrag</string>
+    <string name="payment_currency">Währung</string>
+    <string name="payment_currency_other">Andere…</string>
+    <string name="payment_currency_name">Name oder Kürzel, zum Beispiel USD</string>
+    <string name="payment_reference">Verwendungszweck</string>
+    <string name="payment_due_date">Fällig am</string>
+    <string name="payment_copy">%s kopieren</string>
+    <string name="payment_copied">%s kopiert</string>
+    <string name="payment_open_bank">Bank-App öffnen</string>
+    <string name="payment_girocode">GiroCode</string>
+    <string name="payment_girocode_hint">Scanne ihn mit deiner Bank-App.</string>
+    <string name="payment_mark_paid">Als bezahlt markieren</string>
+    <string name="payment_mark_unpaid">Als unbezahlt markieren</string>
+    <string name="payment_choose_bank">Welche App nutzt du für deine Bank?</string>
+    <string name="payment_channel">Zahlungen</string>
+    <string name="payment_notification_title">%s bezahlen</string>
+    <string name="payment_iban_copied">IBAN kopiert</string>
+    <string name="payment_copy_name">Name kopieren</string>
+    <string name="payment_copy_amount">Betrag kopieren</string>
+    <string name="payment_copy_reference">Zweck kopieren</string>
+    <string name="payment_invalid_iban">In dieser IBAN steckt ein Tippfehler.</string>
+    <string name="payment_invalid_amount">Gib nur die Zahl ein.</string>
+    <string name="payment_add">Zahlungsdaten hinzufügen</string>
+    <string name="payment_remove">Zahlungsdaten entfernen</string>
+
+    <string name="review_title">Neue Scans</string>
+    <string name="review_reading">Seiten werden gelesen…</string>
+    <string name="review_sorting">Wird einsortiert…</string>
+    <string name="review_scan_more">Weitere Seiten scannen</string>
+    <plurals name="review_save">
+        <item quantity="one">%d Dokument speichern</item>
+        <item quantity="other">%d Dokumente speichern</item>
+    </plurals>
+    <plurals name="review_split">
+        <item quantity="one">Als %d Dokument behalten</item>
+        <item quantity="other">In %d Dokumente geteilt</item>
+    </plurals>
+    <string name="review_merged">Als ein Dokument behalten</string>
+    <plurals name="review_repeats">
+        <item quantity="one">%d doppeltes Foto derselben Seite weggelassen</item>
+        <item quantity="other">%d doppelte Fotos derselben Seite weggelassen</item>
+    </plurals>
+    <string name="review_split_again">Wieder teilen</string>
+    <plurals name="review_cut">
+        <item quantity="one">%d Dokument aus einer Seite ausgeschnitten</item>
+        <item quantity="other">%d Dokumente getrennt, die auf einer Seite lagen</item>
+    </plurals>
+    <string name="review_copy">Schon gespeichert als „%1$s“ vom %2$s</string>
+    <string name="review_ordered">Seiten in gedruckte Reihenfolge gebracht</string>
+    <string name="review_locked_title">Dieses PDF hat ein Passwort</string>
+    <string name="review_locked_text">Es wird ohne Passwort gespeichert, damit du es durchsuchen und überall öffnen kannst.</string>
+    <string name="review_locked_remember">Für andere PDFs merken</string>
+    <string name="review_leave_out">Weglassen</string>
+    <plurals name="review_unlocked">
+        <item quantity="one">„%2$s“ ist ohne Passwort gespeichert</item>
+        <item quantity="other">%1$d PDFs sind ohne Passwort gespeichert</item>
+    </plurals>
+    <plurals name="review_unread">
+        <item quantity="one">„%2$s“ ließ sich nicht lesen und wurde weggelassen</item>
+        <item quantity="other">%1$d Dateien ließen sich nicht lesen und wurden weggelassen</item>
+    </plurals>
+    <string name="review_title_field">Titel</string>
+    <string name="review_project">Projekt</string>
+    <string name="review_project_none">Kein Projekt</string>
+    <string name="review_project_new">Neues Projekt…</string>
+    <string name="review_project_new_title">Neues Projekt</string>
+    <string name="review_project_name">Name</string>
+    <string name="review_project_under">Gehört zu</string>
+    <string name="review_project_top">Keinem anderen</string>
+    <string name="review_type">Art</string>
+    <string name="review_correspondent">Von</string>
+    <string name="review_date">Datum</string>
+    <string name="review_page">Seite %d</string>
+    <string name="review_page_left">Nach links</string>
+    <string name="review_page_right">Nach rechts</string>
+    <string name="review_page_split">Hier ein neues Dokument anfangen</string>
+    <string name="review_page_previous">Zum Dokument darüber verschieben</string>
+    <string name="review_page_remove">Seite entfernen</string>
+    <string name="review_discard_title">Diese Scans verwerfen?</string>
+    <string name="review_discard">Verwerfen</string>
+    <string name="review_keep">Behalten</string>
+    <string name="review_later">Später weitermachen</string>
+    <string name="review_full">Das Handy ist voll. Schaffe etwas Platz, sonst geht beim Schließen der App verloren, was du jetzt eintippst.</string>
+    <string name="review_later_text">Wenn du später weitermachst, warten sie mit allen Eingaben auf der Startseite.</string>
+    <string name="review_unfinished">Angefangener Scan</string>
+    <string name="review_continue">Weiter</string>
+    <plurals name="review_pages">
+        <item quantity="one">%d Seite</item>
+        <item quantity="other">%d Seiten</item>
+    </plurals>
+    <string name="review_payment_typo">Prüfe zuerst IBAN und Betrag.</string>
+    <string name="review_save_failed">Einige Dokumente ließen sich nicht speichern. Sie sind noch hier, du kannst es also noch einmal versuchen.</string>
+    <string name="review_deadline">„%s“</string>
+    <string name="review_deadline_set">„%1$s“ Du wirst am %2$s erinnert.</string>
+    <string name="review_failed">%s hat nicht geantwortet. Prüfe die Angaben, bevor du speicherst.</string>
+    <string name="review_failed_busy">%s ist gerade überlastet. Prüfe die Angaben, bevor du speicherst.</string>
+    <string name="review_failed_credit">Das Guthaben auf deinem Konto bei %s ist aufgebraucht. Prüfe die Angaben, bevor du speicherst.</string>
+    <string name="review_failed_key">%s nimmt deinen Schlüssel nicht an. Prüfe ihn in den Einstellungen.</string>
+
+    <string name="settings_sorting">Angaben ausfüllen</string>
+    <string name="settings_sorting_hint">Neue Scans werden auf diesem Handy gelesen, und was im Brief steht, wird eingetragen. Mit einem Schlüssel trennt und ordnet ein KI-Dienst auch die Seiten und trägt mehr ein. Schlüssel bleiben verschlüsselt auf diesem Handy.</string>
+    <string name="settings_gemini">Schlüssel für Google Gemini</string>
+    <string name="settings_claude">Schlüssel für Anthropic Claude</string>
+    <string name="settings_openai">Schlüssel für OpenAI</string>
+    <string name="settings_bank">Bank-App</string>
+    <string name="settings_bank_none">Noch keine gewählt</string>
+    <string name="settings_passwords">PDF-Passwörter</string>
+    <plurals name="settings_passwords_count">
+        <item quantity="one">%d Passwort gemerkt</item>
+        <item quantity="other">%d Passwörter gemerkt</item>
+    </plurals>
+    <string name="settings_passwords_forget">Vergessen</string>
+
+    <string name="untitled">Ohne Titel</string>
+    <string name="more">Mehr</string>
+    <string name="share">Teilen</string>
+    <string name="print">Drucken</string>
+    <string name="delete">Löschen</string>
+    <string name="details">Details</string>
+    <string name="tools">PDF-Werkzeuge</string>
+    <string name="search">Suchen</string>
+    <string name="search_hint">Dokumente durchsuchen</string>
+    <string name="search_empty">Suche nach Titel, Absender, Betrag oder Text.</string>
+    <string name="search_none">Nichts gefunden.</string>
+    <string name="search_total">%1$s aus %2$d davon</string>
+    <string name="search_titles_only">%s Nur Titel, Absender und Beträge wurden durchsucht.</string>
+    <string name="filter_year">Jahr</string>
+    <string name="filter_year_hint">Bezahlte Rechnungen zählen in dem Jahr, in dem sie bezahlt wurden.</string>
+    <string name="filter_all">Alle</string>
+    <plurals name="search_unread">
+        <item quantity="one">%d Dokument wird noch gelesen.</item>
+        <item quantity="other">%d Dokumente werden noch gelesen.</item>
+    </plurals>
+    <string name="search_unread_charging">Das geht weiter, wenn das Handy lädt.</string>
+    <string name="search_unread_wifi">Das geht weiter, sobald die Ablage über WLAN erreichbar ist.</string>
+    <string name="search_unread_charging_wifi">Das geht im WLAN weiter, wenn das Handy lädt.</string>
+    <plurals name="selected">
+        <item quantity="one">%d ausgewählt</item>
+        <item quantity="other">%d ausgewählt</item>
+    </plurals>
+    <string name="select_all">Alle auswählen</string>
+    <string name="share_zip">Eine Zip-Datei mit Übersicht</string>
+    <string name="share_save">Zip-Datei speichern…</string>
+    <string name="share_files">Einzelne Dateien</string>
+    <string name="selection_fetching">Dokumente werden geholt…</string>
+    <string name="selection_saving">Wird gespeichert…</string>
+    <string name="selection_saved">Die Zip-Datei liegt jetzt in %s.</string>
+    <string name="selection_not_saved">Die Zip-Datei ließ sich nicht in %s speichern. Versuch es an einem anderen Ort.</string>
+    <string name="selection_moving">Wird verschoben…</string>
+    <string name="selection_deleting">Wird gelöscht…</string>
+    <string name="selection_progress">%1$d von %2$d</string>
+    <plurals name="selection_missing">
+        <item quantity="one">%d Dokument ließ sich nicht holen</item>
+        <item quantity="other">%d Dokumente ließen sich nicht holen</item>
+    </plurals>
+    <plurals name="selection_leave_out">
+        <item quantity="one">Weglassen</item>
+        <item quantity="other">Weglassen</item>
+    </plurals>
+    <string name="overview">Übersicht</string>
+    <string name="overview_paid_on">Bezahlt am</string>
+    <string name="overview_file">Datei</string>
+    <string name="overview_total">Summe</string>
+    <plurals name="deleted">
+        <item quantity="one">%d Dokument gelöscht</item>
+        <item quantity="other">%d Dokumente gelöscht</item>
+    </plurals>
+    <string name="delete_title">Dieses Dokument löschen?</string>
+    <string name="delete_text">Es bleibt 30 Tage im Papierkorb.</string>
+    <string name="move_title">Verschieben nach</string>
+
+    <string name="trash">Papierkorb</string>
+    <string name="trash_text">Dokumente bleiben hier 30 Tage. Tippe auf eines, um es anzusehen und zurückzuholen.</string>
+    <string name="trash_empty">Hier ist nichts. Gelöschte Dokumente bleiben 30 Tage.</string>
+    <string name="trash_deleted">Gelöscht: %s</string>
+    <string name="trash_earlier">Frühere Version: %s</string>
+    <string name="trash_earlier_title">%s (frühere Version)</string>
+    <string name="trash_restore">Zurückholen</string>
+    <string name="trash_restore_earlier">Neben dem aktuellen ablegen</string>
+    <string name="trash_restored">„%s“ ist wieder da</string>
+    <string name="trash_open">Öffnen</string>
+    <string name="edit_details">Details bearbeiten</string>
+    <string name="add_pages">Seiten hinzufügen</string>
+
+    <string name="due_today">Heute fällig</string>
+    <string name="due_tomorrow">Morgen fällig</string>
+    <plurals name="due_days">
+        <item quantity="one">In %d Tag fällig</item>
+        <item quantity="other">In %d Tagen fällig</item>
+    </plurals>
+    <plurals name="due_overdue">
+        <item quantity="one">%d Tag überfällig</item>
+        <item quantity="other">%d Tage überfällig</item>
+    </plurals>
+
+    <string name="home_to_pay">Zu bezahlen · %s</string>
+    <string name="home_to_pay_plain">Zu bezahlen</string>
+    <string name="home_unpaid_title">Unbezahlt</string>
+    <string name="home_unpaid_older">Älter, nie als bezahlt markiert</string>
+    <string name="home_unpaid_none">Nichts zu bezahlen.</string>
+    <plurals name="home_all_unpaid">
+        <item quantity="one">%d unbezahlte zeigen</item>
+        <item quantity="other">Alle %d unbezahlten zeigen</item>
+    </plurals>
+    <plurals name="bills_long_overdue">
+        <item quantity="one">%d Rechnung ist lange überfällig</item>
+        <item quantity="other">%d Rechnungen sind lange überfällig</item>
+    </plurals>
+    <string name="home_reminders">Demnächst</string>
+    <string name="home_waiting">Noch nicht gespeichert</string>
+    <string name="home_waiting_connection">Wird gespeichert, sobald die Verbindung wieder da ist.</string>
+    <string name="home_waiting_discard">Verwerfen</string>
+    <string name="home_waiting_edit">Bearbeiten oder woanders speichern</string>
+    <string name="home_saving">Wird gespeichert…</string>
+    <string name="home_discard_title">„%s“ verwerfen?</string>
+    <string name="home_discard_text">Es ist nirgendwo sonst gespeichert.</string>
+    <string name="home_discard_change">Deine Änderungen gehen verloren. Das Dokument in der Ablage bleibt, wie es war.</string>
+    <string name="home_discard_sent">Der Server hat es schon, es kann also trotzdem in der Ablage auftauchen.</string>
+    <plurals name="home_stranded">
+        <item quantity="one">%d Dokument hat keine Ablage</item>
+        <item quantity="other">%d Dokumente haben keine Ablage</item>
+    </plurals>
+    <string name="home_stranded_text">Die Ablage wurde entfernt oder lässt sich nicht öffnen.</string>
+    <string name="home_stranded_save">Hier speichern</string>
+    <string name="home_stranded_save_in">In „%s“ speichern</string>
+    <string name="home_change_saving">Deine Änderungen werden gespeichert…</string>
+    <string name="home_change_waiting">Deine Änderungen werden gespeichert, sobald die Verbindung wieder da ist.</string>
+    <string name="home_change_discard">Änderungen verwerfen</string>
+    <plurals name="home_inbox">
+        <item quantity="one">%1$d neuer Scan in %2$s</item>
+        <item quantity="other">%1$d neue Scans in %2$s</item>
+    </plurals>
+    <string name="home_inbox_sort">Einsortieren</string>
+
+    <string name="kind_phone">Auf diesem Handy</string>
+    <string name="kind_phone_text">Ein Ordner deiner Wahl, zum Beispiel „Dokumente“. Andere Apps können die Dateien weiterhin öffnen.</string>
+    <string name="kind_paperless">Paperless</string>
+    <string name="kind_paperless_text">Dein Paperless-ngx-Server bewahrt die Dokumente auf und liest sie.</string>
+    <string name="kind_smb">Netzlaufwerk</string>
+    <string name="kind_smb_text">Ein freigegebener Ordner auf einem NAS oder Computer, über SMB.</string>
+    <string name="kind_webdav">WebDAV</string>
+    <string name="kind_webdav_text">Nextcloud, ownCloud oder ein anderer WebDAV-Server.</string>
+    <string name="library_add">Ablage hinzufügen</string>
+    <string name="library_add_title">Wo liegen die Dokumente?</string>
+    <string name="library_switch">Ablage wechseln</string>
+    <string name="library_settings">Ablage</string>
+    <string name="library_name">Name</string>
+    <string name="library_inbox">Scan-Ordner</string>
+    <string name="library_inbox_text">Neue Dateien in diesem Ordner, zum Beispiel vom Drucker, erscheinen auf der Startseite zum Einsortieren.</string>
+    <string name="library_inbox_none">Keiner</string>
+    <string name="library_remove">Ablage entfernen</string>
+    <string name="library_remove_title">%s entfernen?</string>
+    <string name="library_remove_text">Die Dokumente bleiben, wo sie sind. Nur die App vergisst diese Ablage.</string>
+    <plurals name="library_remove_waiting">
+        <item quantity="one">%d Dokument muss dort noch gespeichert werden. Es bleibt auf diesem Handy, bis du es in einer anderen Ablage speicherst.</item>
+        <item quantity="other">%d Dokumente müssen dort noch gespeichert werden. Sie bleiben auf diesem Handy, bis du sie in einer anderen Ablage speicherst.</item>
+    </plurals>
+    <string name="library_lost">Diese Ablage lässt sich nicht mehr öffnen. Füge sie in den Einstellungen neu hinzu.</string>
+    <string name="library_unavailable">Diese Ablage ist gerade nicht erreichbar.</string>
+    <string name="server_working">Der Server arbeitet noch an diesem Dokument.</string>
+    <string name="refused">Der Server hat dieses Dokument nicht angenommen.</string>
+    <string name="refused_duplicate">Dieses Dokument ist schon in der Ablage oder in ihrem Papierkorb.</string>
+    <string name="refused_too_large">Dieses Dokument ist zu groß für den Server.</string>
+    <string name="refused_not_allowed">Dein Konto auf dem Server darf das nicht.</string>
+    <string name="refused_full">Der Server hat keinen Platz mehr.</string>
+    <string name="refused_address">Paperless ist nicht für diese Adresse eingerichtet: Nimm die, die in deinem Browser funktioniert, oder trage diese in PAPERLESS_ALLOWED_HOSTS ein.</string>
+    <string name="library_missing_folder">Diesen Ordner gibt es nicht.</string>
+    <string name="setup_address">Adresse</string>
+    <string name="setup_username">Benutzername</string>
+    <string name="setup_password">Passwort</string>
+    <string name="setup_token">Token</string>
+    <string name="setup_connect">Verbinden</string>
+    <string name="setup_use_token">Stattdessen ein Token verwenden</string>
+    <string name="setup_use_login">Benutzername und Passwort verwenden</string>
+    <string name="setup_unreachable">Unter dieser Adresse antwortet nichts.</string>
+    <string name="setup_readable">Ohne https können andere dein Passwort und deine Dokumente unterwegs mitlesen.</string>
+    <string name="setup_wrong_login">Benutzername oder Passwort ist falsch.</string>
+    <string name="smb_address">Name des NAS oder Computers</string>
+    <string name="smb_share">Freigabe</string>
+    <string name="smb_folder">Ordner in der Freigabe (optional)</string>
+    <string name="smb_domain">Domäne (optional)</string>
+    <string name="webdav_address">Adresse des Ordners</string>
+
+    <string name="reminder_set">Erinnere mich</string>
+    <string name="reminder_date">Datum</string>
+    <string name="reminder_note">Woran</string>
+    <string name="reminder_remove">Erinnerung entfernen</string>
+    <string name="reminder_channel">Erinnerungen</string>
+    <string-array name="reminder_notes">
+        <item>Vertrag kündigen</item>
+        <item>Garantie läuft ab</item>
+        <item>Verlängern</item>
+        <item>Nachhaken</item>
+    </string-array>
+    <string name="review_library">Ablage</string>
+    <plurals name="review_append">
+        <item quantity="one">%1$d Seite zu %2$s hinzufügen</item>
+        <item quantity="other">%1$d Seiten zu %2$s hinzufügen</item>
+    </plurals>
+    <string name="settings_libraries">Ablagen</string>
+    <string name="date_today">Heute</string>
+    <string name="date_tomorrow">Morgen</string>
+    <plurals name="date_days">
+        <item quantity="one">In %d Tag</item>
+        <item quantity="other">In %d Tagen</item>
+    </plurals>
+    <plurals name="date_ago">
+        <item quantity="one">Vor %d Tag</item>
+        <item quantity="other">Vor %d Tagen</item>
+    </plurals>
+</resources>

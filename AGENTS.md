@@ -99,6 +99,7 @@ Releases: raise `versionCode` and `versionName` in `android/build.gradle.kts` in
 - Native Android Material 3 components (Jetpack Compose), Compact List home layout grouped by user-editable tags.
 - **One fact per screen:** never repeat the same title, sender/contact, amount, due status, folder path, or tag across a top bar, chip bar, card header, and detail rows on one screen.
 - Plain user language everywhere; use protocol names (`WebDAV`, `SMB`, `PDF`, `GiroCode`, `IBAN`) only where the user needs them, never internal jargon (`OCR`, `LLM`, `JSON`, `confidence score`) or exception text.
+- Every text exists in English (`values/`) and German (`values-de/`: short, „du“, quotes like „these“); lint refuses a missing one. Android's language list for the app is generated from these folders.
 - Every automatic AI action (project pick, rename, page reorder, multi-receipt split, contact match) must be visible and reversible with one tap.
 - Never author custom SVG icons or logos; use Material Symbols / Material Icons.
 - Quiet paper-tinted neutral surfaces, 4dp grid, tabular figures for amounts/dates/IBANs; no purple gradients, glows, emoji labels, or decorative looping motion.
