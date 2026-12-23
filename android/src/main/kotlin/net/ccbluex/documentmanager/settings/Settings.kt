@@ -37,6 +37,7 @@ data class Settings(
     val bankApp: String = "",
     val reminderDays: Int = 3,
     val pdfPasswords: List<String> = emptyList(),
+    val isLocked: Boolean = false,
     val folder: String = "",
 ) {
     val library: Library?

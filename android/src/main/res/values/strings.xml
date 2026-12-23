@@ -172,6 +172,12 @@
     <string name="settings_openai">OpenAI key</string>
     <string name="settings_bank">Bank app</string>
     <string name="settings_bank_none">Not chosen yet</string>
+    <string name="settings_lock">App lock</string>
+    <string name="settings_lock_ask">Ask for fingerprint or screen lock</string>
+    <string name="settings_lock_hint">When the app opens and after a minute away. Other apps can still open the files of a folder on this phone.</string>
+    <string name="settings_lock_missing">Set up a screen lock in Android\'s settings first.</string>
+    <string name="lock_title">Document Manager is locked</string>
+    <string name="lock_open">Unlock</string>
     <string name="settings_passwords">PDF passwords</string>
     <plurals name="settings_passwords_count">
         <item quantity="one">%d password remembered</item>

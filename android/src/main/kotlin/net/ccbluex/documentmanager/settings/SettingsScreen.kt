@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -35,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -44,6 +48,7 @@ import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.library.KindDialog
 import net.ccbluex.documentmanager.library.icon
+import net.ccbluex.documentmanager.lock.hasScreenLock
 import net.ccbluex.documentmanager.payment.BankChooser
 import net.ccbluex.documentmanager.payment.installedApps
 
@@ -112,6 +117,11 @@ fun SettingsScreen(open: (Screen) -> Unit, back: () -> Unit) {
                     installedApps(context).firstOrNull { it.packageName == current.bankApp }?.label
                 }
             ListItem(onClick = { choosing = true }) { Text(bank ?: stringResource(R.string.settings_bank_none)) }
+            Section(stringResource(R.string.settings_lock))
+            LockSwitch(current.isLocked) { isLocked ->
+                app.lock.open()
+                save { it.copy(isLocked = isLocked) }
+            }
             val passwords = current.pdfPasswords.size
             if (passwords > 0) {
                 Section(stringResource(R.string.settings_passwords))
@@ -141,6 +151,27 @@ fun SettingsScreen(open: (Screen) -> Unit, back: () -> Unit) {
             choosing = false
             save { it.copy(bankApp = chosen) }
         }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun LockSwitch(isLocked: Boolean, onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    var isPossible by remember { mutableStateOf(context.hasScreenLock) }
+    LifecycleResumeEffect(Unit) {
+        isPossible = context.hasScreenLock
+        onPauseOrDispose {}
+    }
+    val isOn = isLocked && isPossible
+    ListItem(
+        modifier = Modifier.toggleable(isOn, isPossible, Role.Switch, onValueChange = onChange),
+        supportingContent = {
+            Text(stringResource(if (isPossible) R.string.settings_lock_hint else R.string.settings_lock_missing))
+        },
+        trailingContent = { Switch(isOn, onCheckedChange = null, enabled = isPossible) },
+    ) {
+        Text(stringResource(R.string.settings_lock_ask))
     }
 }
 

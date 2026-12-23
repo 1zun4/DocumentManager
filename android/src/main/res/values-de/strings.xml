@@ -169,6 +169,12 @@
     <string name="settings_openai">Schlüssel für OpenAI</string>
     <string name="settings_bank">Bank-App</string>
     <string name="settings_bank_none">Noch keine gewählt</string>
+    <string name="settings_lock">App-Sperre</string>
+    <string name="settings_lock_ask">Nach Fingerabdruck oder Displaysperre fragen</string>
+    <string name="settings_lock_hint">Beim Öffnen der App und nach einer Minute Pause. Dateien in einem Ordner auf dem Handy können andere Apps weiterhin öffnen.</string>
+    <string name="settings_lock_missing">Richte zuerst in den Android-Einstellungen eine Displaysperre ein.</string>
+    <string name="lock_title">Document Manager ist gesperrt</string>
+    <string name="lock_open">Entsperren</string>
     <string name="settings_passwords">PDF-Passwörter</string>
     <plurals name="settings_passwords_count">
         <item quantity="one">%d Passwort gemerkt</item>
