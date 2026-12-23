@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-23",
+  "change": "fix(archive): empty disks",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 160, "cachedInput": 24010941, "cacheWrite": 661793, "output": 185153 },
+      "usd": 13.80
+    }
+  ]
+}

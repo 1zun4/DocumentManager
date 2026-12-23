@@ -65,7 +65,9 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
     }
 
     fun look() {
-        app.scope.launch { app.shelf.value?.takeIf { it.library.location.isOnPhone }?.refresh() }
+        app.scope.launch {
+            app.shelf.value?.takeIf { it.library.location.isOnPhone || it.problem.value != null }?.refresh()
+        }
     }
 
     @OptIn(FlowPreview::class)
@@ -181,7 +183,8 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
 
         private suspend fun isReachable(): Boolean =
             try {
-                (archive as? FolderArchive)?.files?.list("") != null
+                shelf(library.id)?.contents?.value?.let { archive.check(it) }
+                true
             } catch (_: IOException) {
                 false
             }

@@ -32,7 +32,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         get() = files.name
 
     override suspend fun load(known: Contents?): Contents {
-        val root = files.list("")
+        val root = if (known == null || known.documents.isEmpty()) files.list("") else list("")
         val listed = walk(root)
         val shown = listed.filter {
             !it.name.startsWith(".") && it.name.substringAfterLast('.', "").lowercase() in kinds
@@ -41,6 +41,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         files.sweep(listed + trash)
         val all = (shown + trash).associateBy { it.path }
         val stored = register.load(root.any { it.path == Register.FOLDER }, known)
+        if (known != null) expectAny(known.documents, stored.keys, shown.map { it.path }.toSet())
         headings =
             try {
                 register.headings()
@@ -68,6 +69,11 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         val present = documents.map { it.id }.toSet()
         val absent = current.filterKeys { it !in present }.map { (key, value) -> document(key, value, 0) }
         return Contents(documents, headings = headings, absent = absent)
+    }
+
+    override suspend fun check(known: Contents) {
+        val document = known.documents.run { firstOrNull { it.details != Details() } ?: firstOrNull() } ?: return
+        if (readable(key(document)) == null && file(document.path) == null) load(known)
     }
 
     override suspend fun read(document: Document): ByteArray = reading(document, files::read)
@@ -210,6 +216,13 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
             if (path == null || path == document.path) throw DocumentGoneException(document.path)
             block(path)
         }
+    }
+
+    private fun expectAny(documents: List<Document>, keys: Set<String>, paths: Set<String>) {
+        if (documents.isEmpty() || paths.size > documents.size) return
+        if (documents.any { key(it) in keys || it.path in paths }) return
+        val hadDetails = documents.any { it.details != Details() }
+        if (hadDetails || paths.isEmpty()) throw DocumentsMissingException(documents.size)
     }
 
     private suspend fun walk(root: List<Entry>): List<Entry> {

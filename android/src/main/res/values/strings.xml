@@ -339,6 +339,11 @@
     <string name="refused_full">The server has no space left.</string>
     <string name="refused_address">Paperless isn\'t set up for this address: use the one that works in your browser, or add this one to PAPERLESS_ALLOWED_HOSTS.</string>
     <string name="library_missing_folder">This folder doesn\'t exist.</string>
+    <plurals name="library_missing_documents">
+        <item quantity="one">Your document isn\'t in this folder. Is a disk or memory card missing?</item>
+        <item quantity="other">None of your %d documents are in this folder. Is a disk or memory card missing?</item>
+    </plurals>
+    <string name="library_emptied">I emptied the folder</string>
     <string name="setup_address">Address</string>
     <string name="setup_username">User name</string>
     <string name="setup_password">Password</string>

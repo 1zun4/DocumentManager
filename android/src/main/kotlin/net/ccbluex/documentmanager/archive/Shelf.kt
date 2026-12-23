@@ -106,13 +106,24 @@ class Shelf(
     }
 
     suspend fun refresh() {
-        if (isClosed || !loading.tryLock()) return
+        if (!loading.tryLock()) return
+        try {
+            load { state.value }
+        } finally {
+            loading.unlock()
+        }
+    }
+
+    suspend fun startOver() = loading.withLock { load { null } }
+
+    private suspend fun load(known: () -> Contents?) {
+        if (isClosed) return
         busy.value = true
         try {
             var loaded: Contents
             do {
                 val start = edits.get()
-                loaded = archive.load(state.value)
+                loaded = archive.load(known())
             } while (edits.get() != start)
             publish(loaded)
             failure.value = null
@@ -122,20 +133,19 @@ class Shelf(
             failure.value = e
         } finally {
             busy.value = false
-            loading.unlock()
         }
     }
 
     suspend fun read(document: Document): ByteArray {
         val isOnPhone = library.location is Location.Phone && !isWaiting(document)
-        if (isOnPhone || document.deleted != null) return archive.read(document)
+        if (isOnPhone || document.deleted != null) return stored { archive.read(document) }
         val file = file(document)
         return withContext(Dispatchers.IO) { file.readBytes() }
     }
 
     suspend fun copy(document: Document, to: File) {
         if (outbox.copy(library.id, document.id, to)) return
-        if (library.location is Location.Phone) return archive.copy(document, to)
+        if (library.location is Location.Phone) return stored { archive.copy(document, to) }
         val file = file(document)
         withContext(Dispatchers.IO) { file.copyTo(to, overwrite = true) }
     }
@@ -152,7 +162,7 @@ class Shelf(
         val isWaiting = isWaiting(document)
         if (isWaiting || !isKept || library.location is Location.Phone) {
             keep(file, if (isWaiting) 0 else document.modified) { part ->
-                if (!outbox.copy(library.id, document.id, part)) archive.copy(document, part)
+                if (!outbox.copy(library.id, document.id, part)) stored { archive.copy(document, part) }
             }
         }
         return file
@@ -176,7 +186,9 @@ class Shelf(
         pdf: File,
         key: String,
     ): Document = edit {
+        check()
         archive.save(project, details, pdf, key).also { saved ->
+            check()
             if (saved.deleted == null) {
                 change { contents -> contents.copy(documents = contents.documents.without(saved) + saved) }
             }
@@ -215,7 +227,10 @@ class Shelf(
         }
     }
 
-    suspend fun trash(): List<Document> = archive.trash()
+    suspend fun trash(): List<Document> {
+        check()
+        return archive.trash()
+    }
 
     fun follow(id: String, next: String) = followers.update { it + (id to next) }
 
@@ -244,6 +259,7 @@ class Shelf(
     }
 
     suspend fun group(project: List<String>, heading: String?) = edit {
+        check()
         archive.group(project, heading)
         val key = project.joinToString("/")
         change { contents ->
@@ -253,11 +269,23 @@ class Shelf(
         }
     }
 
+    private suspend fun check() {
+        state.value?.let { archive.check(it) }
+    }
+
+    private suspend fun <T> stored(block: suspend () -> T): T =
+        try {
+            block()
+        } catch (e: DocumentGoneException) {
+            check()
+            throw e
+        }
+
     private suspend fun <T> edit(block: suspend () -> T): T =
         try {
-            withContext(NonCancellable) { block() }.also { if (failure.value != null) scope.launch { refresh() } }
-        } catch (e: DocumentGoneException) {
-            scope.launch { refresh() }
+            withContext(NonCancellable) { stored(block) }.also { if (failure.value != null) scope.launch { refresh() } }
+        } catch (e: IOException) {
+            if (e is DocumentGoneException || e is DocumentsMissingException) scope.launch { refresh() }
             throw e
         }
 
