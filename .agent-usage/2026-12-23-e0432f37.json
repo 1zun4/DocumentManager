@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-23",
+  "change": "feat: app lock",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 202, "cachedInput": 48502987, "cacheWrite": 561832, "output": 142542 },
+      "usd": 17.05
+    }
+  ]
+}
