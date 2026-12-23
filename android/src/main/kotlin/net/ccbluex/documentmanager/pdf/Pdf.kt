@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.PointF
 import android.util.SizeF
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -12,6 +13,7 @@ import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.util.Matrix
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,8 +61,16 @@ class RecognitionUnavailableException(cause: Throwable? = null) : PdfException(c
 
 /** @agent claude-opus-5-5 */
 internal fun load(pdf: ByteArray, password: String = ""): PDDocument =
+    opened(password) { PDDocument.load(pdf, password) }
+
+/** @agent claude-opus-5-6 */
+internal fun load(pdf: File): PDDocument =
+    opened("") { PDDocument.load(pdf, "", MemoryUsageSetting.setupMixed(16_000_000)) }
+
+/** @agent claude-opus-5-5 */
+private inline fun opened(password: String, open: () -> PDDocument): PDDocument =
     try {
-        PDDocument.load(pdf, password)
+        open()
     } catch (e: InvalidPasswordException) {
         throw if (password.isEmpty()) LockedPdfException(e) else WrongPasswordException(e)
     } catch (e: IOException) {

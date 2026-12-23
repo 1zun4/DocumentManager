@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.payment.PaymentCode
 import net.ccbluex.documentmanager.pdf.Recognition
+import net.ccbluex.documentmanager.pdf.RecognitionUnavailableException
 import net.ccbluex.documentmanager.pdf.TextLine
 import net.ccbluex.documentmanager.pdf.lines
 
@@ -148,6 +149,13 @@ class Recognizer : Closeable {
         val page = Page(text, payment, preview(file), layout = known ?: rows(lines.mapNotNull(::placed)))
         return Reading(page, words?.let { Recognition(image.width, lines) })
     }
+
+    suspend fun read(picture: Bitmap): String =
+        try {
+            text.process(InputImage.fromBitmap(picture, 0)).await().text
+        } catch (e: MlKitException) {
+            throw RecognitionUnavailableException(e)
+        }
 
     private fun placed(line: TextLine): PlacedLine? {
         val first = line.words.firstOrNull() ?: return null

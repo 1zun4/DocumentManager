@@ -16,10 +16,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.archive.Document
@@ -41,11 +44,16 @@ class SearchModel(app: App, library: String) : SelectionModel(app, library) {
     var problem by mutableStateOf<String?>(null)
         private set
 
+    val unread: StateFlow<Int> =
+        shelf
+            .flatMapLatest { it?.let(app.backlog::unread) ?: flowOf(0) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     val results: StateFlow<Results?> =
         words
             .flatMapLatest { words ->
-                combine(contents.filterNotNull(), filter, found(words)) { contents, filter, found ->
-                    contents.search(words, filter, found)
+                combine(contents.filterNotNull(), filter, found(words), texts(words)) { all, filter, found, texts ->
+                    all.search(words, filter, found, texts)
                 }
             }
             .flowOn(Dispatchers.Default)
@@ -63,6 +71,10 @@ class SearchModel(app: App, library: String) : SelectionModel(app, library) {
     override val documents: List<Document>
         get() = results.value?.documents.orEmpty()
 
+    init {
+        viewModelScope.launch { opening.await()?.takeIf { it.texts != null }?.refresh() }
+    }
+
     fun search(words: String, filter: Filter) {
         this.words.value = words.trim()
         this.filter.value = filter
@@ -70,6 +82,9 @@ class SearchModel(app: App, library: String) : SelectionModel(app, library) {
 
     private fun found(words: String): Flow<Set<String>> =
         contents.mapLatest { ask(words) }.filterNotNull().onStart { emit(emptySet()) }.distinctUntilChanged()
+
+    private fun texts(words: String): Flow<Map<String, Set<String>>> =
+        unread.map { opening.await()?.texts?.search(words).orEmpty() }.distinctUntilChanged()
 
     private suspend fun ask(words: String): Set<String>? {
         if (words.isEmpty()) {

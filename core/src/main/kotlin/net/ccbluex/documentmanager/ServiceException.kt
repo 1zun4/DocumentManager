@@ -46,6 +46,9 @@ public open class ServiceException(
 
     public val isBusy: Boolean
         get() = status == 429 || status == 503 || status == 529
+
+    public val isRefused: Boolean
+        get() = status in 400..499 && status != 408 && !isBusy
 }
 
 /** @agent claude-opus-5-6 */

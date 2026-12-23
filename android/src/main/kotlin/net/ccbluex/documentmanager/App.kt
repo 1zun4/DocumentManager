@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.archive.Archive
+import net.ccbluex.documentmanager.archive.Backlog
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.FolderArchive
 import net.ccbluex.documentmanager.archive.Notice
@@ -79,6 +80,8 @@ class App : Application() {
     }
 
     val outbox: Outbox by lazy { Outbox(this) { shelves() } }
+
+    val backlog: Backlog by lazy { Backlog(this) { shelves() } }
 
     val shown: DataStore<Map<String, List<Notice>>> by lazy { shownStore(this) }
 
@@ -144,6 +147,7 @@ class App : Application() {
         if (Process.isIsolated()) return
         PDFBoxResourceLoader.init(this)
         ReminderWorker.schedule(this)
+        backlog.start()
         scope.launch {
             settings.updateData { settings ->
                 if (settings.libraries.isNotEmpty() || settings.folder.isBlank()) return@updateData settings

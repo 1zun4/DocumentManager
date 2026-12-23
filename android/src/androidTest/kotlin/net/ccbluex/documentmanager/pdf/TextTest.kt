@@ -2,11 +2,14 @@ package net.ccbluex.documentmanager.pdf
 
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +26,18 @@ class TextTest {
         assertContains(text[0], "Page 1")
         assertContains(text[1], "INVOICE")
         assertContains(text[1], "123.45")
+    }
+
+    @Test
+    fun readsAFileInPortions() = runBlocking {
+        val file = File.createTempFile("scan", ".pdf", engine.context.cacheDir)
+        file.writeBytes(engine.append(sample(pages = 1), List(3) { ScannedPage(scan(words).jpeg()) }))
+        assertEquals(listOf(false, true, true, true), engine.text(file).map { it.isScanned })
+        val now = TimeSource.Monotonic.markNow()
+        assertEquals(1, engine.recognize(file, listOf(1, 2, 3), now) { "text" }.size)
+        assertEquals(3, engine.recognize(file, listOf(1, 2, 3), now + 1.minutes) { "text" }.size)
+        file.delete()
+        Unit
     }
 
     @Test

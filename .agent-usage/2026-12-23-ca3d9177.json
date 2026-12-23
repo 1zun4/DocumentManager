@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-23",
+  "change": "feat(search): text of files already there",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 426, "cachedInput": 150839523, "cacheWrite": 917725, "output": 373698 },
+      "usd": 44.99
+    }
+  ]
+}

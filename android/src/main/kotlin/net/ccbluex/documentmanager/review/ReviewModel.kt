@@ -625,7 +625,11 @@ class ReviewModel(
             reminder = item.reminder,
             fingerprint = item.pages.firstOrNull()?.let(prints::getOrNull),
             text =
-                item.pages.mapNotNull { recognized.getOrNull(it)?.text }.joinToString("\n").take(4000).ifBlank { null },
+                item.pages
+                    .mapNotNull { recognized.getOrNull(it)?.text }
+                    .joinToString("\n")
+                    .take(Details.LONGEST_TEXT)
+                    .ifBlank { null },
         )
 
     fun discard() {

@@ -72,8 +72,12 @@ public fun Contents.search(
     query: String,
     filter: Filter = Filter(),
     found: Set<String> = emptySet(),
+    texts: Map<String, Set<String>> = emptyMap(),
 ): Results {
-    val words = query.lowercase().replace(',', '.').split(Regex("""\s+""")).filter { it.isNotEmpty() }
-    val matches = documents.filter { document -> document.id in found || words.all { it in document.words } }
+    val words = searchWords(query)
+    val matches = documents.filter { document ->
+        val text = texts[document.id].orEmpty()
+        document.id in found || words.all { it in document.words || it in text }
+    }
     return Results(matches, filter, isNarrowed = words.isNotEmpty() || filter != Filter())
 }

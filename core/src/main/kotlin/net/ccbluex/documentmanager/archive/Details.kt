@@ -34,6 +34,8 @@ public data class Details(
     }
 
     public companion object {
+        public const val LONGEST_TEXT: Int = 4000
+
         private val meaningless =
             setOf(
                 "scan",

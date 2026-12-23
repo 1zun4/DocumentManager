@@ -81,20 +81,23 @@ internal inline fun <T> Pdf.renderer(pdf: ByteArray, block: (PdfRenderer) -> T):
     val file = File.createTempFile("render", ".pdf", context.cacheDir)
     try {
         file.writeBytes(withAnnotationsDrawn(pdf))
-        val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-        val renderer =
-            try {
-                PdfRenderer(descriptor)
-            } catch (e: SecurityException) {
-                descriptor.close()
-                throw LockedPdfException(e)
-            } catch (e: IOException) {
-                descriptor.close()
-                throw DamagedPdfException(e)
-            }
-        return renderer.use(block)
+        return renderer(file).use(block)
     } finally {
         file.delete()
+    }
+}
+
+/** @agent claude-opus-5-5 */
+internal fun renderer(pdf: File): PdfRenderer {
+    val descriptor = ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)
+    return try {
+        PdfRenderer(descriptor)
+    } catch (e: SecurityException) {
+        descriptor.close()
+        throw LockedPdfException(e)
+    } catch (e: IOException) {
+        descriptor.close()
+        throw DamagedPdfException(e)
     }
 }
 
