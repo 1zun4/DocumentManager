@@ -176,6 +176,8 @@
     <string name="review_failed_key">%s doesn\'t accept your key. Check it in Settings.</string>
 
     <string name="settings_sorting">Filling in details</string>
+    <string name="settings_services">AI services</string>
+    <string name="settings_services_off">Off. Your letters are read on this phone.</string>
     <string name="settings_sorting_hint">New scans are read on this phone, and what the letter says is filled in. With a key, an AI service also splits and orders pages and fills in more. Keys stay on this phone, encrypted.</string>
     <string name="settings_gemini">Google Gemini key</string>
     <string name="settings_claude">Anthropic Claude key</string>

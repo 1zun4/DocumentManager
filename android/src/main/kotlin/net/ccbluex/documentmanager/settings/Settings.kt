@@ -26,7 +26,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Serializable
 data class Settings(
     val libraries: List<Library> = emptyList(),
@@ -42,6 +45,12 @@ data class Settings(
 ) {
     val library: Library?
         get() = libraries.firstOrNull { it.id == current } ?: libraries.firstOrNull()
+
+    val services: List<String>
+        get() =
+            listOf("Google Gemini" to geminiKey, "Anthropic Claude" to anthropicKey, "OpenAI" to openAiKey)
+                .filter { (_, key) -> key.isNotBlank() }
+                .map { (name, _) -> name }
 }
 
 /**

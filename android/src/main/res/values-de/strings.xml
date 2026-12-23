@@ -173,6 +173,8 @@
     <string name="review_failed_key">%s nimmt deinen Schlüssel nicht an. Prüfe ihn in den Einstellungen.</string>
 
     <string name="settings_sorting">Angaben ausfüllen</string>
+    <string name="settings_services">KI-Dienste</string>
+    <string name="settings_services_off">Aus. Deine Briefe werden auf diesem Handy gelesen.</string>
     <string name="settings_sorting_hint">Neue Scans werden auf diesem Handy gelesen, und was im Brief steht, wird eingetragen. Mit einem Schlüssel trennt und ordnet ein KI-Dienst auch die Seiten und trägt mehr ein. Schlüssel bleiben verschlüsselt auf diesem Handy.</string>
     <string name="settings_gemini">Schlüssel für Google Gemini</string>
     <string name="settings_claude">Schlüssel für Anthropic Claude</string>
