@@ -403,6 +403,7 @@ public class PaperlessArchive(
                     added = instant(document.added),
                 ),
             modified = instant(document.modified) ?: instant(document.added) ?: 0,
+            checksum = document.versions.firstOrNull()?.checksum,
         )
     }
 

@@ -419,6 +419,39 @@ class PaperlessArchiveTest {
     }
 
     @Test
+    fun `a document keeps its stamp until its file changes`() = runBlocking {
+        fun letter(server: PaperlessServer, modified: String, versions: String = "") =
+            server.letter(7, """, "modified": "$modified"$versions""")
+        PaperlessServer().use { server ->
+            suspend fun stamp(modified: String, vararg checksums: String): String {
+                val versions = checksums.mapIndexed { index, sum -> """{"id": ${9 - index}, "checksum": "$sum"}""" }
+                server.documents(letter(server, modified, """, "versions": $versions"""))
+                return server.archive(journal).load().documents.single().stamp
+            }
+            assertEquals("aa", stamp("2026-12-03T10:00:00Z", "aa"))
+            assertEquals("aa", stamp("2026-12-04T10:00:00Z", "aa"))
+            assertEquals("bb", stamp("2026-12-05T10:00:00Z", "bb", "aa"))
+        }
+        PaperlessServer("2.19.6").use { server ->
+            server.documents(letter(server, "2026-12-03T10:00:00Z"))
+            assertEquals("0-1796292000000", server.archive(null).load().documents.single().stamp)
+        }
+    }
+
+    @Test
+    fun `a list from before the checksums is read again`() = runBlocking {
+        PaperlessServer().use { server ->
+            val old = server.letter(7, """, "modified": "2026-12-03T10:00:00Z"""")
+            journal.writeText("""{"documents": [$old], "sent": {"key": {"document": 7}}}""")
+            server.documents(
+                server.letter(7, """, "modified": "2026-12-03T10:00:00Z", "versions": [{"id": 7, "checksum": "aa"}]""")
+            )
+            assertEquals("aa", server.archive(journal).load().documents.single().checksum)
+            assertTrue("\"document\":7" in journal.readText())
+        }
+    }
+
+    @Test
     fun `tells refusals from trouble that passes`() = runBlocking {
         PaperlessServer().use { server ->
             val answers =

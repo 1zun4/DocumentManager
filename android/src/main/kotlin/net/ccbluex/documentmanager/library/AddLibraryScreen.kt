@@ -62,6 +62,7 @@ import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.archive.DocumentElsewhereException
 import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.DocumentsMissingException
@@ -371,6 +372,7 @@ fun describe(app: App, e: Exception): String =
         e is UnknownHostException || e is ConnectException -> app.getString(R.string.setup_unreachable)
         e is TooLargeException -> app.getString(R.string.tools_error_memory)
         e is DocumentGoneException -> app.getString(R.string.document_gone)
+        e is DocumentElsewhereException -> app.getString(R.string.document_elsewhere)
         e is DocumentsMissingException ->
             app.resources.getQuantityString(R.plurals.library_missing_documents, e.count, e.count)
         e is FileNotFoundException -> app.getString(R.string.library_missing_folder)

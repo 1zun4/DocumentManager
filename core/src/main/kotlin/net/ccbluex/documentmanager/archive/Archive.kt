@@ -69,6 +69,9 @@ public interface Archive : AutoCloseable {
 public class DocumentGoneException(path: String) : FileNotFoundException(path)
 
 /** @agent claude-opus-5-6 */
+public class DocumentElsewhereException(path: String, cause: IOException) : IOException("$path isn't here", cause)
+
+/** @agent claude-opus-5-6 */
 public class DocumentsMissingException(public val count: Int) : IOException("None of $count documents are there")
 
 /** @agent claude-opus-5-6 */

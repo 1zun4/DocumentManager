@@ -25,7 +25,11 @@ public data class Document(
     val modified: Long = 0,
     val deleted: Long? = null,
     val revision: String? = null,
+    val checksum: String? = null,
 ) {
+    public val stamp: String
+        get() = checksum ?: "$size-$modified"
+
     public val path: String
         get() = (project + name).joinToString("/")
 

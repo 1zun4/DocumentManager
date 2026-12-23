@@ -45,6 +45,9 @@ public open class ServiceException(
                 message.orEmpty().contains("credit", ignoreCase = true) ||
                 message.orEmpty().contains("quota", ignoreCase = true)
 
+    public val isUnanswered: Boolean
+        get() = status == null && refusal == null && this !is StillWorkingException
+
     public val isBusy: Boolean
         get() = status == 429 || status == 503 || status == 529
 
