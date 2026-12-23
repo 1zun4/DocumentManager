@@ -289,6 +289,11 @@
     <string name="home_waiting_discard">Throw away</string>
     <string name="home_waiting_edit">Edit or save elsewhere</string>
     <string name="home_saving">Saving…</string>
+    <string name="home_saved_in">Saved in “%s”</string>
+    <plurals name="home_saved">
+        <item quantity="one">%d document saved</item>
+        <item quantity="other">%d documents saved</item>
+    </plurals>
     <string name="home_discard_title">Throw away “%s”?</string>
     <string name="home_discard_text">It isn\'t saved anywhere else.</string>
     <string name="home_discard_change">Your changes are lost. The document in the library stays as it was.</string>

@@ -106,6 +106,7 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
         open(Screen.Review(app.reviews.start(Review(shelf?.library?.id.orEmpty(), arrivals = arrivals))))
     }
     shelf?.let { UndoDelete(it, snackbar) }
+    Saved(snackbar, open)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },

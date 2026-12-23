@@ -83,6 +83,7 @@ fun SearchScreen(library: String, sender: String?, open: (Screen) -> Unit, back:
     val focus = remember { FocusRequester() }
     val snackbar = remember { SnackbarHostState() }
     shelf?.let { UndoDelete(it, snackbar) }
+    Saved(snackbar, open)
     Messages(model, snackbar)
     SelectionWork(model)
     LaunchedEffect(Unit) { if (query.text.isEmpty() && filter == Filter()) focus.requestFocus() }

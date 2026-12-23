@@ -45,6 +45,7 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.home.DocumentItem
 import net.ccbluex.documentmanager.home.Notice
 import net.ccbluex.documentmanager.home.ProjectItem
+import net.ccbluex.documentmanager.home.Saved
 import net.ccbluex.documentmanager.home.UndoDelete
 import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.selection.SelectionBar
@@ -64,6 +65,7 @@ fun ProjectScreen(library: String, path: List<String>, open: (Screen) -> Unit, b
     var grouping by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     shelf?.let { UndoDelete(it, snackbar) }
+    Saved(snackbar, open)
     Messages(model, snackbar)
     SelectionWork(model)
 

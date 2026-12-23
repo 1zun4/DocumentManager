@@ -218,7 +218,9 @@ private fun Navigation(requests: Requests) {
                 }
                 entry<Screen.Edit> { EditScreen(it.library, it.id, back = backStack::back) }
                 entry<Screen.Review> { ReviewScreen(it.id, open = backStack::open, done = backStack::back) }
-                entry<Screen.Tools> { PdfTools(it.library, it.ids, it.start, back = backStack::back) }
+                entry<Screen.Tools> {
+                    PdfTools(it.library, it.ids, it.start, open = backStack::open, back = backStack::back)
+                }
             },
     )
 }

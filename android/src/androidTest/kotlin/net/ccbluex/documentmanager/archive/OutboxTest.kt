@@ -526,6 +526,29 @@ class OutboxTest {
     }
 
     @Test
+    fun namesOnceWhatWasStored() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        server.isDown = true
+        shelf.rewrite(document, 1, "ab")
+        outbox.add(pending(key(), "Gas", listOf("Wohnung"))) { it.writeText("b") }
+        outbox.add(pending(key(), "Wasser")) { it.writeText("c") }
+        assertFalse(outbox.deliver())
+        assertEquals(emptyList(), outbox.saved.value)
+
+        server.isDown = false
+        assertTrue(outbox.deliver())
+        val saved = withTimeout(10_000) { outbox.saved.first { it.size == 2 } }
+        assertEquals(
+            listOf("Gas" to listOf("Wohnung"), "Wasser" to emptyList()),
+            saved.map { (_, stored) -> stored.title to stored.project },
+        )
+        assertTrue(saved.all { (its, _) -> its === shelf })
+        outbox.forget(saved.take(1))
+        assertEquals(saved.drop(1), outbox.saved.value)
+    }
+
+    @Test
     fun aDocumentOutlivesItsLibraryAndMovesToAnother() = runBlocking {
         val document = opened().save(listOf("Wohnung"), bill, "a".toByteArray())
         opened().rewrite(document, 1, "ab")

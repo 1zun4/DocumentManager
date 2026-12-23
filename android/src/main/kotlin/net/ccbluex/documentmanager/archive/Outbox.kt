@@ -27,10 +27,14 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -96,12 +100,17 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
     private val folder = File(app.filesDir, name)
     private val files = Mutex()
     private val delivering = Mutex()
+    private val arrived = MutableStateFlow<List<Pair<Shelf, Document>>>(emptyList())
     private var next: Job? = null
     private var uploading: String? = null
     private val unrecorded = app.scope.async(Dispatchers.IO) { tidy() }
     private val recovery = app.scope.async(Dispatchers.IO) { recover(unrecorded.await()) }
 
     val items: Flow<List<Pending>> = store.data
+
+    val saved: StateFlow<List<Pair<Shelf, Document>>> = arrived.asStateFlow()
+
+    fun forget(saved: List<Pair<Shelf, Document>>) = arrived.update { it - saved.toSet() }
 
     suspend fun add(pending: Pending, write: (File) -> Unit) =
         withContext(NonCancellable) {
@@ -209,6 +218,7 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         recovery.await()
         val open = shelves().associateBy { it.library.id }
         val done = mutableListOf<Scans>()
+        val saved = mutableListOf<Pair<Shelf, Document>>()
         try {
             delivering.withLock {
                 val closed = mutableMapOf<String, IOException>()
@@ -216,12 +226,13 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
                     val shelf = open[pending.library] ?: return@forEach
                     val reason = closed[pending.library]
                     if (reason != null) return@forEach failed(pending, reason, shelf)
-                    deliver(pending.key, shelf, done)
+                    deliver(pending.key, shelf, done, saved)
                         ?.takeIf { it.isAboutLibrary }
                         ?.let { closed[pending.library] = it }
                 }
             }
         } finally {
+            arrived.update { it + saved }
             withContext(NonCancellable) { done.forEach { scans -> open[scans.library]?.let { clear(it, scans) } } }
         }
         return store.data.first().none { !it.needsUser && it.library in open }
@@ -229,7 +240,7 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
 
     suspend fun deliver(shelf: Shelf, document: String) {
         val pending = store.data.first().firstOrNull { it.changes(shelf.library.id, document) } ?: return
-        delivering.withLock { deliver(pending.key, shelf, mutableListOf()) }
+        delivering.withLock { deliver(pending.key, shelf, mutableListOf(), mutableListOf()) }
     }
 
     suspend fun discard(key: String) {
@@ -298,14 +309,20 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         earlier?.pdf?.takeIf { it != uploading }?.let { File(it).delete() }
     }
 
-    private suspend fun deliver(key: String, shelf: Shelf, done: MutableList<Scans>): IOException? =
+    private suspend fun deliver(
+        key: String,
+        shelf: Shelf,
+        done: MutableList<Scans>,
+        saved: MutableList<Pair<Shelf, Document>>,
+    ): IOException? =
         withContext(NonCancellable) {
             val pending = taken(key) ?: return@withContext null
             try {
                 val change = pending.change
                 val pdf = File(pending.pdf)
-                val saved = if (change == null) shelf.store(pending, pdf) else shelf.apply(change, pending, pdf)
-                finish(pending, Change(saved.id, pdf.length()))?.let { done += it }
+                val stored = if (change == null) shelf.store(pending, pdf) else shelf.apply(change, pending, pdf)
+                finish(pending, Change(stored.id, pdf.length()))?.let { done += it }
+                if (change == null && stored.deleted == null) saved += shelf to stored
                 null
             } catch (e: IOException) {
                 failed(pending, e, shelf)
