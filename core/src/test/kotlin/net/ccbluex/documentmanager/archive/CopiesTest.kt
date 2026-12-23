@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import net.ccbluex.documentmanager.payment.Payment
 import org.junit.jupiter.api.io.TempDir
 
 /** @agent claude-opus-5-6 */
@@ -47,6 +48,19 @@ class CopiesTest {
         val to = text("to").apply { delete() }
         return if (copies.openOlder("nas", document, to)) to.readText() else null
     }
+
+    private suspend fun load(contents: Contents, copies: Copies = this.copies, size: (String) -> Int = { 3 }) =
+        buildList {
+            while (true) {
+                val here = copies.sort("nas", contents, isKept = true, isLoaded = true)
+                val next = copies.fitting(contents.due(here)).firstOrNull() ?: break
+                add(next.id)
+                val file = text("from").apply { writeText("x".repeat(size(next.id))) }
+                copies.put("nas", next, file, isOpened = false)
+            }
+        }
+
+    private fun Document.paid() = copy(details = details.copy(payment = Payment("Stadtwerke", null), isPaid = true))
 
     private suspend fun here(documents: List<Document>, library: String = "nas"): List<String> =
         documents.filter { copies.has(library, it) }.map { it.id }
@@ -134,27 +148,29 @@ class CopiesTest {
         val sizes = List(60) { "$it" to random.nextInt(1, 9) }.toMap()
         val library = Contents(sizes.keys.map { dated(it, 1950 + random.nextInt(80)).copy(size = 0) })
         val copies = Copies(folder, limit = 80, recentLimit = 20) { free }
-        val loaded = mutableListOf<String>()
-        suspend fun load(contents: Contents) {
-            while (true) {
-                val here = copies.sort("nas", contents, isKept = true, isLoaded = true)
-                val next = copies.fitting(contents.due(here)).firstOrNull() ?: return
-                loaded += next.id
-                val file = text("from").apply { writeText("x".repeat(sizes[next.id] ?: 5)) }
-                copies.put("nas", next, file, isOpened = false)
-            }
-        }
-        load(library)
-        load(library)
+        suspend fun load(contents: Contents) = load(contents, copies) { sizes[it] ?: 5 }
+        val loaded = load(library)
         assertEquals(loaded.distinct(), loaded)
+        assertEquals(emptyList(), load(library))
+        assertEquals(emptyList(), load(library.copy(documents = library.documents.map { it.paid() })))
         assertTrue(copies.size("nas") in 80..88)
         val dates = library.documents.associate { it.id to it.date }
         val left = library.documents.map { it.id } - loaded.toSet()
         assertTrue(left.maxOf { dates.getValue(it) } <= loaded.minOf { dates.getValue(it) })
         val news = List(9) { dated("new $it", 2040 + it).copy(size = 0) }
-        loaded.clear()
-        load(library.copy(documents = library.documents + news))
-        assertEquals(news.map { it.id }.reversed(), loaded)
+        assertEquals(news.map { it.id }.reversed(), load(library.copy(documents = library.documents + news)))
+    }
+
+    @Test
+    fun `paid bills make room for everything else`() = runBlocking {
+        val bills = List(6) { dated("bill $it", 2015 + it).paid() }
+        val library = bills + dated("certificate", 1994)
+        assertEquals(listOf("certificate", "bill 5", "bill 4", "bill 3", "bill 2"), load(Contents(library)))
+        val letters = List(3) { dated("letter $it", 2023 + it) }
+        val all = Contents(library + letters)
+        assertEquals(listOf("letter 2", "letter 1", "letter 0"), load(all))
+        assertEquals(listOf("bill 5", "certificate", "letter 0", "letter 1", "letter 2"), here(all.documents))
+        assertEquals(emptyList(), load(all))
     }
 
     @Test

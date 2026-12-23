@@ -185,7 +185,7 @@ public class Copies(
         File(folder, "${if (copy.isRecent) "recent" else "kept"}/${copy.place}.${copy.stamp}")
 
     private val Document.time: Long
-        get() = maxOf(0, date.toEpochDay()) * 86_400_000
+        get() = (rank + 2_000_000) * 1000
 
     private fun key(text: String) = UUID.nameUUIDFromBytes(text.encodeToByteArray()).toString()
 
@@ -211,7 +211,11 @@ public fun Contents.elsewhere(here: Map<String, String>): Elsewhere {
 public fun Contents.due(here: Map<String, String>): List<Document> =
     documents
         .filterNot { here[it.id] == it.stamp || here[it.id] == it.undated().stamp }
-        .sortedWith(compareBy({ it.id !in here }, { -it.date.toEpochDay() }))
+        .sortedWith(compareBy({ it.id !in here }, { -it.rank }))
+
+/** @agent claude-opus-5-6 */
+private val Document.rank: Long
+    get() = date.toEpochDay() - if (isPaid == true) 1_000_000 else 0
 
 /** @agent claude-opus-5-6 */
 public fun Document.undated(): Document = if (size > 0) copy(modified = 0) else this
