@@ -38,14 +38,19 @@ fun rememberContactPicker(onPicked: (Contact) -> Unit): () -> Unit {
     }
 }
 
-/** @agent claude-opus-5-5 */
-fun showContact(context: Context, contact: Contact) {
-    val number = contact.number ?: return
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+fun call(context: Context, contact: Contact) {
+    val number = Uri.fromParts("tel", contact.number ?: return, null)
     try {
-        context.startActivity(
-            Intent(ContactsContract.Intents.SHOW_OR_CREATE_CONTACT, Uri.fromParts("tel", number, null))
-        )
+        context.startActivity(Intent(Intent.ACTION_DIAL, number))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, R.string.contact_missing, Toast.LENGTH_LONG).show()
+        try {
+            context.startActivity(Intent(ContactsContract.Intents.SHOW_OR_CREATE_CONTACT, number))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, R.string.contact_missing, Toast.LENGTH_LONG).show()
+        }
     }
 }

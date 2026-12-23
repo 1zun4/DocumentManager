@@ -16,12 +16,12 @@ import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Search
@@ -71,8 +71,8 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Reminder
+import net.ccbluex.documentmanager.contact.call
 import net.ccbluex.documentmanager.contact.rememberContactPicker
-import net.ccbluex.documentmanager.contact.showContact
 import net.ccbluex.documentmanager.formatted
 import net.ccbluex.documentmanager.home.Saved
 import net.ccbluex.documentmanager.home.relative
@@ -413,14 +413,18 @@ private fun SenderRow(sender: String, onSender: (String) -> Unit) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun ContactRow(contact: Contact?, onContact: (Contact?) -> Unit) {
     val context = LocalContext.current
     val pick = rememberContactPicker(onContact)
     ListItem(
-        onClick = { if (contact == null) pick() else showContact(context, contact) },
-        leadingContent = { Icon(if (contact == null) Icons.Outlined.PersonAdd else Icons.Outlined.Person, null) },
+        onClick = { if (contact == null) pick() else call(context, contact) },
+        leadingContent = { Icon(if (contact == null) Icons.Outlined.PersonAdd else Icons.Outlined.Call, null) },
+        supportingContent = contact?.number?.let { { Text(it) } },
         trailingContent = {
             if (contact != null) {
                 TextButton(onClick = { onContact(null) }) { Text(stringResource(R.string.contact_remove)) }
