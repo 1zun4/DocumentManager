@@ -328,6 +328,13 @@
 
     <string name="kind_phone">Auf diesem Handy</string>
     <string name="kind_phone_text">Ein Ordner deiner Wahl, zum Beispiel „Dokumente“. Andere Apps können die Dateien weiterhin öffnen.</string>
+    <string name="setup_reading">Der Ordner wird gelesen…</string>
+    <plurals name="setup_found">
+        <item quantity="one">Der Ordner wird gelesen, %d Dokument gefunden…</item>
+        <item quantity="other">Der Ordner wird gelesen, %d Dokumente gefunden…</item>
+    </plurals>
+    <string name="setup_no_picker">Auf diesem Handy gibt es keine App, um einen Ordner auszuwählen.</string>
+    <string name="setup_not_allowed">Android lässt die App nicht in diesen Ordner. Wähle einen anderen.</string>
     <string name="kind_paperless">Paperless</string>
     <string name="kind_paperless_text">Dein Paperless-ngx-Server bewahrt die Dokumente auf und liest sie.</string>
     <string name="kind_smb">Netzlaufwerk</string>

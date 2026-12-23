@@ -11,6 +11,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -27,6 +30,9 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
     private val lock = Mutex()
     private val register = Register(files)
     @Volatile private var headings: Map<String, String> = emptyMap()
+    private val counter = MutableStateFlow(0)
+
+    public val found: StateFlow<Int> = counter.asStateFlow()
 
     override val name: String
         get() = files.name
@@ -34,9 +40,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
     override suspend fun load(known: Contents?): Contents {
         val root = if (known == null || known.documents.isEmpty()) files.list("") else list("")
         val listed = walk(root)
-        val shown = listed.filter {
-            !it.name.startsWith(".") && it.name.substringAfterLast('.', "").lowercase() in kinds
-        }
+        val shown = listed.filter { it.isShown }
         val trash = if (root.any { it.path == TRASH }) files.list(TRASH) else emptyList()
         files.sweep(listed + trash)
         val all = (shown + trash).associateBy { it.path }
@@ -248,11 +252,15 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         if (hadDetails || paths.isEmpty()) throw DocumentsMissingException(documents.size)
     }
 
+    private val Entry.isShown: Boolean
+        get() = !name.startsWith(".") && name.substringAfterLast('.', "").lowercase() in kinds
+
     private suspend fun walk(root: List<Entry>): List<Entry> {
         val found = mutableListOf<Entry>()
         var level = root
         while (level.isNotEmpty()) {
             found += level.filterNot { it.isFolder }
+            counter.value = found.count { it.isShown }
             level = level.filter { it.isFolder && !it.name.startsWith(".") }.mapAtOnce { files.list(it.path) }.flatten()
         }
         return found

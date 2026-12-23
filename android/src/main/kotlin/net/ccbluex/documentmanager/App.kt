@@ -128,7 +128,8 @@ class App : Application() {
                 },
         )
 
-    suspend fun add(library: Library) {
+    suspend fun add(library: Library, contents: Contents) {
+        withContext(Dispatchers.IO) { Shelf.keep(this@App, library.id, contents) }
         settings.updateData { it.copy(libraries = it.libraries + library, current = library.id) }
     }
 

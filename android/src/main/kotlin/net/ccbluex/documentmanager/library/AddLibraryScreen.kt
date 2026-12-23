@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.library
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -66,6 +67,7 @@ import net.ccbluex.documentmanager.archive.DocumentElsewhereException
 import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.DocumentsMissingException
+import net.ccbluex.documentmanager.archive.FolderArchive
 import net.ccbluex.documentmanager.archive.TooLargeException
 import net.ccbluex.documentmanager.canKeepPassword
 import net.ccbluex.documentmanager.isFull
@@ -121,8 +123,11 @@ private fun LibraryForm(type: Kind, current: Library?, done: () -> Unit, back: (
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Fields(type, current, model)
-            if (model.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Fields(type, current, model, back)
+            if (model.isBusy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                model.folder?.let { Reading(it) }
+            }
             model.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -135,11 +140,11 @@ private fun LibraryForm(type: Kind, current: Library?, done: () -> Unit, back: (
  * @agent claude-opus-5-6
  */
 @Composable
-private fun Fields(type: Kind, current: Library?, model: SignInModel) {
+private fun Fields(type: Kind, current: Library?, model: SignInModel, back: () -> Unit) {
     val app = LocalContext.current.app
     val busy = model.isBusy
     when (type) {
-        Kind.PHONE -> PhoneForm(busy) { uri -> model.connect { phone(app, uri) } }
+        Kind.PHONE -> PhoneForm(model, isNew = current == null, back)
         Kind.PAPERLESS ->
             PaperlessForm(busy, current?.location as? Location.Paperless) { made ->
                 model.connect { Library(id(), app.getString(R.string.kind_paperless), made(app)) }
@@ -170,11 +175,37 @@ private fun ElsewhereDialog(missing: Int, onMove: () -> Unit, onStay: () -> Unit
     )
 }
 
-/** @agent claude-opus-5-5 */
+/** @agent claude-opus-5-6 */
 @Composable
-private fun PhoneForm(busy: Boolean, onPicked: (Uri) -> Unit) {
-    val pick = rememberFolderPicker(onPicked)
-    Button(onClick = pick, enabled = !busy) { Text(stringResource(R.string.welcome_choose)) }
+private fun Reading(folder: FolderArchive) {
+    val count by folder.found.collectAsStateWithLifecycle()
+    Text(
+        pluralStringResource(R.plurals.setup_found, count, count).takeIf { count > 0 }
+            ?: stringResource(R.string.setup_reading),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+@Composable
+private fun PhoneForm(model: SignInModel, isNew: Boolean, back: () -> Unit) {
+    val app = LocalContext.current.app
+    val isClosed = LocalIsClosed.current
+    var wasAsked by rememberSaveable { mutableStateOf(!isNew) }
+    val pick =
+        rememberFolderPicker(onFail = model::fail) { uri ->
+            if (uri != null) model.connect { phone(app, uri) } else if (isNew) back()
+        }
+    LaunchedEffect(isClosed) {
+        if (isClosed || wasAsked) return@LaunchedEffect
+        wasAsked = true
+        pick()
+    }
+    if (!model.isBusy) Button(onClick = pick) { Text(stringResource(R.string.welcome_choose)) }
 }
 
 /**
@@ -334,21 +365,31 @@ private fun Field(
     )
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-fun rememberFolderPicker(onPicked: (Uri) -> Unit): () -> Unit {
+private fun rememberFolderPicker(onFail: (Int) -> Unit, onPicked: (Uri?) -> Unit): () -> Unit {
     val context = LocalContext.current
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            if (uri == null) return@rememberLauncherForActivityResult
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            context.contentResolver.takePersistableUriPermission(uri, flags)
-            onPicked(uri)
+            try {
+                if (uri != null) context.contentResolver.takePersistableUriPermission(uri, flags)
+                onPicked(uri)
+            } catch (_: SecurityException) {
+                onFail(R.string.setup_not_allowed)
+            }
         }
     return {
-        launcher.launch(
-            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")
-        )
+        try {
+            launcher.launch(
+                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")
+            )
+        } catch (_: ActivityNotFoundException) {
+            onFail(R.string.setup_no_picker)
+        }
     }
 }
 

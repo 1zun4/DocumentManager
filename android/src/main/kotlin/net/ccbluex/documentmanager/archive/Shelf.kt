@@ -50,7 +50,6 @@ class Shelf(
     archive: Archive,
     private val outbox: Outbox = context.app.outbox,
 ) {
-    private val cache = cache(context, library.id)
     private val app = context.app
     private val copies = app.copies
     private val scope = app.scope
@@ -513,13 +512,7 @@ class Shelf(
             scope.launch(Dispatchers.IO) {
                 delay(2_000)
                 caching.withLock {
-                    val contents = state.value.takeUnless { isClosed } ?: return@launch
-                    try {
-                        cache.parentFile?.mkdirs()
-                        val part = File(cache.path + ".part")
-                        part.writeText(format.encodeToString(Contents.serializer(), contents))
-                        part.renameTo(cache)
-                    } catch (_: IOException) {}
+                    state.value.takeUnless { isClosed }?.let { keep(app, library.id, it) }
                 }
             }
     }
@@ -528,6 +521,16 @@ class Shelf(
         private val format = Json { ignoreUnknownKeys = true }
 
         private fun cache(context: Context, library: String) = File(context.filesDir, "libraries/$library.json")
+
+        fun keep(context: Context, library: String, contents: Contents) {
+            val cache = cache(context, library)
+            val part = File(cache.path + ".part")
+            try {
+                cache.parentFile?.mkdirs()
+                part.writeText(format.encodeToString(Contents.serializer(), contents))
+                part.renameTo(cache)
+            } catch (_: IOException) {}
+        }
 
         fun contents(context: Context, library: String): Contents? =
             try {

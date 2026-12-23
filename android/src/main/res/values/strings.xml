@@ -331,6 +331,13 @@
 
     <string name="kind_phone">On this phone</string>
     <string name="kind_phone_text">A folder you pick, such as Documents. Other apps can still open the files.</string>
+    <string name="setup_reading">Reading the folder…</string>
+    <plurals name="setup_found">
+        <item quantity="one">Reading the folder, %d document found…</item>
+        <item quantity="other">Reading the folder, %d documents found…</item>
+    </plurals>
+    <string name="setup_no_picker">This phone has no app for choosing a folder.</string>
+    <string name="setup_not_allowed">Android doesn\'t let the app use this folder. Choose another one.</string>
     <string name="kind_paperless">Paperless</string>
     <string name="kind_paperless_text">Your Paperless-ngx server keeps and reads the documents.</string>
     <string name="kind_smb">Network drive</string>
