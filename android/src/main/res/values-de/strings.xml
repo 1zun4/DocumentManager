@@ -40,6 +40,8 @@
     <string name="project_heading_remove">Keine Überschrift</string>
 
     <string name="document_gone">Dieses Dokument wurde woanders verschoben oder gelöscht.</string>
+    <string name="document_elsewhere">Dieses Dokument ist nicht auf diesem Handy, und die Ablage ist gerade nicht erreichbar.</string>
+    <string name="document_older">Die Ablage ist nicht erreichbar. Vielleicht ist das nicht die neueste Version.</string>
     <string name="document_failed">Dieses Dokument lässt sich nicht anzeigen.</string>
     <string name="document_other_app">Diese Art von Datei lässt sich hier nicht anzeigen. Öffne sie über das Menü mit einer anderen App.</string>
     <string name="document_my_version">%s (meine Änderungen)</string>

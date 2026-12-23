@@ -21,13 +21,6 @@ fun File.fill(write: (File) -> Unit) {
 }
 
 /** @agent claude-opus-5-6 */
-fun File.leftovers(): List<File> =
-    listFiles().orEmpty().flatMap { file ->
-        if (file.name != "shared") return@flatMap listOf(file)
-        file.listFiles().orEmpty().filterNot { it.name.all(Char::isDigit) }
-    }
-
-/** @agent claude-opus-5-6 */
 fun Context.hasRoom(megabytes: Int): Boolean = StatFs(filesDir.path).availableBytes > megabytes * 1024L * 1024
 
 /** @agent claude-opus-5-6 */

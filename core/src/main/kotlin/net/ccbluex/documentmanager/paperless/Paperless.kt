@@ -176,7 +176,7 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
                     "ordering" to "id",
                     "fields" to
                         "id,title,created,correspondent,document_type,tags,custom_fields,page_count," +
-                            "original_file_name,archived_file_name,added,modified",
+                            "original_file_name,archived_file_name,added,modified,versions",
                 ) + filters
             )
         }

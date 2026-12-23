@@ -34,14 +34,14 @@ import net.ccbluex.documentmanager.scan.isPdf
  */
 suspend fun Shelf.local(context: Context, document: Document): Uri {
     val original = if (isWaiting(document)) null else uri(document)
-    return original ?: provided(context, named(document, file(document)))
+    return original ?: provided(context, named(document, prepared(context, document.name) { copy(document, it) }))
 }
 
 /** @agent claude-opus-5-6 */
 private suspend fun named(document: Document, file: File): File =
     withContext(Dispatchers.IO) {
         if (document.isPdf || !isPdf(file)) return@withContext file
-        file.copyTo(File(file.parentFile, "${file.nameWithoutExtension}.pdf"), overwrite = true)
+        File(file.parentFile, "${file.nameWithoutExtension}.pdf").also(file::renameTo)
     }
 
 /** @agent claude-opus-5-6 */
@@ -140,8 +140,7 @@ fun placeName(context: Context, place: Uri): String {
 
 /** @agent claude-opus-5-6 */
 suspend fun Shelf.original(context: Context, document: Document): Uri? {
-    if (isWaiting(document)) return null
-    val original = archive.original(document) ?: return null
+    val original = original(document) ?: return null
     return handOut(context, File(original.name).name.ifBlank { document.name }) { it.writeBytes(original.bytes) }
 }
 

@@ -59,7 +59,11 @@ public data class Document(
     val owner: Int? = null,
     val permissions: JsonObject? = null,
     val notes: List<Note> = emptyList(),
+    val versions: List<FileVersion> = emptyList(),
 )
+
+/** @agent claude-opus-5-6 */
+@Serializable public data class FileVersion(val id: Int, val checksum: String? = null)
 
 /** @agent claude-opus-5-6 */
 @Serializable public data class Note(val note: String, val created: String = "")

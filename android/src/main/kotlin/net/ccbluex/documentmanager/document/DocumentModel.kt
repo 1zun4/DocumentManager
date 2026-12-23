@@ -3,7 +3,6 @@ package net.ccbluex.documentmanager.document
 import android.content.Context
 import android.content.Intent
 import android.graphics.ImageDecoder
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,6 +14,7 @@ import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -47,7 +47,7 @@ import net.ccbluex.documentmanager.pdf.print
 import net.ccbluex.documentmanager.scan.isPdf
 
 /** @agent claude-opus-5-6 */
-data class Version(val size: Long, val modified: Long, val waiting: String?)
+data class Version(val stamp: String, val waiting: String?)
 
 /**
  * @agent claude-opus-5-5
@@ -73,7 +73,7 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
 
     val version: StateFlow<Version?> =
         combine(document, waiting) { document, waiting ->
-                document?.run { Version(size, modified, waiting?.pdf) }
+                document?.run { Version(stamp, waiting?.pdf) }
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -142,14 +142,18 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
     }
 
     private suspend fun show() {
-        val shelf = shelf.value ?: return
         val document = document.value ?: return
         isPdf = isPdf || document.isPdf
-        if (document.isPdf) return
+        if (document.isPdf || shelf.value == null) return
         try {
-            val local = shelf.local(app, document)
-            isPdf = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(local)?.use(::isPdf) == true }
-            image = if (isPdf) null else withContext(Dispatchers.IO) { decode(local) }
+            val file = withContext(Dispatchers.IO) { File.createTempFile("image", null, app.cacheDir) }
+            try {
+                copy(file)
+                isPdf = withContext(Dispatchers.IO) { isPdf(file) }
+                image = if (isPdf) null else withContext(Dispatchers.IO) { decode(file) }
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { file.delete() }
+            }
         } catch (_: ImageDecoder.DecodeException) {
             problem = app.getString(R.string.document_other_app)
             canRetry = false
@@ -160,8 +164,8 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
         }
     }
 
-    private fun decode(uri: Uri): ImageBitmap =
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(app.contentResolver, uri)) { decoder, info, _ ->
+    private fun decode(file: File): ImageBitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                 decoder.setTargetSampleSize((maxOf(info.size.width, info.size.height) / 2400).coerceAtLeast(1))
             }
             .asImageBitmap()
@@ -173,7 +177,8 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
     }
 
     suspend fun copy(to: File) {
-        opening.await()?.copy(current(), to)
+        val isLatest = opening.await()?.open(current(), to) ?: return
+        if (!isLatest) message = Message(app.getString(R.string.document_older))
     }
 
     suspend fun edited(pdf: File, size: Long) {

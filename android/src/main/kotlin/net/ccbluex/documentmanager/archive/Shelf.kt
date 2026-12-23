@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
@@ -40,9 +39,10 @@ class Shelf(
     archive: Archive,
     private val outbox: Outbox = context.app.outbox,
 ) {
-    private val scope = context.app.scope
     private val cache = cache(context, library.id)
-    private val copies = File(context.cacheDir, "shared")
+    private val app = context.app
+    private val copies = app.copies
+    private val scope = app.scope
     private val state = MutableStateFlow(contents(context, library.id))
     private val loading = Mutex()
     private val busy = MutableStateFlow(false)
@@ -80,9 +80,6 @@ class Shelf(
 
     val name: String
         get() = library.name
-
-    val copied: List<String>
-        get() = state.value?.documents.orEmpty().map(::folder)
 
     fun document(id: String, contents: Contents? = state.value): Document? =
         contents?.document(id) ?: contents?.document(latest(id))
@@ -163,6 +160,7 @@ class Shelf(
             } while (edits.get() != start)
             publish(loaded)
             failure.value = null
+            copies.follow(library.id, loaded)
             if (!isReached) {
                 isReached = true
                 outbox.retry { it.library == library.id && it.hold == Hold.LOGIN }
@@ -185,33 +183,53 @@ class Shelf(
     suspend fun read(document: Document): ByteArray {
         val isOnPhone = library.location is Location.Phone && !isWaiting(document)
         if (isOnPhone || document.deleted != null) return stored { archive.read(document) }
-        val file = file(document)
-        return withContext(Dispatchers.IO) { file.readBytes() }
-    }
-
-    suspend fun copy(document: Document, to: File) {
-        if (outbox.copy(library.id, document.id, to)) return
-        if (library.location is Location.Phone) return stored { archive.copy(document, to) }
-        val file = file(document)
-        withContext(Dispatchers.IO) { file.copyTo(to, overwrite = true) }
-    }
-
-    suspend fun file(shown: Document): File {
-        val document = document(shown.id) ?: shown
-        val file = cached(document)
-        val isKept =
-            withContext(Dispatchers.IO) {
-                file.lastModified() / 1000 == document.modified / 1000 &&
-                    document.size in setOf(0L, file.length()) &&
-                    file.exists()
-            }
-        val isWaiting = isWaiting(document)
-        if (isWaiting || !isKept || library.location is Location.Phone) {
-            keep(file, if (isWaiting) 0 else document.modified) { part ->
-                if (!outbox.copy(library.id, document.id, part)) stored { archive.copy(document, part) }
+        return withContext(Dispatchers.IO) {
+            val file = File.createTempFile("read", null, app.cacheDir)
+            try {
+                copy(document, file)
+                file.readBytes()
+            } finally {
+                file.delete()
             }
         }
-        return file
+    }
+
+    suspend fun copy(shown: Document, to: File) {
+        val document = document(shown.id) ?: shown
+        if (!hand(document, to)) stored { archive.copy(document, to) }
+    }
+
+    suspend fun open(shown: Document, to: File): Boolean {
+        val document = document(shown.id) ?: shown
+        if (hand(document, to)) return true
+        try {
+            stored { archive.copy(document, to) }
+        } catch (e: IOException) {
+            if (e !is DocumentGoneException && copies.openOlder(library.id, document, to)) return false
+            throw if (e is ServiceException && e.isUnanswered) DocumentElsewhereException(document.path, e) else e
+        }
+        remember(document, to)
+        return true
+    }
+
+    suspend fun original(shown: Document): Original? {
+        val document = document(shown.id) ?: shown
+        if (isWaiting(document)) return null
+        return try {
+            archive.original(document)
+        } catch (e: ServiceException) {
+            if (e.isUnanswered && copies.has(library.id, document)) null else throw e
+        }
+    }
+
+    private suspend fun hand(document: Document, to: File): Boolean =
+        outbox.copy(library.id, document.id, to) || copies.open(library.id, document, to)
+
+    private suspend fun remember(document: Document, file: File) {
+        if (isClosed || library.location is Location.Phone) return
+        try {
+            copies.put(library.id, document, file)
+        } catch (_: IOException) {}
     }
 
     suspend fun isWaiting(document: Document): Boolean =
@@ -236,6 +254,7 @@ class Shelf(
         archive.save(project, details, pdf, key).also { saved ->
             check()
             if (saved.deleted == null) {
+                remember(saved.undated(), pdf)
                 change { contents -> contents.copy(documents = contents.documents.without(saved) + saved) }
             }
         }
@@ -249,11 +268,7 @@ class Shelf(
     suspend fun replace(document: Document, pdf: File, key: String): Document =
         edit(document) { latest ->
             val updated = archive.replace(latest, pdf, key)
-            if (library.location !is Location.Phone) {
-                try {
-                    keep(cached(updated), updated.modified) { pdf.copyTo(it) }
-                } catch (_: IOException) {}
-            }
+            remember(updated, pdf)
             replace(latest, updated)
             updated
         }
@@ -356,23 +371,6 @@ class Shelf(
         if (state.value?.documents.orEmpty().any { it.id == id }) return id
         return generateSequence(id) { followers.value[it] }.last()
     }
-
-    private fun folder(document: Document): String = "${(library.id + document.id).hashCode().toUInt()}"
-
-    private fun cached(document: Document): File = File(copies, "${folder(document)}/${document.name}")
-
-    private suspend fun keep(file: File, modified: Long, write: suspend (File) -> Unit) =
-        withContext(Dispatchers.IO) {
-            file.parentFile?.mkdirs()
-            val part = File(copies, "${UUID.randomUUID()}")
-            try {
-                write(part)
-                part.setLastModified(modified)
-                if (!part.renameTo(file)) throw IOException("Can't keep ${file.name}")
-            } finally {
-                part.delete()
-            }
-        }
 
     private fun List<Document>.without(document: Document): List<Document> = filterNot { it.id == document.id }
 

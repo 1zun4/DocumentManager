@@ -20,14 +20,12 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.app
-import net.ccbluex.documentmanager.document.prepared
-import net.ccbluex.documentmanager.leftovers
+import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.payment.Payment
 import net.ccbluex.documentmanager.review.Item
 import net.ccbluex.documentmanager.review.Review
@@ -90,6 +88,7 @@ class OutboxTest {
         File(app.filesDir, name).deleteRecursively()
         File(app.filesDir, "datastore/$name.json").delete()
         list.delete()
+        File(app.filesDir, "recent/$name").deleteRecursively()
         Unit
     }
 
@@ -139,36 +138,100 @@ class OutboxTest {
         assertEquals("abc", shelf.text(assertNotNull(shelf.document(document.id))))
     }
 
+    private suspend fun Shelf.opened(document: Document): Pair<String, Boolean> {
+        val to = File(app.cacheDir, "$name.opened")
+        try {
+            val isLatest = open(document, to)
+            return to.readText() to isLatest
+        } finally {
+            to.delete()
+        }
+    }
+
     @Test
-    fun anOpenedDocumentOpensWithoutAConnectionAfterTheNextStart() = runBlocking {
+    fun whatWasOpenedOrFiledOpensWithoutAConnectionAfterTheNextStart() = runBlocking {
+        val shelf = opened()
+        val filed = shelf.save(emptyList(), bill, "a".toByteArray())
+        val opened = theirs.save(emptyList(), bill.copy(title = "Gas"), "b".toByteArray())
+        val other = theirs.save(emptyList(), bill.copy(title = "Wasser"), "c".toByteArray())
+        shelf.refresh()
+        assertEquals("b" to true, shelf.opened(opened))
+        withTimeout(10_000) { while (!list.exists()) delay(50) }
+        delay(2_500)
+
+        server.isDown = true
+        val next = Shelf(app, library, FolderArchive(server), outbox)
+        assertEquals(listOf("a" to true, "b" to true), listOf(filed, opened).map { next.opened(it) })
+        assertFailsWith<IOException> { next.opened(other) }
+        server.isDown = false
+        assertEquals("c" to true, next.opened(other))
+    }
+
+    @Test
+    fun anOlderVersionOpensWhenTheNewOneIsOutOfReach() = runBlocking {
         val shelf = opened()
         val document = shelf.save(emptyList(), bill, "a".toByteArray())
-        val copy = shelf.file(document)
-        val handedOut = prepared(app, "Strom.pdf") { it.writeText("a") }
-        val leftovers = app.cacheDir.leftovers()
-        assertTrue(leftovers.none(copy::startsWith))
-        assertTrue(leftovers.any(handedOut::startsWith))
+        theirs.update(document, "a theirs".toByteArray())
+        shelf.refresh()
         server.isDown = true
-        assertEquals("a", shelf.file(document).readText())
-        handedOut.parentFile?.deleteRecursively()
+        assertEquals("a" to false, shelf.opened(document))
+        assertFailsWith<IOException> { shelf.text(document) }
+        server.isDown = false
+        assertEquals("a theirs" to true, shelf.opened(document))
+        server.isDown = true
+        assertEquals("a theirs" to true, shelf.opened(document))
+        server.isDown = false
+        val latest = assertNotNull(shelf.document(document.id))
+        assertTrue(app.copies.has(name, latest))
+        theirs.delete(document)
+        shelf.refresh()
+        assertFalse(app.copies.has(name, latest))
+    }
+
+    @Test
+    fun aDocumentThatIsNotHereSaysSo() = runBlocking {
+        val archive =
+            object : Archive by FolderArchive(server) {
+                override suspend fun copy(document: Document, to: File) =
+                    throw ServiceException("Test", null, "silence")
+            }
+        val shelf = Shelf(app, library, archive, outbox)
+        val document = theirs.save(emptyList(), bill, "a".toByteArray())
+        shelf.refresh()
+        val problem = assertFailsWith<DocumentElsewhereException> { shelf.opened(document) }
+        assertEquals(app.getString(R.string.document_elsewhere), describe(app, problem))
+    }
+
+    @Test
+    fun whatIsHereCanBeSharedWithoutAConnection() = runBlocking {
+        val archive =
+            object : Archive by FolderArchive(server) {
+                override suspend fun original(document: Document) = throw ServiceException("Test", null, "silence")
+            }
+        val shelf = Shelf(app, library, archive, outbox)
+        val filed = shelf.save(emptyList(), bill, "a".toByteArray())
+        val other = theirs.save(emptyList(), bill, "b".toByteArray())
+        shelf.refresh()
+        assertNull(shelf.original(filed))
+        assertFailsWith<ServiceException> { shelf.original(other) }
         Unit
     }
 
     @Test
     fun aRemovedLibraryTakesOnlyItsOwnCopiesAlong() = runBlocking {
         val libraries = listOf("$name-5", "$name-6").map { library.copy(id = it) }
-        val contents = Json.encodeToString(Contents.serializer(), Contents(listOf(Document("a", "a.pdf"))))
-        val lists = File(app.filesDir, "libraries").apply { mkdirs() }
-        libraries.forEach { File(lists, "${it.id}.json").writeText(contents) }
+        val document = Document("a", "a.pdf")
+        val file = File(app.cacheDir, "$name.pdf").apply { writeText("a") }
         app.settings.updateData { it.copy(libraries = it.libraries + libraries) }
         try {
-            val copies = libraries.map { added -> app.shelves().first { it.library == added }.copied.single() }
-            copies.forEach { File(app.cacheDir, "shared/$it").mkdirs() }
+            libraries.forEach { app.copies.put(it.id, document, file) }
             app.remove(libraries[0])
-            assertEquals(listOf(false, true), copies.map { File(app.cacheDir, "shared/$it").exists() })
+            assertEquals(listOf(false, true), libraries.map { app.copies.has(it.id, document) })
         } finally {
+            file.delete()
             libraries.forEach { app.remove(it) }
         }
+        assertFalse(app.copies.has(libraries[1].id, document))
     }
 
     @Test
@@ -188,6 +251,8 @@ class OutboxTest {
     fun nothingIsFiledWhileTheDiskIsMissing() = runBlocking {
         val shelf = opened()
         val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        val other = theirs.save(emptyList(), bill.copy(title = "Wasser"), "w".toByteArray())
+        shelf.refresh()
         unplug()
         outbox.add(pending(key(), "Gas", listOf("Wohnung"))) { it.writeText("b") }
         assertFalse(outbox.deliver())
@@ -195,15 +260,16 @@ class OutboxTest {
         withTimeout(10_000) { shelf.problem.first { it is DocumentsMissingException } }
         assertFailsWith<DocumentsMissingException> { shelf.update(document) { it.copy(isPaid = true) } }
         assertFailsWith<DocumentsMissingException> { shelf.group(listOf("Wohnung"), "Privat") }
-        assertFailsWith<DocumentsMissingException> { shelf.file(document) }
+        assertEquals("a" to true, shelf.opened(document))
+        assertFailsWith<DocumentsMissingException> { shelf.opened(other) }
         assertFailsWith<DocumentsMissingException> { shelf.trash() }
-        assertEquals(listOf(document.id), shelf.contents.value?.documents?.map { it.id })
+        assertEquals(setOf(document.id, other.id), shelf.contents.value?.documents?.map { it.id }?.toSet())
         assertEquals(emptyList(), folder.list().orEmpty().toList())
 
         plugIn()
         assertTrue(outbox.deliver())
         withTimeout(10_000) { shelf.problem.first { it == null } }
-        assertEquals(setOf("Strom", "Gas"), theirs.load().documents.map { it.title }.toSet())
+        assertEquals(setOf("Strom", "Gas", "Wasser"), theirs.load().documents.map { it.title }.toSet())
     }
 
     @Test

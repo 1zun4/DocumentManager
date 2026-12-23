@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import net.ccbluex.documentmanager.Refusal
@@ -33,7 +34,7 @@ internal data class Change(
 /** @agent claude-opus-5-6 */
 @Serializable
 internal data class Entries(
-    val documents: List<Document> = emptyList(),
+    @SerialName("listed") val documents: List<Document> = emptyList(),
     val sent: Map<String, Sent> = emptyMap(),
     val changes: Map<Int, Change> = emptyMap(),
     val moved: Map<Int, Int> = emptyMap(),

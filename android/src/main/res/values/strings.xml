@@ -43,6 +43,8 @@
     <string name="project_heading_remove">No heading</string>
 
     <string name="document_gone">This document was moved or deleted somewhere else.</string>
+    <string name="document_elsewhere">This document isn\'t on this phone, and the library can\'t be reached right now.</string>
+    <string name="document_older">The library can\'t be reached. This may not be the latest version.</string>
     <string name="document_failed">This document can\'t be shown.</string>
     <string name="document_other_app">This kind of file can\'t be shown here. Open it with another app from the menu.</string>
     <string name="document_my_version">%s (my changes)</string>

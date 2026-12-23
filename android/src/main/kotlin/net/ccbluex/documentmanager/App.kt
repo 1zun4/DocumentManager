@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.archive.Archive
 import net.ccbluex.documentmanager.archive.Backlog
 import net.ccbluex.documentmanager.archive.Contents
+import net.ccbluex.documentmanager.archive.Copies
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.FolderArchive
 import net.ccbluex.documentmanager.archive.Notice
@@ -95,6 +96,8 @@ class App : Application() {
 
     val reviews: Reviews by lazy { Reviews(filesDir, scope) { outbox.keys() } }
 
+    val copies: Copies by lazy { Copies(File(filesDir, "recent")) }
+
     private var leftovers: List<File> = emptyList()
 
     val shown: DataStore<Map<String, List<Notice>>> by lazy { shownStore(this) }
@@ -138,11 +141,6 @@ class App : Application() {
         shelf?.close()
         shelf?.join()
         dropCopies()
-        val kept = shelves().flatMap { it.copied }.toSet()
-        withContext(Dispatchers.IO) {
-            val copies = File(cacheDir, "shared").listFiles().orEmpty()
-            copies.filterNot { it.name in kept }.forEach { it.deleteRecursively() }
-        }
         giveBack(library.location)
     }
 
@@ -179,12 +177,14 @@ class App : Application() {
         }
     }
 
-    private suspend fun dropCopies() =
+    private suspend fun dropCopies() {
+        val known = settings.data.first().libraries.map { it.id }.toSet()
         withContext(Dispatchers.IO) {
-            val known = settings.data.first().libraries.map { it.id }
-            val copies = File(filesDir, "libraries").listFiles().orEmpty()
-            copies.filter { it.name.substringBefore('.') !in known }.forEach { it.delete() }
+            val lists = File(filesDir, "libraries").listFiles().orEmpty()
+            lists.filter { it.name.substringBefore('.') !in known }.forEach { it.delete() }
         }
+        copies.keepOnly(known)
+    }
 
     suspend fun giveBack(folder: Location) {
         if (folder !is Location.Phone || settings.data.first().libraries.any { it.location == folder }) return
@@ -238,7 +238,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         if (Process.isIsolated()) return
-        leftovers = cacheDir.leftovers()
+        leftovers = cacheDir.listFiles().orEmpty().toList()
         PDFBoxResourceLoader.init(this)
         ReminderWorker.schedule(this)
         backlog.start()

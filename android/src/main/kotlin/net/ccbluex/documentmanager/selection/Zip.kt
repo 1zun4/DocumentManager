@@ -29,7 +29,7 @@ suspend fun Shelf.zip(
 /** @agent claude-opus-5-6 */
 private suspend fun Shelf.fetch(document: Document, to: File): String =
     try {
-        val original = if (isWaiting(document)) null else archive.original(document)
+        val original = original(document)
         if (original == null) copy(document, to) else withContext(Dispatchers.IO) { to.writeBytes(original.bytes) }
         if (isPdf(to)) "pdf" else File(original?.name ?: document.name).extension
     } catch (_: OutOfMemoryError) {
