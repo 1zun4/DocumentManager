@@ -14,8 +14,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.w3c.dom.Element
+import org.xml.sax.SAXException
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 public class Printer(public val name: String, address: String, private val client: OkHttpClient) {
     private val base = address.trimEnd('/') + "/"
 
@@ -25,7 +29,8 @@ public class Printer(public val name: String, address: String, private val clien
             val job =
                 fetch(post("ScanJobs", settings(width, height))).use { response ->
                     if (response.code != 201) throw failure(response)
-                    response.header("Location")?.toHttpUrl()?.encodedPath ?: throw failure(response)
+                    response.header("Location")?.let(response.request.url::resolve)?.encodedPath?.trimEnd('/')
+                        ?: throw failure(response)
                 }
             val next =
                 base.toHttpUrl().resolve("$job/NextDocument") ?: throw ServiceException(name, null, "Bad job address")
@@ -49,10 +54,14 @@ public class Printer(public val name: String, address: String, private val clien
         fetch(Request.Builder().url(base + "ScannerCapabilities").build()).use { response ->
             if (!response.isSuccessful) throw failure(response)
             val document =
-                DocumentBuilderFactory.newInstance()
-                    .apply { isNamespaceAware = true }
-                    .newDocumentBuilder()
-                    .parse(response.body.byteStream())
+                try {
+                    DocumentBuilderFactory.newInstance()
+                        .apply { isNamespaceAware = true }
+                        .newDocumentBuilder()
+                        .parse(response.body.byteStream())
+                } catch (e: SAXException) {
+                    throw ServiceException(name, null, "Unreadable capabilities", e)
+                }
             val caps = document.getElementsByTagNameNS(ESCL, "PlatenInputCaps").item(0) as? Element
             fun value(tag: String) =
                 caps?.getElementsByTagNameNS(ESCL, tag)?.item(0)?.textContent?.trim()?.toIntOrNull()
