@@ -34,6 +34,7 @@ import net.ccbluex.documentmanager.archive.FolderArchive
 import net.ccbluex.documentmanager.archive.Notice
 import net.ccbluex.documentmanager.archive.Outbox
 import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.archive.Stock
 import net.ccbluex.documentmanager.archive.Subfolder
 import net.ccbluex.documentmanager.lock.Lock
 import net.ccbluex.documentmanager.paperless.Paperless
@@ -96,7 +97,9 @@ class App : Application() {
 
     val reviews: Reviews by lazy { Reviews(filesDir, scope) { outbox.keys() } }
 
-    val copies: Copies by lazy { Copies(File(filesDir, "recent")) }
+    val copies: Copies by lazy { Copies(filesDir) }
+
+    val stock: Stock by lazy { Stock(this) { shelves() } }
 
     private var leftovers: List<File> = emptyList()
 
@@ -243,6 +246,7 @@ class App : Application() {
         PDFBoxResourceLoader.init(this)
         ReminderWorker.schedule(this)
         backlog.start()
+        stock.start()
         scope.launch {
             settings.updateData { settings ->
                 if (settings.libraries.isNotEmpty() || settings.folder.isBlank()) return@updateData settings

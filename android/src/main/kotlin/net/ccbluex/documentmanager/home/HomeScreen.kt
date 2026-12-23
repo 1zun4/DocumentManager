@@ -83,6 +83,9 @@ import net.ccbluex.documentmanager.library.Kind
 import net.ccbluex.documentmanager.library.KindDialog
 import net.ccbluex.documentmanager.library.Kinds
 import net.ccbluex.documentmanager.library.LibrarySwitcher
+import net.ccbluex.documentmanager.library.LocalElsewhere
+import net.ccbluex.documentmanager.library.Mark
+import net.ccbluex.documentmanager.library.Marked
 import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.lock.LocalIsClosed
@@ -156,7 +159,7 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
         val current = shelf
         when {
             current != null && reminders != null ->
-                Listing(model, reminders, current, waiting, open, Modifier.padding(padding))
+                Marked(current) { Listing(model, reminders, current, waiting, open, Modifier.padding(padding)) }
             settings?.libraries?.isEmpty() == true -> Start(model, waiting, open, Modifier.padding(padding))
         }
     }
@@ -352,10 +355,13 @@ private fun LazyListScope.overview(
                 onClick = { onOpen(document) },
                 leadingContent = { Tile(Icons.Outlined.Description) },
                 supportingContent = {
-                    Text(
-                        listOfNotNull(reminder?.note?.ifBlank { null }, reminder?.date?.let { reminded(it) })
-                            .joinToString(" · ")
-                    )
+                    Row {
+                        if (document.id in LocalElsewhere.current.documents) Mark(R.string.elsewhere)
+                        Text(
+                            listOfNotNull(reminder?.note?.ifBlank { null }, reminder?.date?.let { reminded(it) })
+                                .joinToString(" · ")
+                        )
+                    }
                 },
                 trailingContent = {
                     IconButton(onClick = { onFinish(document) }) {
@@ -468,7 +474,12 @@ fun Tile(icon: ImageVector) {
 fun ProjectItem(project: Project, icon: ImageVector, onClick: () -> Unit) {
     ListItem(
         onClick = onClick,
-        supportingContent = { Text(pluralStringResource(R.plurals.documents, project.count, project.count)) },
+        supportingContent = {
+            Row {
+                if (project.path in LocalElsewhere.current.projects) Mark(R.string.elsewhere_some)
+                Text(pluralStringResource(R.plurals.documents, project.count, project.count))
+            }
+        },
         leadingContent = { Tile(icon) },
     ) {
         Text(project.name)
@@ -496,7 +507,10 @@ fun DocumentItem(
         onLongClick = onLongClick,
         selected = selected,
         supportingContent = {
-            Text(listOfNotNull(place, correspondent, document.date.formatted()).joinToString(" · "))
+            Row {
+                if (document.id in LocalElsewhere.current.documents) Mark(R.string.elsewhere)
+                Text(listOfNotNull(place, correspondent, document.date.formatted()).joinToString(" · "))
+            }
         },
         leadingContent = { Tile(if (document.isPdf) Icons.Outlined.Description else Icons.Outlined.Image) },
         trailingContent = details.payment?.let { payment -> { Due(payment, details.isPaid, details.paidOn) } },

@@ -107,10 +107,7 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
     private fun infos(library: Library): Flow<List<WorkInfo>> =
         WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(name(library))
 
-    fun waitsFor(shelf: Shelf): Flow<Constraints?> =
-        infos(shelf.library)
-            .map { infos -> infos.firstOrNull { it.state == WorkInfo.State.ENQUEUED }?.constraints }
-            .distinctUntilChanged()
+    fun waitsFor(shelf: Shelf): Flow<Constraints?> = infos(shelf.library).waitsFor()
 
     fun unread(shelf: Shelf): Flow<Int> {
         val texts = shelf.texts ?: return flowOf(0)
@@ -149,20 +146,19 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
 
         suspend fun work(): Boolean {
             while (end.hasNotPassedNow()) {
-                val shelf = shelf(library.id)
-                val texts = shelf?.texts
-                val next = shelf?.contents?.value?.let { texts?.unread(it) }?.firstOrNull()
-                if (texts == null || next == null) return true
-                if (!read(next, texts)) return false
+                val shelf = shelf(library.id) ?: return true
+                val texts = shelf.texts ?: return true
+                val next = shelf.contents.value?.let { texts.unread(it) }?.firstOrNull() ?: return true
+                if (!read(next, texts, shelf)) return false
             }
             schedule(library, ExistingWorkPolicy.APPEND_OR_REPLACE, isCharging = true)
             return true
         }
 
-        private suspend fun read(next: Unread, texts: Texts): Boolean {
+        private suspend fun read(next: Unread, texts: Texts, shelf: Shelf): Boolean {
             val file = withContext(Dispatchers.IO) { File.createTempFile("text", null, app.cacheDir) }
             try {
-                val failure = fetch(next.document, file)
+                val failure = fetch(next.document, file, shelf)
                 if (failure != null && !isReachable()) return false
                 texts.tried(next.document)
                 if (failure != null) return failure.isAboutFile
@@ -172,10 +168,10 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
             }
         }
 
-        private suspend fun fetch(document: Document, file: File): IOException? =
+        private suspend fun fetch(document: Document, file: File, shelf: Shelf): IOException? =
             try {
                 if (document.size > app.cacheDir.usableSpace / 2) throw IOException("No room for ${document.name}")
-                archive.copy(document, file)
+                shelf.fetch(document, archive, file)
                 null
             } catch (e: IOException) {
                 e
@@ -228,6 +224,12 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
             app.pdf.recognize(file, pages, TimeSource.Monotonic.markNow() + 1.minutes, recognizer::read)
     }
 }
+
+/** @agent claude-opus-5-6 */
+fun Flow<List<WorkInfo>>.waitsFor(): Flow<Constraints?> = map { infos ->
+    infos.find { it.state == WorkInfo.State.ENQUEUED }?.constraints
+}
+    .distinctUntilChanged()
 
 /** @agent claude-opus-5-6 */
 private val IOException.isAboutFile: Boolean

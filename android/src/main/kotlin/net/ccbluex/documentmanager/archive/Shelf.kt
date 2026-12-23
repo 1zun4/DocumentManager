@@ -9,14 +9,24 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +55,10 @@ class Shelf(
     private val copies = app.copies
     private val scope = app.scope
     private val state = MutableStateFlow(contents(context, library.id))
+    private val copied = MutableStateFlow<Map<String, String>?>(null)
+    private val isKept = MutableStateFlow(library.isKept)
+    private val sorting = Mutex()
+    private val fetching = Mutex()
     private val loading = Mutex()
     private val busy = MutableStateFlow(false)
     private val failure = MutableStateFlow<Exception?>(null)
@@ -76,11 +90,31 @@ class Shelf(
 
     val renewed: StateFlow<Map<String, String>> = followers.asStateFlow()
 
+    val here: Flow<Map<String, String>> = copied.filterNotNull()
+
+    val size: Flow<Long> = here.map { copies.size(library.id) }
+
+    val changes: Flow<Unit> = combine(state, here, isKept, failure, busy) { _, _, _, _, _ -> }
+
+    val elsewhere: StateFlow<Elsewhere> =
+        changes
+            .conflate()
+            .transform {
+                emit(notHere())
+                delay(1.seconds)
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), Elsewhere())
+
     val texts: Texts? =
         if (archive is FolderArchive) Texts(File(context.filesDir, "libraries/${library.id}.texts")) else null
 
     val name: String
         get() = library.name
+
+    init {
+        scope.launch { sort() }
+    }
 
     fun document(id: String, contents: Contents? = state.value): Document? =
         contents?.document(id) ?: contents?.document(latest(id))
@@ -115,6 +149,10 @@ class Shelf(
     fun connect(library: Library, archive: Archive) {
         val old = this.archive
         this.library = library
+        if (isKept.value != library.isKept) {
+            isKept.value = library.isKept
+            scope.launch { sort() }
+        }
         if (archive === old) return
         this.archive = archive
         scope.launch(Dispatchers.IO) { old.close() }
@@ -135,7 +173,7 @@ class Shelf(
         isClosed = true
     }
 
-    suspend fun join() = loading.withLock { caching.withLock {} }
+    suspend fun join() = loading.withLock { caching.withLock { sorting.withLock {} } }
 
     suspend fun refresh() {
         if (!loading.tryLock()) return
@@ -161,7 +199,7 @@ class Shelf(
             } while (edits.get() != start)
             publish(loaded)
             failure.value = null
-            copies.follow(library.id, loaded)
+            sort(isLoaded = true)
             if (!isReached) {
                 isReached = true
                 outbox.retry { it.library == library.id && it.hold == Hold.LOGIN }
@@ -175,10 +213,56 @@ class Shelf(
         }
     }
 
-    private fun failed(used: Archive, e: Exception) {
+    private suspend fun failed(used: Archive, e: Exception) {
         if (used !== archive) return
         failure.value = e
         isReached = false
+        sort()
+    }
+
+    private suspend fun sort(isLoaded: Boolean = false) {
+        if (library.location is Location.Phone) return
+        sorting.withLock {
+            copied.value = copies.sort(library.id, state.value ?: Contents(), isKept.value, isLoaded)
+        }
+    }
+
+    private suspend fun notHere(): Elsewhere {
+        val isShown = isKept.value || failure.value != null
+        return state.value?.takeIf { isShown }?.elsewhere(here.first()) ?: Elsewhere()
+    }
+
+    suspend fun wanted(): List<Document> {
+        val here = here.first()
+        return fitting(state.value?.takeIf { isKept.value }?.due(here).orEmpty())
+    }
+
+    suspend fun isWanted(document: Document): Boolean = isKept.value && fitting(listOf(document)).isNotEmpty()
+
+    private suspend fun fitting(documents: List<Document>): List<Document> {
+        val (outdated, missing) = documents.partition { it.id in here.first() }
+        return outdated + copies.fitting(missing)
+    }
+
+    suspend fun fetch(document: Document, from: Archive, to: File) {
+        if (library.location is Location.Phone) return from.copy(document, to)
+        fetching.withLock {
+            if (isClosed) throw IOException("${library.name} is closed")
+            if (copies.copy(library.id, document, to)) return
+            from.copy(document, to)
+            if (isWanted(document)) put(document, to, isOpened = false)
+        }
+    }
+
+    private suspend fun put(document: Document, file: File, isOpened: Boolean) {
+        if (library.location is Location.Phone) return
+        val hasRemoved = sorting.withLock {
+            if (isClosed) return
+            val hasRemoved = copies.put(library.id, document, file, isOpened)
+            copied.update { it?.plus(document.id to document.stamp) }
+            hasRemoved
+        }
+        if (hasRemoved) sort()
     }
 
     suspend fun read(document: Document): ByteArray {
@@ -197,12 +281,13 @@ class Shelf(
 
     suspend fun copy(shown: Document, to: File) {
         val document = document(shown.id) ?: shown
-        if (!hand(document, to)) stored { archive.copy(document, to) }
+        if (outbox.copy(library.id, document.id, to) || copies.copy(library.id, document, to)) return
+        stored { archive.copy(document, to) }
     }
 
     suspend fun open(shown: Document, to: File): Boolean {
         val document = document(shown.id) ?: shown
-        if (hand(document, to)) return true
+        if (outbox.copy(library.id, document.id, to) || copies.open(library.id, document, to)) return true
         try {
             stored { archive.copy(document, to) }
         } catch (e: IOException) {
@@ -223,13 +308,9 @@ class Shelf(
         }
     }
 
-    private suspend fun hand(document: Document, to: File): Boolean =
-        outbox.copy(library.id, document.id, to) || copies.open(library.id, document, to)
-
     private suspend fun remember(document: Document, file: File) {
-        if (isClosed || library.location is Location.Phone) return
         try {
-            copies.put(library.id, document, file)
+            put(document, file, isOpened = true)
         } catch (_: IOException) {}
     }
 

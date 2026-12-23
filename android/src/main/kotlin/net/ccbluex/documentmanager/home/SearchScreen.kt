@@ -59,6 +59,7 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Filter
 import net.ccbluex.documentmanager.archive.Results
+import net.ccbluex.documentmanager.library.Marked
 import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.selection.SelectionBar
 import net.ccbluex.documentmanager.selection.SelectionWork
@@ -102,9 +103,11 @@ fun SearchScreen(library: String, sender: String?, open: (Screen) -> Unit, back:
             Box(Modifier.height(4.dp)) { if (model.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
             model.problem?.let { Notice(it) }
             shelf?.let { StillReading(it, unread) }
-            LazyColumn(Modifier.fillMaxSize(), state = list) {
-                results?.let {
-                    found(it, filter.year, model) { document -> open(Screen.Document(library, document.id)) }
+            Marked(shelf) {
+                LazyColumn(Modifier.fillMaxSize(), state = list) {
+                    results?.let {
+                        found(it, filter.year, model) { document -> open(Screen.Document(library, document.id)) }
+                    }
                 }
             }
         }

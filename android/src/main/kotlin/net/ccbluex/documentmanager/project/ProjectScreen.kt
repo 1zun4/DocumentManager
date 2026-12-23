@@ -47,6 +47,7 @@ import net.ccbluex.documentmanager.home.Notice
 import net.ccbluex.documentmanager.home.ProjectItem
 import net.ccbluex.documentmanager.home.Saved
 import net.ccbluex.documentmanager.home.UndoDelete
+import net.ccbluex.documentmanager.library.Marked
 import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.selection.SelectionBar
 import net.ccbluex.documentmanager.selection.SelectionWork
@@ -79,7 +80,9 @@ fun ProjectScreen(library: String, path: List<String>, open: (Screen) -> Unit, b
             }
         },
     ) { padding ->
-        ProjectList(model, library, path, open, Modifier.padding(padding))
+        Marked(shelf) {
+            ProjectList(model, library, path, open, Modifier.padding(padding))
+        }
     }
 
     if (grouping) {

@@ -45,6 +45,8 @@
     <string name="document_gone">This document was moved or deleted somewhere else.</string>
     <string name="document_elsewhere">This document isn\'t on this phone, and the library can\'t be reached right now.</string>
     <string name="document_older">The library can\'t be reached. This may not be the latest version.</string>
+    <string name="elsewhere">Not on this phone</string>
+    <string name="elsewhere_some">Not all on this phone</string>
     <string name="document_failed">This document can\'t be shown.</string>
     <string name="document_other_app">This kind of file can\'t be shown here. Open it with another app from the menu.</string>
     <string name="document_my_version">%s (my changes)</string>
@@ -218,6 +220,7 @@
     <string name="search_unread_charging">This goes on while the phone is charging.</string>
     <string name="search_unread_wifi">This goes on once the library can be reached over Wi-Fi.</string>
     <string name="search_unread_charging_wifi">This goes on over Wi-Fi while the phone is charging.</string>
+    <string name="search_unread_limited">This phone treats this Wi-Fi as limited, so nothing is loaded by itself.</string>
     <plurals name="selected">
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
@@ -342,6 +345,15 @@
     <string name="library_inbox">Scan folder</string>
     <string name="library_inbox_text">New files in this folder, for example from a printer, show up on the home screen to be sorted.</string>
     <string name="library_inbox_none">None</string>
+    <string name="stock">Keep documents on this phone</string>
+    <plurals name="stock_count">
+        <item quantity="one">On this phone: %1$,d of %2$,d document, %3$s</item>
+        <item quantity="other">On this phone: %1$,d of %2$,d documents, %3$s</item>
+    </plurals>
+    <string name="stock_full">Not all of them fit. What you open here stays.</string>
+    <string name="stock_now">Load now anyway</string>
+    <string name="stock_remove_title">Remove the documents from this phone?</string>
+    <string name="stock_remove_text">They stay in the library. Without a connection, only the ones you opened last will still open.</string>
     <string name="library_remove">Remove library</string>
     <string name="library_remove_title">Remove %s?</string>
     <string name="library_remove_text">The documents stay where they are. The app only forgets this library.</string>
