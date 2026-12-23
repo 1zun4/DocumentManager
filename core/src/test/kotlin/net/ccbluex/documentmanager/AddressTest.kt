@@ -78,6 +78,13 @@ class AddressTest {
     }
 
     @Test
+    fun `knows the places in the home network`() {
+        val home = listOf("nas", "nas.local/Documents", "192.168.1.20/Haushalt/Papiere", "https://paperless.fritz.box")
+        val elsewhere = listOf("https://cloud.example.com/dav", "http://nas.tail1234.ts.net", "203.0.113.7", "")
+        assertEquals(home, (home + elsewhere).filter(::isInHomeNetwork))
+    }
+
+    @Test
     fun `a stored password only goes where it already went or stays at home`() {
         val kept =
             listOf(

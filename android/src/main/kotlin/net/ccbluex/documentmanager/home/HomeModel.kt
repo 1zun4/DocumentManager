@@ -10,23 +10,29 @@ import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.archive.Contents
+import net.ccbluex.documentmanager.archive.Mark
 import net.ccbluex.documentmanager.archive.Pending
 import net.ccbluex.documentmanager.archive.Project
 import net.ccbluex.documentmanager.archive.Shelf
@@ -60,12 +66,22 @@ class HomeModel(private val app: App) : ViewModel() {
     val problem: StateFlow<Exception?> =
         app.shelf.flatMapLatest { it?.problem ?: flowOf(null) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val marks: Flow<List<Mark>> =
+        Mark.waiting(app)
+            .distinctUntilChanged()
+            .transformLatest { marks ->
+                if (marks.isNotEmpty()) delay(5.seconds)
+                emit(marks)
+            }
+            .onStart { emit(emptyList()) }
+
     val waiting: StateFlow<Waiting> =
-        combine(app.reviews.unfinished, app.outbox.items, app.settings.data) { reviews, documents, _ ->
+        combine(app.reviews.unfinished, app.outbox.items, marks, app.settings.data) { reviews, documents, marks, _ ->
                 Waiting(
                     reviews = reviews.filterValues { !it.isEmpty }.toList().sortedByDescending { it.second.started },
                     documents = documents,
                     libraries = app.shelves().associate { it.library.id to it.name },
+                    marks = marks,
                 )
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, Waiting())

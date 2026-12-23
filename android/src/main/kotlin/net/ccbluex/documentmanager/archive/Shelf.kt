@@ -203,6 +203,7 @@ class Shelf(
             if (!isReached) {
                 isReached = true
                 outbox.retry { it.library == library.id && it.hold == Hold.LOGIN }
+                Mark.retry(app, library)
             }
         } catch (e: IOException) {
             failed(used, e)

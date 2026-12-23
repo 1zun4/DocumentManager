@@ -31,6 +31,7 @@ import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Copies
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.FolderArchive
+import net.ccbluex.documentmanager.archive.Mark
 import net.ccbluex.documentmanager.archive.Notice
 import net.ccbluex.documentmanager.archive.Outbox
 import net.ccbluex.documentmanager.archive.Shelf
@@ -39,7 +40,6 @@ import net.ccbluex.documentmanager.archive.Subfolder
 import net.ccbluex.documentmanager.lock.Lock
 import net.ccbluex.documentmanager.paperless.Paperless
 import net.ccbluex.documentmanager.paperless.PaperlessArchive
-import net.ccbluex.documentmanager.payment.Settlement
 import net.ccbluex.documentmanager.pdf.Pdf
 import net.ccbluex.documentmanager.reader.preferences
 import net.ccbluex.documentmanager.reminder.ReminderWorker
@@ -140,7 +140,7 @@ class App : Application() {
         val documents = shelf?.contents?.value?.run { documents + absent }.orEmpty().map { it.id }.toSet()
         preferences(this).updateData { it.copy(pages = it.pages - documents) }
         forget(this, library.id)
-        Settlement.forget(this, library.id)
+        Mark.forget(this, library.id)
         outbox.forget(library.id)
         shelf?.close()
         shelf?.join()
@@ -160,7 +160,7 @@ class App : Application() {
             shelves()
             shelf.show(contents)
             outbox.retry { it.library == library.id }
-            Settlement.retry(this, library)
+            Mark.retry(this, library)
             giveBack(old)
         }
     }

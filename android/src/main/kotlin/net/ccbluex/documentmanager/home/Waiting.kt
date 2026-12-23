@@ -35,6 +35,7 @@ import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Hold
+import net.ccbluex.documentmanager.archive.Mark
 import net.ccbluex.documentmanager.archive.Pending
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.archive.isHeld
@@ -46,6 +47,7 @@ class Waiting(
     val reviews: List<Pair<String, Review>> = emptyList(),
     val documents: List<Pending> = emptyList(),
     val libraries: Map<String, String> = emptyMap(),
+    val marks: List<Mark> = emptyList(),
 ) {
     val stranded: List<Pending>
         get() = documents.filter(::isStranded)
@@ -83,8 +85,21 @@ fun LazyListScope.waiting(waiting: Waiting, shelf: Shelf?, model: HomeModel, ope
             }
         }
     }
-    if (waiting.documents.isEmpty()) return
+    if (waiting.documents.isEmpty() && waiting.marks.isEmpty()) return
     item(key = "waiting") { Header(stringResource(R.string.home_waiting)) }
+    items(waiting.marks, key = { "mark-${it.work}" }) { mark ->
+        ListItem(
+            onClick = { open(Screen.Document(mark.library, mark.document)) },
+            leadingContent = { Tile(Icons.Outlined.CloudUpload) },
+            supportingContent = {
+                val library = waiting.libraries[mark.library].takeIf { mark.library != shelf?.library?.id }
+                val texts = listOf(mark.label, R.string.home_waiting_connection).map { stringResource(it) }
+                Text((listOfNotNull(library) + texts).joinToString(" · "))
+            },
+        ) {
+            Text(mark.title)
+        }
+    }
     items(waiting.documents, key = { "pending-${it.key}" }) { document ->
         ListItem(
             onClick = { model.shown = document.key },

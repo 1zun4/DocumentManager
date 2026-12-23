@@ -6,10 +6,8 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
 import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -50,6 +48,7 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.fill
 import net.ccbluex.documentmanager.isFull
 import net.ccbluex.documentmanager.library.describe
+import net.ccbluex.documentmanager.reaching
 import net.ccbluex.documentmanager.settings.JsonSerializer
 import net.ccbluex.documentmanager.settings.Location
 
@@ -365,11 +364,9 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         val open = shelves().associate { it.library.id to it.library.location }
         val due = store.data.first().filter { !it.needsUser && it.library in open }
         if (due.isEmpty()) return
-        val isOnPhone = due.any { open[it.library] is Location.Phone }
-        val network = if (isOnPhone) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
         val request =
             OneTimeWorkRequestBuilder<OutboxWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+                .setConstraints(reaching(due.mapNotNull { open[it.library] }))
                 .setInitialDelay(10, TimeUnit.SECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()

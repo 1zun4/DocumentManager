@@ -3,10 +3,8 @@ package net.ccbluex.documentmanager.payment
 import android.content.Context
 import android.widget.Toast
 import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -19,7 +17,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -31,39 +28,42 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
+import net.ccbluex.documentmanager.archive.Mark
 import net.ccbluex.documentmanager.archive.Notice.About
 import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.reaching
 import net.ccbluex.documentmanager.reminder.dismiss
 import net.ccbluex.documentmanager.reminder.post
-import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
 
 /** @agent claude-opus-5-6 */
 @Serializable
 data class Settlement(
-    val library: String,
-    val document: String,
-    val title: String,
+    override val library: String,
+    override val document: String,
+    override val title: String,
     val day: Long?,
     val isCorrection: Boolean,
-) {
+) : Mark {
     val text: String
         get() = Json.encodeToString(serializer(), this)
 
     fun applied(stored: Details): Details =
         if (day != null && stored.isPaid && !isCorrection) stored else stored.paid(day?.let(LocalDate::ofEpochDay))
 
-    private val work: String
+    override val label: Int
+        get() = if (day == null) R.string.home_unpaid_title else R.string.payment_paid
+
+    override val work: String
         get() = "$KEY/$library/$document"
 
-    fun enqueue(context: Context, location: Location) {
-        val network = if (location is Location.Phone) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
+    override fun enqueue(context: Context, location: Location) {
         val request =
             OneTimeWorkRequestBuilder<SettlementWorker>()
                 .setInputData(workDataOf(KEY to text))
                 .addTag(KEY)
                 .addTag(text)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+                .setConstraints(reaching(listOf(location)))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
         WorkManager.getInstance(context).enqueueUniqueWork(work, ExistingWorkPolicy.REPLACE, request)
@@ -84,24 +84,8 @@ data class Settlement(
 
         fun parse(text: String): Settlement = Json.decodeFromString(serializer(), text)
 
-        suspend fun forget(context: Context, library: String) {
-            val manager = WorkManager.getInstance(context)
-            waiting(context).first().filter { it.library == library }.forEach { manager.cancelUniqueWork(it.work) }
-            manager.pruneWork()
-        }
-
-        suspend fun retry(context: Context, library: Library) =
-            waiting(context)
-                .first()
-                .filter { it.library == library.id }
-                .forEach { it.enqueue(context, library.location) }
-
         fun waiting(context: Context): Flow<List<Settlement>> =
-            WorkManager.getInstance(context).getWorkInfosByTagFlow(KEY).map { infos ->
-                infos
-                    .filterNot { it.state.isFinished }
-                    .mapNotNull { info -> info.tags.firstOrNull { it.startsWith("{") }?.let(::parse) }
-            }
+            Mark.waiting(context, KEY).map { texts -> texts.map(::parse) }
     }
 }
 
