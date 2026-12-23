@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.time.LocalDate
+import net.ccbluex.documentmanager.LocalToday
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
@@ -32,7 +32,7 @@ fun UnpaidScreen(library: String, open: (Screen) -> Unit, back: () -> Unit) {
     val app = LocalContext.current.app
     val shelf = app.shelves.collectAsStateWithLifecycle().value.firstOrNull { it.library.id == library } ?: return
     val contents by remember(shelf) { app.contents(shelf) }.collectAsStateWithLifecycle(null)
-    val due = contents?.due(LocalDate.now()).orEmpty()
+    val due = contents?.due(LocalToday.current).orEmpty()
     val older = (contents?.unpaid.orEmpty() - due.toSet()).sortedByDescending { it.date }
 
     Scaffold(
