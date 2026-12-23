@@ -13,6 +13,17 @@ public class Raster(public val width: Int, public val height: Int, public val gr
     }
 
     internal fun level(index: Int): Int = gray[index].toInt() and 0xFF
+
+    internal fun level(x: Double, y: Double): Double {
+        val left = x.coerceIn(0.0, width - 1.001)
+        val top = y.coerceIn(0.0, height - 1.001)
+        val i = top.toInt() * width + left.toInt()
+        val right = left - left.toInt()
+        val down = top - top.toInt()
+        val above = level(i) * (1 - right) + level(i + 1) * right
+        val below = level(i + width) * (1 - right) + level(i + width + 1) * right
+        return above * (1 - down) + below * down
+    }
 }
 
 /** @agent claude-opus-5-5 */
@@ -273,7 +284,7 @@ private fun bands(regions: List<Region>, start: (Region) -> Int, end: (Region) -
 }
 
 /** @agent claude-opus-5-5 */
-private fun percentile(histogram: IntArray, fraction: Double): Int {
+internal fun percentile(histogram: IntArray, fraction: Double): Int {
     val target = histogram.sum() * fraction
     var seen = 0
     return histogram.indices.firstOrNull {
@@ -386,10 +397,10 @@ private class Sheets(private val raster: Raster, mask: Mask) {
 }
 
 /** @agent claude-opus-5-5 */
-private class Blob(val box: Region, val pixels: Int)
+internal class Blob(val box: Region, val pixels: Int)
 
 /** @agent claude-opus-5-5 */
-private class Mask(val width: Int, val bits: BooleanArray) {
+internal class Mask(val width: Int, val bits: BooleanArray) {
     val height: Int = bits.size / width
 
     fun labels(): IntArray {
