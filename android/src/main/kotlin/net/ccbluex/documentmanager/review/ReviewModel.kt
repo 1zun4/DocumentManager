@@ -13,6 +13,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -302,8 +304,9 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
         }
     }
 
-    private fun skip(arrival: Arrival, name: String) = change {
-        it.copy(arrivals = it.arrivals - arrival, unread = it.unread + name)
+    private suspend fun skip(arrival: Arrival, name: String) {
+        currentCoroutineContext().ensureActive()
+        change { it.copy(arrivals = it.arrivals - arrival, unread = it.unread + name) }
     }
 
     private suspend fun unlock(file: File): Boolean {
