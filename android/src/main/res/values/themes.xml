@@ -4,6 +4,8 @@
         <item name="android:windowBackground">@color/surface</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="colorSurfaceContainerHigh">@color/scroll_thumb</item>
         <item name="colorOnSurfaceVariant">@color/scroll_arrows</item>
     </style>
