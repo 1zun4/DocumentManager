@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-23",
+  "change": "feat(search): papers about a year",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 30, "cachedInput": 10226320, "cacheWrite": 43877, "output": 20639 },
+      "usd": 2.81
+    }
+  ]
+}
