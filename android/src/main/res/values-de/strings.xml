@@ -112,6 +112,10 @@
         <item quantity="one">%d Dokument aus einer Seite ausgeschnitten</item>
         <item quantity="other">%d Dokumente getrennt, die auf einer Seite lagen</item>
     </plurals>
+    <plurals name="review_straightened">
+        <item quantity="one">%d Seite ausgeschnitten und begradigt</item>
+        <item quantity="other">%d Seiten ausgeschnitten und begradigt</item>
+    </plurals>
     <string name="review_copy">Schon gespeichert als „%1$s“ vom %2$s</string>
     <string name="review_ordered">Seiten in gedruckte Reihenfolge gebracht</string>
     <string name="review_locked_title">Dieses PDF hat ein Passwort</string>

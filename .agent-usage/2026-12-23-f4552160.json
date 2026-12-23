@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-23",
+  "change": "fix(scan): sheets on pale desks",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 134, "cachedInput": 47526423, "cacheWrite": 197460, "output": 124341 },
+      "usd": 13.57
+    }
+  ]
+}
