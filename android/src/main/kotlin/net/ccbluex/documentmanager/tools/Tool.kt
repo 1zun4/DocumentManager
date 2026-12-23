@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.ui.graphics.vector.ImageVector
 import net.ccbluex.documentmanager.R
 
@@ -40,7 +41,10 @@ enum class Group(@StringRes val title: Int) {
     EXPORT(R.string.tools_group_export),
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 enum class Tool(val group: Group?, @StringRes val title: Int, @StringRes val summary: Int, val icon: ImageVector) {
     ROTATE(Group.PAGES, R.string.tools_rotate, R.string.tools_rotate_summary, Icons.AutoMirrored.Outlined.RotateRight),
     REORDER(Group.PAGES, R.string.tools_reorder, R.string.tools_reorder_summary, Icons.Outlined.SwapHoriz),
@@ -78,6 +82,7 @@ enum class Tool(val group: Group?, @StringRes val title: Int, @StringRes val sum
         Icons.Outlined.LayersClear,
     ),
     REPAIR(Group.CONTENT, R.string.tools_repair, R.string.tools_repair_summary, Icons.Outlined.Healing),
+    BLACK_OUT(Group.SECURITY, R.string.tools_blackout, R.string.tools_blackout_summary, Icons.Outlined.VisibilityOff),
     PROTECT(Group.SECURITY, R.string.tools_protect, R.string.tools_protect_summary, Icons.Outlined.Lock),
     UNLOCK(Group.SECURITY, R.string.tools_unlock, R.string.tools_unlock_summary, Icons.Outlined.LockOpen),
     SANITIZE(Group.SECURITY, R.string.tools_sanitize, R.string.tools_sanitize_summary, Icons.Outlined.CleaningServices),
@@ -97,5 +102,6 @@ enum class Tool(val group: Group?, @StringRes val title: Int, @StringRes val sum
 
     companion object {
         val forSeveral: List<Tool> = listOf(MERGE, COMPARE, OVERVIEW)
+        val forOthers: List<Tool> = listOf(BLACK_OUT)
     }
 }

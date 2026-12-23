@@ -109,7 +109,7 @@ fun upright(picture: File, longest: Int): Bitmap =
     }
 
 /** @agent claude-opus-5-5 */
-private fun raster(bitmap: Bitmap): Raster {
+fun raster(bitmap: Bitmap): Raster {
     val pixels = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     val gray =

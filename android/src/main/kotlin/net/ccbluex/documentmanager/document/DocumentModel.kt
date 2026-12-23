@@ -1,6 +1,7 @@
 package net.ccbluex.documentmanager.document
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.App
+import net.ccbluex.documentmanager.MainActivity
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Details
@@ -202,7 +204,14 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
 
     fun share(context: Context) = attempt { shelf ->
         val document = current()
-        share(context, listOf(shelf.original(app, document) ?: shelf.local(app, document)), document.title)
+        val blackOut =
+            Intent(context, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_BLACK_OUT)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(MainActivity.EXTRA_LIBRARY, shelf.library.id)
+                .putExtra(MainActivity.EXTRA_DOCUMENT, document.id)
+        val uri = shelf.original(app, document) ?: shelf.local(app, document)
+        share(context, listOf(uri), document.title, blackOut.takeIf { isPdf })
     }
 
     fun view(context: Context) = attempt { view(context, it.local(app, current())) }

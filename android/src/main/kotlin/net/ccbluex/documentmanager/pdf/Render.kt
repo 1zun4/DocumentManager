@@ -8,6 +8,7 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.util.SizeF
 import androidx.core.graphics.createBitmap
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -55,25 +56,53 @@ suspend fun Pdf.toImages(
         }
     }
 
-/** @agent claude-opus-5-5 */
-suspend fun Pdf.darkCopy(pdf: ByteArray, onProgress: (Float) -> Unit = {}): ByteArray {
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+suspend fun Pdf.darkCopy(pdf: ByteArray, onProgress: (Float) -> Unit = {}): ByteArray =
+    redrawn(pdf, dpi = 144, onProgress) { _, page ->
+        val dark = page.bitmap.inverted()
+        page.bitmap.recycle()
+        addPicture(dark, page.size)
+        dark.recycle()
+    }
+
+/** @agent claude-opus-5-6 */
+internal class Redrawn(val bitmap: Bitmap, val size: SizeF)
+
+/** @agent claude-opus-5-6 */
+internal suspend fun Pdf.redrawn(
+    pdf: ByteArray,
+    dpi: Int,
+    onProgress: (Float) -> Unit,
+    add: suspend PDDocument.(index: Int, page: Redrawn) -> Unit,
+): ByteArray {
     val sizes = pageSizes(pdf)
     return withContext(Dispatchers.IO) {
-        PDDocument().use { document ->
+        PDDocument(storage).use { document ->
             renderer(pdf) { renderer ->
                 sizes.forEachIndexed { index, size ->
                     ensureActive()
-                    val page = renderer.bitmap(index) { it * 2 }
-                    val dark = page.inverted()
-                    page.recycle()
-                    document.addImagePage(JPEGFactory.createFromImage(document, dark, 0.85f), size.width, size.height)
-                    dark.recycle()
+                    document.add(index, Redrawn(renderer.bitmap(index) { it * dpi / 72 }, size))
                     onProgress((index + 1f) / sizes.size)
                 }
             }
-            document.bytes()
+            val file = File.createTempFile("copy", ".pdf", context.cacheDir)
+            try {
+                document.save(file)
+                file.readBytes()
+            } finally {
+                file.delete()
+            }
         }
     }
+}
+
+/** @agent claude-opus-5-6 */
+internal fun PDDocument.addPicture(picture: Bitmap, size: SizeF): PDPage {
+    val image = JPEGFactory.createFromByteArray(this, picture.encode(ImageFormat.JPEG, 85))
+    return addImagePage(image, size.width, size.height)
 }
 
 /** @agent claude-opus-5-5 */

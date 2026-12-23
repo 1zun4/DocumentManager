@@ -106,10 +106,13 @@ fun ToolPage(model: ToolsModel, frame: Frame, action: Action?, content: @Composa
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun Panel(model: ToolsModel, action: Action?, onResult: (ToolResult) -> Unit) {
-    val work = model.work
+    val work = model.work.takeUnless { it is Work.Done && it.outcome is Outcome.Recurrences } ?: Work.Idle
     if (work == Work.Idle && action == null) return
     Surface(tonalElevation = 2.dp) {
         Column(
@@ -159,7 +162,10 @@ private fun Problem(text: String, onRetry: () -> Unit) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun Finished(model: ToolsModel, outcome: Outcome, onResult: (ToolResult) -> Unit) {
     val context = LocalContext.current
@@ -200,14 +206,19 @@ private fun Finished(model: ToolsModel, outcome: Outcome, onResult: (ToolResult)
         is Outcome.Changes,
         is Outcome.Note ->
             Button(onClick = model::reset, Modifier.fillMaxWidth()) { Text(stringResource(R.string.done)) }
+        is Outcome.Recurrences -> Unit
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun DocumentChoices(model: ToolsModel, outcome: Outcome.Document, onResult: (ToolResult) -> Unit) {
-    outcome.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     val title = outcome.newTitle ?: model.title
+    if (outcome.secrets != null) Text(title, style = MaterialTheme.typography.titleSmall)
+    outcome.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     if (outcome.newTitle == null) {
         Button(
             onClick = {
@@ -226,7 +237,7 @@ private fun DocumentChoices(model: ToolsModel, outcome: Outcome.Document, onResu
         }
     } else {
         Button(
-            onClick = { onResult(ToolResult.SaveAsNew(listOf(TitledPdf(title, outcome.pdf)))) },
+            onClick = { onResult(ToolResult.SaveAsNew(listOf(TitledPdf(title, outcome.pdf, outcome.secrets)))) },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.tools_save_new))

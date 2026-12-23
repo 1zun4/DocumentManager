@@ -95,6 +95,41 @@ public fun Raster.regions(): List<Region> {
     }
 }
 
+/** @agent claude-opus-5-6 */
+public fun Raster.aroundInk(box: Region): Region {
+    val letters = letters() ?: return box
+    fun isBlank(columns: IntRange, rows: IntRange) = rows.none { y -> columns.any { letters.bits[y * width + it] } }
+    var grown = box
+    repeat(2) {
+        val rows = grown.top until grown.bottom
+        val left = (grown.left downTo 1).firstOrNull { isBlank(it - 1..it - 1, rows) } ?: grown.left
+        val right = (grown.right until width).firstOrNull { isBlank(it..it, rows) } ?: grown.right
+        val columns = left until right
+        val top = (grown.top downTo 1).firstOrNull { isBlank(columns, it - 1..it - 1) } ?: grown.top
+        val bottom = (grown.bottom until height).firstOrNull { isBlank(columns, it..it) } ?: grown.bottom
+        grown = Region(left, top, right, bottom)
+    }
+    return Region(
+        if (grown.left < box.left) grown.left - 1 else box.left,
+        if (grown.top < box.top) grown.top - 1 else box.top,
+        if (grown.right > box.right) grown.right + 1 else box.right,
+        if (grown.bottom > box.bottom) grown.bottom + 1 else box.bottom,
+    )
+}
+
+/** @agent claude-opus-5-6 */
+private fun Raster.letters(): Mask? {
+    val levels = IntArray(256)
+    for (i in gray.indices) levels[level(i)]++
+    val paper = levels.indices.maxBy { levels[it] }
+    val distances = IntArray(256)
+    levels.forEachIndexed { level, count -> distances[abs(level - paper)] += count }
+    val contrast = percentile(distances, 0.999)
+    if (contrast < 32) return null
+    val ink = Mask(width, BooleanArray(gray.size) { abs(level(it) - paper) * 4 > contrast })
+    return ink.withoutLines(height * 3).transposed().withoutLines(height * 9 / 10).transposed()
+}
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
@@ -447,7 +482,20 @@ private class Mask(val width: Int, val bits: BooleanArray) {
         }
     }
 
-    private fun transposed(): Mask = Mask(height, BooleanArray(bits.size) { bits[it % height * width + it / height] })
+    fun withoutLines(length: Int): Mask {
+        val kept = bits.copyOf()
+        for (row in 0 until height) {
+            var start = row * width
+            for (i in start..start + width) {
+                if (i < (row + 1) * width && bits[i]) continue
+                if (i - start > length) kept.fill(false, start, i)
+                start = i + 1
+            }
+        }
+        return Mask(width, kept)
+    }
+
+    fun transposed(): Mask = Mask(height, BooleanArray(bits.size) { bits[it % height * width + it / height] })
 
     fun pitch(): Int? {
         val columns = transposed()

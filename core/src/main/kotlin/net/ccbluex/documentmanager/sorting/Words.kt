@@ -5,6 +5,7 @@ import net.ccbluex.documentmanager.archive.Details
 
 private val marks = Regex("""\p{M}+""")
 private val gaps = Regex("""[^\p{L}\p{N}]+""")
+private val umlaut = Regex("""([aou])e""")
 
 /** @agent claude-opus-5-6 */
 internal fun plain(text: String): String =
@@ -25,6 +26,25 @@ internal fun isAlike(first: String, second: String): Boolean {
     } else {
         short.regionMatches(start, long, start + 1, rest)
     }
+}
+
+/** @agent claude-opus-5-6 */
+internal fun isSameName(first: String, second: String): Boolean =
+    isAlike(first, second) || spelled(first) == spelled(second)
+
+/** @agent claude-opus-5-6 */
+private fun spelled(name: String): String = name.replace(umlaut, "$1").removeSuffix("s")
+
+/** @agent claude-opus-5-6 */
+internal fun typos(first: String, second: String): Int {
+    var row = List(second.length + 1) { it }
+    first.forEachIndexed { at, letter ->
+        row =
+            second.foldIndexed(listOf(at + 1)) { to, next, other ->
+                next + minOf(row[to] + if (letter == other) 0 else 1, row[to + 1] + 1, next[to] + 1)
+            }
+    }
+    return row.last()
 }
 
 /** @agent claude-opus-5-6 */

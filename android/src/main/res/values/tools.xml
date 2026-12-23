@@ -39,6 +39,8 @@
     <string name="tools_remove_comments_summary">Take out highlights, notes and comments</string>
     <string name="tools_repair">Repair</string>
     <string name="tools_repair_summary">Rebuild a file that other apps can\'t open</string>
+    <string name="tools_blackout">Black out</string>
+    <string name="tools_blackout_summary">Cover what others don\'t need to see and share a copy</string>
     <string name="tools_protect">Add password</string>
     <string name="tools_protect_summary">Only people with the password can open it</string>
     <string name="tools_change_password">Change password</string>
@@ -131,6 +133,7 @@
     <string name="tools_title_dark">%s (dark)</string>
     <string name="tools_title_overview">%s (overview)</string>
     <string name="tools_title_combined">%s (combined)</string>
+    <string name="tools_title_blackout">%s (blacked out)</string>
 
     <string name="tools_crop_all">All pages</string>
     <string name="tools_crop_one">This page only</string>
@@ -176,6 +179,23 @@
     <string name="tools_flatten_action">Lock in</string>
     <string name="tools_remove_comments_hint">Links and form fields stay.</string>
     <string name="tools_repair_action">Repair</string>
+
+    <string name="tools_blackout_hint">Drag over what others shouldn\'t see. Tap a box to remove it. Zoom with two fingers.</string>
+    <string name="tools_blackout_again">Also in other places</string>
+    <string name="tools_blackout_again_text">These words can still be read somewhere else in the document.</string>
+    <plurals name="tools_blackout_pages">
+        <item quantity="one">Page %s</item>
+        <item quantity="other">Pages %s</item>
+    </plurals>
+    <string name="tools_blackout_too">Black out too</string>
+    <string name="tools_blackout_leave">Leave them</string>
+    <string name="tools_blackout_discard">Throw away this copy?</string>
+    <string name="tools_blackout_done">The copy contains only what you can see. The original stays as it is.</string>
+    <string name="tools_copy_open">The copy opens without a password.</string>
+    <plurals name="tools_blackout_boxes">
+        <item quantity="one">Page %1$d, %2$d black box</item>
+        <item quantity="other">Page %1$d, %2$d black boxes</item>
+    </plurals>
 
     <string name="tools_sanitize_details">Title, author and the app that made it</string>
     <string name="tools_sanitize_attachments">Attached files</string>

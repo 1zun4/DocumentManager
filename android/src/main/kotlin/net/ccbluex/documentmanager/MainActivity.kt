@@ -41,6 +41,7 @@ import net.ccbluex.documentmanager.home.TrashScreen
 import net.ccbluex.documentmanager.home.UnpaidScreen
 import net.ccbluex.documentmanager.library.AddLibraryScreen
 import net.ccbluex.documentmanager.library.EditLibraryScreen
+import net.ccbluex.documentmanager.lock.LocalIsClosed
 import net.ccbluex.documentmanager.lock.Lockable
 import net.ccbluex.documentmanager.project.ProjectScreen
 import net.ccbluex.documentmanager.review.Arrival
@@ -49,6 +50,7 @@ import net.ccbluex.documentmanager.review.ReviewScreen
 import net.ccbluex.documentmanager.settings.SettingsScreen
 import net.ccbluex.documentmanager.theme.Theme
 import net.ccbluex.documentmanager.tools.PdfTools
+import net.ccbluex.documentmanager.tools.Tool
 
 /**
  * @agent claude-opus-5-5
@@ -72,7 +74,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             Theme {
-                Lockable(app.lock) { isClosed -> Navigation(requests, isClosed) }
+                Lockable(app.lock) { Navigation(requests) }
             }
         }
     }
@@ -91,6 +93,8 @@ class MainActivity : ComponentActivity() {
         val library = intent.getStringExtra(EXTRA_LIBRARY)
         val document = intent.getStringExtra(EXTRA_DOCUMENT)
         when {
+            library != null && document != null && intent.action == ACTION_BLACK_OUT ->
+                requests.screen.value = Screen.Tools(library, listOf(document), Tool.BLACK_OUT)
             library != null && document != null -> requests.screen.value = Screen.Document(library, document)
             library != null -> requests.screen.value = Screen.Unpaid(library)
             intent.action == ACTION_SCAN -> {
@@ -151,6 +155,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ACTION_SCAN: String = "net.ccbluex.documentmanager.SCAN"
+        const val ACTION_BLACK_OUT: String = "net.ccbluex.documentmanager.BLACK_OUT"
         const val EXTRA_LIBRARY: String = "library"
         const val EXTRA_DOCUMENT: String = "document"
     }
@@ -167,7 +172,8 @@ class Requests : ViewModel() {
  * @agent claude-opus-5-6
  */
 @Composable
-private fun Navigation(requests: Requests, isClosed: Boolean) {
+private fun Navigation(requests: Requests) {
+    val isClosed = LocalIsClosed.current
     val backStack = rememberNavBackStack(Screen.Home)
     val request by requests.screen.collectAsStateWithLifecycle()
     LaunchedEffect(request, isClosed) {
@@ -210,7 +216,7 @@ private fun Navigation(requests: Requests, isClosed: Boolean) {
                 }
                 entry<Screen.Edit> { EditScreen(it.library, it.id, back = backStack::back) }
                 entry<Screen.Review> { ReviewScreen(it.id, open = backStack::open, done = backStack::back) }
-                entry<Screen.Tools> { PdfTools(it.library, it.ids, back = backStack::back) }
+                entry<Screen.Tools> { PdfTools(it.library, it.ids, it.start, back = backStack::back) }
             },
     )
 }

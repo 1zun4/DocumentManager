@@ -69,14 +69,20 @@ class ToolDocuments(app: App, library: String, private val ids: List<String>) : 
     }
 
     private suspend fun save(shelf: Shelf, source: Document, made: TitledPdf) {
-        val details =
-            Details(
-                title = made.title,
-                created = source.details.created,
-                correspondent = source.details.correspondent,
-                type = source.details.type,
-            )
-        val pending = Pending(UUID.randomUUID().toString(), shelf.library.id, source.project, details)
+        val pending =
+            Pending(UUID.randomUUID().toString(), shelf.library.id, source.project, made.details(source.details))
         app.outbox.add(pending) { it.writeBytes(made.pdf) }
     }
+}
+
+/** @agent claude-opus-5-6 */
+internal fun TitledPdf.details(source: Details): Details {
+    val details =
+        Details(
+            title = title,
+            created = source.created,
+            correspondent = source.correspondent,
+            type = source.type,
+        )
+    return secrets?.without(details) ?: details
 }

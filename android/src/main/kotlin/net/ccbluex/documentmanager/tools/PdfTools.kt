@@ -17,7 +17,7 @@ import net.ccbluex.documentmanager.app
  * @agent claude-opus-5-6
  */
 @Composable
-fun PdfTools(library: String, ids: List<String>, back: () -> Unit) {
+fun PdfTools(library: String, ids: List<String>, start: Tool?, back: () -> Unit) {
     val context = LocalContext.current
     val app = context.app
     val model = viewModel { ToolDocuments(app, library, ids) }
@@ -34,7 +34,7 @@ fun PdfTools(library: String, ids: List<String>, back: () -> Unit) {
     when {
         pdfs == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         pdfs.isEmpty() -> LaunchedEffect(Unit) { back() }
-        pdfs.size == 1 -> ToolsScreen(pdfs.single().pdf, pdfs.single().title, ::handle, back)
+        pdfs.size == 1 -> ToolsScreen(pdfs.single().pdf, pdfs.single().title, ::handle, back, start)
         else -> CombineScreen(pdfs, ::handle, back)
     }
 }
