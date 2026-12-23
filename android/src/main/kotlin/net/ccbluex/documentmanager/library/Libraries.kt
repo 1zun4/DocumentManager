@@ -1,6 +1,7 @@
 package net.ccbluex.documentmanager.library
 
 import android.net.Uri
+import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -45,14 +48,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.home.hint
 import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
 
@@ -210,6 +216,7 @@ fun EditLibraryScreen(id: String, open: (Screen) -> Unit, back: () -> Unit) {
                     }
                 }
             }
+            shelf?.takeIf { library.location !is Location.Phone }?.let { KeepSwitch(it, library.isKept) }
             Button(onClick = { removing = true }) { Text(stringResource(R.string.library_remove)) }
         }
     }
@@ -235,4 +242,60 @@ fun EditLibraryScreen(id: String, open: (Screen) -> Unit, back: () -> Unit) {
             dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun KeepSwitch(shelf: Shelf, isKept: Boolean) {
+    val app = LocalContext.current.app
+    val documents = shelf.contents.collectAsStateWithLifecycle().value?.documents.orEmpty()
+    val here by shelf.here.collectAsStateWithLifecycle(emptyMap())
+    val size by shelf.size.collectAsStateWithLifecycle(0)
+    val count = remember(documents, here) { documents.count { it.id in here } }
+    val hint = if (isKept && count < documents.size) hintFor(shelf) else null
+    var isLeaving by remember { mutableStateOf(false) }
+    fun keep(isKept: Boolean) {
+        isLeaving = false
+        app.scope.launch { app.change(shelf.library.id) { it.copy(isKept = isKept) } }
+    }
+    Row(
+        Modifier.fillMaxWidth().toggleable(isKept, role = Role.Switch) { isOn ->
+            if (isOn || count == 0) keep(isOn) else isLeaving = true
+        },
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val space = Formatter.formatShortFileSize(app, size)
+            val state = pluralStringResource(R.plurals.stock_count, documents.size, count, documents.size, space)
+            Text(stringResource(R.string.stock), style = MaterialTheme.typography.titleSmall)
+            listOfNotNull(state, hint?.let { stringResource(it) }).forEach {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Switch(isKept, onCheckedChange = null)
+    }
+    if (!isLeaving) return
+    AlertDialog(
+        onDismissRequest = { isLeaving = false },
+        title = { Text(stringResource(R.string.stock_remove_title)) },
+        text = { Text(stringResource(R.string.stock_remove_text)) },
+        confirmButton = { TextButton(onClick = { keep(false) }) { Text(stringResource(R.string.remove)) } },
+        dismissButton = { TextButton(onClick = { isLeaving = false }) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun hintFor(shelf: Shelf): Int? {
+    val app = LocalContext.current.app
+    val missing by remember(shelf) { app.stock.waitsFor(shelf) }.collectAsStateWithLifecycle(null)
+    val isFull by
+        remember(shelf) { shelf.changes.map { shelf.problem.value == null && shelf.wanted().isEmpty() } }
+            .collectAsStateWithLifecycle(false)
+    return missing?.hint ?: R.string.stock_full.takeIf { isFull }
 }

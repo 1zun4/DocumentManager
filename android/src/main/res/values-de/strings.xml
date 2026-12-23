@@ -42,6 +42,8 @@
     <string name="document_gone">Dieses Dokument wurde woanders verschoben oder gelöscht.</string>
     <string name="document_elsewhere">Dieses Dokument ist nicht auf diesem Handy, und die Ablage ist gerade nicht erreichbar.</string>
     <string name="document_older">Die Ablage ist nicht erreichbar. Vielleicht ist das nicht die neueste Version.</string>
+    <string name="elsewhere">Nicht auf diesem Handy</string>
+    <string name="elsewhere_some">Nicht alles auf diesem Handy</string>
     <string name="document_failed">Dieses Dokument lässt sich nicht anzeigen.</string>
     <string name="document_other_app">Diese Art von Datei lässt sich hier nicht anzeigen. Öffne sie über das Menü mit einer anderen App.</string>
     <string name="document_my_version">%s (meine Änderungen)</string>
@@ -339,6 +341,14 @@
     <string name="library_inbox">Scan-Ordner</string>
     <string name="library_inbox_text">Neue Dateien in diesem Ordner, zum Beispiel vom Drucker, erscheinen auf der Startseite zum Einsortieren.</string>
     <string name="library_inbox_none">Keiner</string>
+    <string name="stock">Dokumente auf diesem Handy behalten</string>
+    <plurals name="stock_count">
+        <item quantity="one">Auf diesem Handy: %1$,d von %2$,d Dokument, %3$s</item>
+        <item quantity="other">Auf diesem Handy: %1$,d von %2$,d Dokumenten, %3$s</item>
+    </plurals>
+    <string name="stock_full">Es passen nicht alle. Was du hier öffnest, bleibt da.</string>
+    <string name="stock_remove_title">Dokumente von diesem Handy entfernen?</string>
+    <string name="stock_remove_text">Sie bleiben in der Ablage. Ohne Verbindung öffnen sich dann nur noch die, die du zuletzt geöffnet hast.</string>
     <string name="library_remove">Ablage entfernen</string>
     <string name="library_remove_title">%s entfernen?</string>
     <string name="library_remove_text">Die Dokumente bleiben, wo sie sind. Nur die App vergisst diese Ablage.</string>

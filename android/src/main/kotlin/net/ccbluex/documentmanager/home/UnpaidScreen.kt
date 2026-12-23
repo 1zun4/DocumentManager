@@ -23,6 +23,7 @@ import net.ccbluex.documentmanager.LocalToday
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.library.Marked
 import net.ccbluex.documentmanager.payment.contents
 
 /** @agent claude-opus-5-6 */
@@ -47,15 +48,17 @@ fun UnpaidScreen(library: String, open: (Screen) -> Unit, back: () -> Unit) {
             )
         }
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            if (contents?.unpaid?.isEmpty() == true) item { Notice(stringResource(R.string.home_unpaid_none)) }
-            if (due.isNotEmpty()) item { ToPay(due) }
-            items(due, key = { it.id }) { document ->
-                DocumentItem(document, showPlace = true) { open(Screen.Document(library, document.id)) }
-            }
-            if (older.isNotEmpty()) item { Header(stringResource(R.string.home_unpaid_older)) }
-            items(older, key = { it.id }) { document ->
-                DocumentItem(document, showPlace = true) { open(Screen.Document(library, document.id)) }
+        Marked(shelf) {
+            LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+                if (contents?.unpaid?.isEmpty() == true) item { Notice(stringResource(R.string.home_unpaid_none)) }
+                if (due.isNotEmpty()) item { ToPay(due) }
+                items(due, key = { it.id }) { document ->
+                    DocumentItem(document, showPlace = true) { open(Screen.Document(library, document.id)) }
+                }
+                if (older.isNotEmpty()) item { Header(stringResource(R.string.home_unpaid_older)) }
+                items(older, key = { it.id }) { document ->
+                    DocumentItem(document, showPlace = true) { open(Screen.Document(library, document.id)) }
+                }
             }
         }
     }

@@ -44,8 +44,18 @@ data class Settings(
         get() = libraries.firstOrNull { it.id == current } ?: libraries.firstOrNull()
 }
 
-/** @agent claude-opus-5-5 */
-@Serializable data class Library(val id: String, val name: String, val location: Location, val inbox: String = "")
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+@Serializable
+data class Library(
+    val id: String,
+    val name: String,
+    val location: Location,
+    val inbox: String = "",
+    val isKept: Boolean = true,
+)
 
 /** @agent claude-opus-5-5 */
 @Serializable
