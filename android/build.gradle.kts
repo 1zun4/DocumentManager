@@ -9,8 +9,8 @@ android {
     namespace = "net.ccbluex.documentmanager"
     defaultConfig {
         applicationId = "net.ccbluex.documentmanager"
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
