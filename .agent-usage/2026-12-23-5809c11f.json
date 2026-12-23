@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-23",
+  "change": "feat(review): pages in full size",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 110, "cachedInput": 44022510, "cacheWrite": 156217, "output": 61881 },
+      "usd": 11.29
+    }
+  ]
+}
