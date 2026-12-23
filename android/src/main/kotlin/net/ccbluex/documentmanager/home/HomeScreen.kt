@@ -85,7 +85,9 @@ import net.ccbluex.documentmanager.library.Kinds
 import net.ccbluex.documentmanager.library.LibrarySwitcher
 import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.library.describe
+import net.ccbluex.documentmanager.lock.LocalIsClosed
 import net.ccbluex.documentmanager.payment.Payment
+import net.ccbluex.documentmanager.reminder.AskForNotifications
 import net.ccbluex.documentmanager.reminder.ReminderModel
 import net.ccbluex.documentmanager.review.Arrival
 import net.ccbluex.documentmanager.review.Review
@@ -202,6 +204,7 @@ private fun Listing(
     val problem by model.problem.collectAsStateWithLifecycle()
     val today = LocalToday.current
     val library = shelf.library.id
+    AskForNotifications(contents?.let { it.unpaid + it.reminders }.orEmpty().isNotEmpty() && !LocalIsClosed.current)
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = model::refresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
             item(key = "top") { Spacer(Modifier.height(1.dp)) }
