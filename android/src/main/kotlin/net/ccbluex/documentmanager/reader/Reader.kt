@@ -15,7 +15,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,7 +81,7 @@ fun Reader(
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(version) { state.open(version, copy, onEdited) }
-    val dark = state.darkPages ?: isSystemInDarkTheme()
+    val dark = state.darkPages == true
     val problem = state.problem
     Box(modifier) {
         when {

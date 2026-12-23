@@ -1,6 +1,5 @@
 package net.ccbluex.documentmanager.reader
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -65,7 +64,7 @@ fun ReaderMenuItems(state: ReaderState, onDismiss: () -> Unit) {
 internal fun ReadingOptions(state: ReaderState, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val isReady = state.document != null
-    val isDark = state.darkPages ?: isSystemInDarkTheme()
+    val isDark = state.darkPages == true
     Entry(R.string.reader_go_to_page, Icons.Outlined.Numbers, onDismiss, isEnabled = isReady) {
         state.sheet = Sheet.GoTo
     }
