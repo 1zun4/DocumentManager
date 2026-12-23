@@ -113,6 +113,10 @@
         <item quantity="one">Cut %d document out of a page</item>
         <item quantity="other">Cut apart %d documents that shared a page</item>
     </plurals>
+    <plurals name="review_straightened">
+        <item quantity="one">Cut out and straightened %d page</item>
+        <item quantity="other">Cut out and straightened %d pages</item>
+    </plurals>
     <string name="review_copy">Already saved as “%1$s” from %2$s</string>
     <string name="review_ordered">Pages put in printed order</string>
     <string name="review_locked_title">This PDF has a password</string>

@@ -89,7 +89,10 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
         get() = review.repeats
 
     val cuts: List<Cut>
-        get() = review.cuts
+        get() = review.cuts.filter { it.parts.size > 1 }
+
+    val straightened: List<Cut>
+        get() = review.cuts - cuts
 
     val unread: List<String>
         get() = review.unread
@@ -217,7 +220,7 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
         val isPdf = !here.isPage && isPdf(file(here.file))
         val isLoose = here.document.isNotEmpty() || !isPdf
         val pages = if (here.isPage) listOf(here.file) else pages(here) ?: return
-        val parts = pages.map { if (isLoose && !here.isPage) split(file(it)).map(::name) else listOf(it) }
+        val parts = pages.map { if (isLoose && !here.isPage) split(file(it), isPdf).map(::name) else listOf(it) }
         val added = parts.flatten()
         val origins =
             when {
@@ -234,7 +237,12 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
                 origins =
                     review.origins +
                         origins.withIndex().mapNotNull { (index, origin) -> origin?.let { offset + index to it } },
-                cuts = review.cuts + pages.zip(parts).filter { it.second.size > 1 }.map { Cut(it.first, it.second) },
+                cuts =
+                    review.cuts +
+                        pages
+                            .zip(parts)
+                            .filter { (page, parts) -> parts != listOf(page) }
+                            .map { Cut(it.first, it.second) },
                 items = review.items + listOfNotNull(here.item?.copy(pages = added.indices.map { offset + it })),
                 sorted = if (here.item == null) review.sorted else offset + added.size,
             )
@@ -387,8 +395,8 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
         val parts = cuts.flatMap { it.parts }.toSet()
         change { review ->
             review.copy(
-                arrivals = review.arrivals + review.cuts.map { Arrival(it.original, isPage = true) },
-                cuts = emptyList(),
+                arrivals = review.arrivals + cuts.map { Arrival(it.original, isPage = true) },
+                cuts = straightened,
                 items =
                     review.items
                         .map { item -> item.copy(pages = item.pages.filterNot { review.files[it] in parts }) }
@@ -396,6 +404,16 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
             )
         }
         retry()
+    }
+
+    fun unstraighten() = work {
+        val photos = straightened.associate { it.parts.single() to it.original }
+        val kept = review.files.takeWhile { it !in photos }.size
+        change { review -> review.copy(files = review.files.map { photos[it] ?: it }, cuts = cuts) }
+        recognized = recognized.take(kept)
+        readings = readings.take(kept)
+        prints = prints.take(kept)
+        take()
     }
 
     fun copyOf(item: Item): Document? {

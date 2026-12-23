@@ -4,13 +4,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.createBitmap
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -65,25 +69,35 @@ private fun renderer(descriptor: ParcelFileDescriptor): PdfRenderer =
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
-suspend fun split(picture: File): List<File> =
+suspend fun split(picture: File, isStraight: Boolean): List<File> =
     withContext(Dispatchers.Default) {
-        val small = sample(picture.path, 1000) ?: return@withContext listOf(picture)
-        val regions = raster(small).regions()
+        val small = upright(picture, 1000)
+        val sheets = photo(small).sheets(isStraight)
         val width = small.width
         small.recycle()
-        if (regions.size < 2) return@withContext listOf(picture)
-        val full = BitmapFactory.decodeFile(picture.path) ?: return@withContext listOf(picture)
-        val scale = full.width.toFloat() / width
-        regions
-            .map { region ->
-                val left = (region.left * scale).toInt().coerceIn(0, full.width - 1)
-                val top = (region.top * scale).toInt().coerceIn(0, full.height - 1)
-                val right = (region.right * scale).toInt().coerceIn(left + 1, full.width)
-                val bottom = (region.bottom * scale).toInt().coerceIn(top + 1, full.height)
-                jpeg(Bitmap.createBitmap(full, left, top, right - left, bottom - top), picture.parentFile)
-            }
-            .also { full.recycle() }
+        if (sheets.isEmpty()) return@withContext listOf(picture)
+        try {
+            val full = BitmapFactory.decodeFile(picture.path) ?: return@withContext listOf(picture)
+            sheets
+                .map { sheet -> jpeg(cut(full, sheet, full.width.toFloat() / width), picture.parentFile) }
+                .also { full.recycle() }
+        } catch (_: OutOfMemoryError) {
+            listOf(picture)
+        }
     }
+
+/** @agent claude-opus-5-6 */
+private fun cut(picture: Bitmap, sheet: Sheet, scale: Float): Bitmap {
+    val width = (sheet.width * scale).roundToInt()
+    val height = (sheet.height * scale).roundToInt()
+    val corners = sheet.corners.flatMap { listOf(it.x.toFloat() * scale, it.y.toFloat() * scale) }.toFloatArray()
+    val (right, bottom) = width.toFloat() to height.toFloat()
+    val straight = Matrix()
+    straight.setPolyToPoly(corners, 0, floatArrayOf(0f, 0f, right, 0f, right, bottom, 0f, bottom), 0, 4)
+    return createBitmap(width, height).applyCanvas {
+        drawBitmap(picture, straight, Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+}
 
 /** @agent claude-opus-5-5 */
 fun fingerprint(path: String): Long? =
@@ -108,16 +122,17 @@ fun upright(picture: File, longest: Int): Bitmap =
         if (scale < 1) decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
     }
 
-/** @agent claude-opus-5-5 */
-fun raster(bitmap: Bitmap): Raster {
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+fun raster(bitmap: Bitmap): Raster = photo(bitmap).gray
+
+/** @agent claude-opus-5-6 */
+private fun photo(bitmap: Bitmap): Photo {
     val pixels = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-    val gray =
-        ByteArray(pixels.size) { i ->
-            val pixel = pixels[i]
-            ((Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000).toByte()
-        }
-    return Raster(bitmap.width, bitmap.height, gray)
+    return Photo(bitmap.width, bitmap.height, pixels)
 }
 
 /** @agent claude-opus-5-5 */

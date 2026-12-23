@@ -223,12 +223,7 @@ private fun LazyListScope.notices(model: ReviewModel) {
             Note(pluralStringResource(R.plurals.review_repeats, count, count), R.string.undo, model::keepRepeats)
         }
     }
-    if (model.cuts.isNotEmpty()) {
-        item {
-            val count = model.cuts.sumOf { it.parts.size }
-            Note(pluralStringResource(R.plurals.review_cut, count, count), R.string.undo, model::uncut)
-        }
-    }
+    cuts(model)
     if (model.isGuess) {
         item {
             if (model.isSplit) {
@@ -237,6 +232,25 @@ private fun LazyListScope.notices(model: ReviewModel) {
             } else {
                 Note(stringResource(R.string.review_merged), R.string.review_split_again, model::split)
             }
+        }
+    }
+}
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+private fun LazyListScope.cuts(model: ReviewModel) {
+    if (model.straightened.isNotEmpty()) {
+        item {
+            val count = model.straightened.size
+            Note(pluralStringResource(R.plurals.review_straightened, count, count), R.string.undo, model::unstraighten)
+        }
+    }
+    if (model.cuts.isNotEmpty()) {
+        item {
+            val count = model.cuts.sumOf { it.parts.size }
+            Note(pluralStringResource(R.plurals.review_cut, count, count), R.string.undo, model::uncut)
         }
     }
 }

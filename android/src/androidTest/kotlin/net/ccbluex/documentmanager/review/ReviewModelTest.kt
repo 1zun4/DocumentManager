@@ -1,9 +1,11 @@
 package net.ccbluex.documentmanager.review
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -63,6 +65,24 @@ class ReviewModelTest {
         return file
     }
 
+    private fun photo(text: String): File {
+        val table = createBitmap(1500, 2000)
+        val canvas = Canvas(table)
+        canvas.drawColor(Color.rgb(90, 70, 55))
+        canvas.rotate(8f, 750f, 1000f)
+        val letter = BitmapFactory.decodeFile(letter(text).path)
+        canvas.drawBitmap(letter, null, RectF(225f, 257f, 1275f, 1742f), Paint(Paint.FILTER_BITMAP_FLAG))
+        val file = File(scratch, "${UUID.randomUUID()}.jpg")
+        file.outputStream().use { table.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        return file
+    }
+
+    private fun size(picture: File): Pair<Int, Int> {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(picture.path, bounds)
+        return bounds.outWidth to bounds.outHeight
+    }
+
     private fun started(vararg arrivals: Arrival): String =
         app.reviews.start(Review(arrivals = arrivals.toList())).also { ids += it }
 
@@ -80,6 +100,27 @@ class ReviewModelTest {
             delay(100)
             while (model.stage != Stage.READY) delay(50)
         }
+
+    @Test
+    fun straightensPhotosAndPutsThemBack() = runBlocking {
+        val model = opened(started(Arrival(photo("Strom").path), Arrival(photo("Gas").path, isPage = true)))
+        ready(model)
+        withContext(Dispatchers.Main) {
+            model.merge()
+            model.update(0) { it.copy(title = "Mein Strom") }
+        }
+        assertEquals(1, model.straightened.size)
+        val (width, height) = size(model.file(0))
+        assertTrue(width in 1040..1070 && height in 1475..1505, "$width x $height")
+        assertEquals(1500 to 2000, size(model.file(1)))
+
+        withContext(Dispatchers.Main) { model.unstraighten() }
+        ready(model)
+        assertEquals(1500 to 2000, size(model.file(0)))
+        assertTrue(model.straightened.isEmpty())
+        assertEquals("Mein Strom", model.items.single().title)
+        assertEquals(listOf(0, 1), model.items.single().pages)
+    }
 
     @Test
     fun goesOnWhereItWasLeft() = runBlocking {
