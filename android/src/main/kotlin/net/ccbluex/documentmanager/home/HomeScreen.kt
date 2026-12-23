@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
@@ -81,8 +82,10 @@ import net.ccbluex.documentmanager.library.Kind
 import net.ccbluex.documentmanager.library.KindDialog
 import net.ccbluex.documentmanager.library.Kinds
 import net.ccbluex.documentmanager.library.LibrarySwitcher
+import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.payment.Payment
+import net.ccbluex.documentmanager.reminder.ReminderModel
 import net.ccbluex.documentmanager.review.Arrival
 import net.ccbluex.documentmanager.review.Review
 import net.ccbluex.documentmanager.scan.ScanSource
@@ -105,7 +108,9 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
     val review = { arrivals: List<Arrival> ->
         open(Screen.Review(app.reviews.start(Review(shelf?.library?.id.orEmpty(), arrivals = arrivals))))
     }
+    val reminders = shelf?.library?.id?.let { viewModel(key = "reminders-$it") { ReminderModel(app, it) } }
     shelf?.let { UndoDelete(it, snackbar) }
+    reminders?.let { Messages(it, snackbar) }
     Saved(snackbar, open)
 
     Scaffold(
@@ -147,7 +152,8 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
     ) { padding ->
         val current = shelf
         when {
-            current != null -> Listing(model, current, waiting, open, Modifier.padding(padding))
+            current != null && reminders != null ->
+                Listing(model, reminders, current, waiting, open, Modifier.padding(padding))
             settings?.libraries?.isEmpty() == true -> Start(model, waiting, open, Modifier.padding(padding))
         }
     }
@@ -183,6 +189,7 @@ private fun Start(model: HomeModel, waiting: Waiting, open: (Screen) -> Unit, mo
 @Composable
 private fun Listing(
     model: HomeModel,
+    reminders: ReminderModel,
     shelf: Shelf,
     waiting: Waiting,
     open: (Screen) -> Unit,
@@ -209,7 +216,7 @@ private fun Listing(
                     open(Screen.Review(app.reviews.start(Review(library, arrivals = arrivals))))
                 }
                 val shown =
-                    overview(loaded, onUnpaid = { open(Screen.Unpaid(library)) }) {
+                    overview(loaded, onUnpaid = { open(Screen.Unpaid(library)) }, onFinish = reminders::finish) {
                         open(Screen.Document(library, it.id))
                     }
                 projects(loaded, shelf.library.inbox) { open(Screen.Project(library, it.path)) }
@@ -311,6 +318,7 @@ fun ActionCard(icon: ImageVector, title: String, text: String? = null, action: S
 private fun LazyListScope.overview(
     contents: Contents,
     onUnpaid: () -> Unit,
+    onFinish: (Document) -> Unit,
     onOpen: (Document) -> Unit,
 ): Set<Document> {
     val today = LocalDate.now()
@@ -340,9 +348,14 @@ private fun LazyListScope.overview(
                 leadingContent = { Tile(Icons.Outlined.Description) },
                 supportingContent = {
                     Text(
-                        listOfNotNull(reminder?.note?.ifBlank { null }, reminder?.date?.let { relative(it) })
+                        listOfNotNull(reminder?.note?.ifBlank { null }, reminder?.date?.let { reminded(it) })
                             .joinToString(" · ")
                     )
+                },
+                trailingContent = {
+                    IconButton(onClick = { onFinish(document) }) {
+                        Icon(Icons.Outlined.Check, stringResource(R.string.reminder_finish))
+                    }
                 },
             ) {
                 Text(document.title)
@@ -547,6 +560,14 @@ fun relative(date: LocalDate): String {
         days < 7 -> pluralStringResource(R.plurals.date_days, days, days)
         else -> date.formatted()
     }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+fun reminded(date: LocalDate): String {
+    val day = relative(date)
+    val text = if (day == date.formatted()) day else day.replaceFirstChar { it.lowercase() }
+    return stringResource(R.string.reminder_on, text)
 }
 
 /** @agent claude-opus-5-5 */

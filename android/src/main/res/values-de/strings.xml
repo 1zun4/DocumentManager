@@ -381,6 +381,9 @@
     <string name="reminder_date">Datum</string>
     <string name="reminder_note">Woran</string>
     <string name="reminder_remove">Erinnerung entfernen</string>
+    <string name="reminder_on">Erinnerung: %s</string>
+    <string name="reminder_finish">Erledigt</string>
+    <string name="reminder_finished">„%s“ ist erledigt</string>
     <string name="reminder_channel">Erinnerungen</string>
     <string-array name="reminder_notes">
         <item>Vertrag kündigen</item>

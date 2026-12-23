@@ -384,6 +384,9 @@
     <string name="reminder_date">Date</string>
     <string name="reminder_note">What for</string>
     <string name="reminder_remove">Remove reminder</string>
+    <string name="reminder_on">Reminder: %s</string>
+    <string name="reminder_finish">Done</string>
+    <string name="reminder_finished">“%s” is done</string>
     <string name="reminder_channel">Reminders</string>
     <string-array name="reminder_notes">
         <item>Cancel contract</item>

@@ -26,7 +26,7 @@ import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.archive.Shelf
 
 /** @agent claude-opus-5-6 */
-class Message(val text: String, val retry: (() -> Unit)? = null)
+class Message(val text: String, val label: Int = R.string.retry, val action: (() -> Unit)? = null)
 
 /** @agent claude-opus-5-6 */
 abstract class LibraryModel(protected val app: App, library: String) : ViewModel() {
@@ -54,7 +54,7 @@ abstract class LibraryModel(protected val app: App, library: String) : ViewModel
                     e
                 }
             val retry = { attempt(block) }
-            say(Message(describe(app, problem), retry.takeIf { problem !is FileNotFoundException }))
+            say(Message(describe(app, problem), action = retry.takeIf { problem !is FileNotFoundException }))
         }
     }
 
@@ -67,16 +67,16 @@ abstract class LibraryModel(protected val app: App, library: String) : ViewModel
 @Composable
 fun Messages(model: LibraryModel, snackbar: SnackbarHostState) {
     val message = model.message
-    val again = stringResource(R.string.retry)
+    val label = message?.action?.let { stringResource(message.label) }
     LaunchedEffect(message) {
         if (message == null) return@LaunchedEffect
         val result =
             snackbar.showSnackbar(
                 message = message.text,
-                actionLabel = again.takeIf { message.retry != null },
+                actionLabel = label,
                 duration = SnackbarDuration.Long,
             )
         if (model.message === message) model.message = null
-        if (result == SnackbarResult.ActionPerformed) message.retry?.invoke()
+        if (result == SnackbarResult.ActionPerformed) message.action?.invoke()
     }
 }

@@ -76,6 +76,7 @@ import net.ccbluex.documentmanager.contact.showContact
 import net.ccbluex.documentmanager.formatted
 import net.ccbluex.documentmanager.home.Saved
 import net.ccbluex.documentmanager.home.relative
+import net.ccbluex.documentmanager.home.reminded
 import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.payment.PaymentPanel
 import net.ccbluex.documentmanager.project.MoveDialog
@@ -85,6 +86,7 @@ import net.ccbluex.documentmanager.reader.ReaderMenuItems
 import net.ccbluex.documentmanager.reader.ReaderSearchBar
 import net.ccbluex.documentmanager.reader.ReaderState
 import net.ccbluex.documentmanager.reader.rememberReaderState
+import net.ccbluex.documentmanager.reminder.ReminderModel
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.review.Review
 import net.ccbluex.documentmanager.tools.Tool
@@ -112,7 +114,9 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
     val details = document?.details
     val reader = rememberReaderState(id)
     val snackbar = remember { SnackbarHostState() }
+    val reminders = viewModel(key = "reminders-$library") { ReminderModel(app, library) }
     Messages(model, snackbar)
+    Messages(reminders, snackbar)
     Saved(snackbar, open)
     LifecycleResumeEffect(model) {
         model.check()
@@ -188,6 +192,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                         },
                     )
                 reader.isCard -> CardPanel { open(Screen.Tools(library, listOf(model.id), Tool.ID_COPY)) }
+                else -> document?.let { ReminderPanel(it, { reminding = true }) { reminders.finish(it) } }
             }
         },
     ) { padding ->
@@ -270,6 +275,27 @@ private fun CardPanel(onCopy: () -> Unit) {
             modifier = Modifier.navigationBarsPadding(),
         ) {
             Text(stringResource(Tool.ID_COPY.title))
+        }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun ReminderPanel(document: Document, onEdit: () -> Unit, onFinish: () -> Unit) {
+    val reminder = document.details.reminder
+    val date = reminder?.date ?: return
+    Surface(tonalElevation = 2.dp) {
+        ListItem(
+            onClick = onEdit,
+            leadingContent = { Icon(Icons.Outlined.Alarm, null) },
+            supportingContent =
+                reminder.note
+                    .ifBlank { null }
+                    ?.let { note -> { Text(note, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+            trailingContent = { TextButton(onClick = onFinish) { Text(stringResource(R.string.reminder_finish)) } },
+            modifier = Modifier.navigationBarsPadding(),
+        ) {
+            Text(reminded(date))
         }
     }
 }
