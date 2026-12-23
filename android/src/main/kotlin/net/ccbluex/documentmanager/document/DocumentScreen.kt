@@ -36,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -55,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -395,7 +397,11 @@ private fun DetailsSheet(
 @Composable
 private fun Detail(icon: ImageVector, label: Int, value: String?) {
     if (value.isNullOrBlank()) return
-    ListItem(leadingContent = { Icon(icon, null) }, supportingContent = { Text(stringResource(label)) }) {
+    ListItem(
+        leadingContent = { Icon(icon, null) },
+        supportingContent = { Text(stringResource(label)) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    ) {
         Text(value)
     }
 }
@@ -408,6 +414,7 @@ private fun SenderRow(sender: String, onSender: (String) -> Unit) {
         leadingContent = { Icon(Icons.Outlined.Storefront, null) },
         trailingContent = { Icon(Icons.Outlined.Search, stringResource(R.string.document_same_sender)) },
         supportingContent = { Text(stringResource(R.string.review_correspondent)) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     ) {
         Text(sender)
     }
@@ -430,6 +437,7 @@ private fun ContactRow(contact: Contact?, onContact: (Contact?) -> Unit) {
                 TextButton(onClick = { onContact(null) }) { Text(stringResource(R.string.contact_remove)) }
             }
         },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     ) {
         Text(contact?.name ?: stringResource(R.string.contact_link))
     }
@@ -439,7 +447,11 @@ private fun ContactRow(contact: Contact?, onContact: (Contact?) -> Unit) {
 @Composable
 private fun ReminderRow(reminder: Reminder?, onRemind: () -> Unit) {
     val date = reminder?.date
-    ListItem(onClick = onRemind, leadingContent = { Icon(Icons.Outlined.Alarm, null) }) {
+    ListItem(
+        onClick = onRemind,
+        leadingContent = { Icon(Icons.Outlined.Alarm, null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    ) {
         Text(
             if (date == null) {
                 stringResource(R.string.reminder_set)
