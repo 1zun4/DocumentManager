@@ -41,6 +41,7 @@ import net.ccbluex.documentmanager.home.TrashScreen
 import net.ccbluex.documentmanager.home.UnpaidScreen
 import net.ccbluex.documentmanager.library.AddLibraryScreen
 import net.ccbluex.documentmanager.library.EditLibraryScreen
+import net.ccbluex.documentmanager.lock.Lockable
 import net.ccbluex.documentmanager.project.ProjectScreen
 import net.ccbluex.documentmanager.review.Arrival
 import net.ccbluex.documentmanager.review.Review
@@ -71,13 +72,21 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            Theme { Navigation(requests, scan) { requests.value = null } }
+            Theme {
+                Lockable(app.lock) { isClosed -> Navigation(requests, scan, isClosed) { requests.value = null } }
+            }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        app.lock.comeBack()
         app.backlog.look()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        app.lock.leave()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -154,9 +163,17 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Boolean>, handled: () -> Unit) {
+private fun Navigation(
+    requests: StateFlow<Screen?>,
+    scan: MutableStateFlow<Boolean>,
+    isClosed: Boolean,
+    handled: () -> Unit,
+) {
     val backStack = rememberNavBackStack(Screen.Home)
     val request by requests.collectAsStateWithLifecycle()
     LaunchedEffect(request) {
@@ -177,7 +194,7 @@ private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Bool
             entryProvider {
                 entry<Screen.Home> {
                     val scanning by scan.collectAsStateWithLifecycle()
-                    HomeScreen(open = backStack::open, scan = scanning, onScan = { scan.value = false })
+                    HomeScreen(open = backStack::open, scan = scanning && !isClosed, onScan = { scan.value = false })
                 }
                 entry<Screen.Settings> { SettingsScreen(open = backStack::open, back = backStack::back) }
                 entry<Screen.AddLibrary> { AddLibraryScreen(it.kind, done = backStack::added, back = backStack::back) }

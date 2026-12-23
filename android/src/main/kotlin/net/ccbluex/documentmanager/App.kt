@@ -31,6 +31,7 @@ import net.ccbluex.documentmanager.archive.Notice
 import net.ccbluex.documentmanager.archive.Outbox
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.archive.Subfolder
+import net.ccbluex.documentmanager.lock.Lock
 import net.ccbluex.documentmanager.paperless.Paperless
 import net.ccbluex.documentmanager.paperless.PaperlessArchive
 import net.ccbluex.documentmanager.payment.Settlement
@@ -95,6 +96,8 @@ class App : Application() {
     val shown: DataStore<Map<String, List<Notice>>> by lazy { shownStore(this) }
 
     val pdf: Pdf by lazy { Pdf(this) }
+
+    val lock: Lock = Lock()
 
     suspend fun shelves(): List<Shelf> = withContext(Dispatchers.IO) { open(settings.data.first().libraries) }
 
