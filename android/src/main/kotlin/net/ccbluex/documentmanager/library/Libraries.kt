@@ -280,7 +280,7 @@ private fun KeepSwitch(shelf: Shelf, isKept: Boolean) {
         Switch(isKept, onCheckedChange = null)
     }
     if (hint != null && hint != R.string.stock_full) {
-        TextButton(onClick = { app.stock.loadNow(shelf.library) }) { Text(stringResource(R.string.stock_now)) }
+        OutlinedButton(onClick = { app.stock.loadNow(shelf.library) }) { Text(stringResource(R.string.stock_now)) }
     }
     if (!isLeaving) return
     AlertDialog(
