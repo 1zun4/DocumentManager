@@ -46,6 +46,31 @@ class PrinterTest {
     }
 
     @Test
+    fun `follows a job address without a host`() = runBlocking {
+        listOf("/eSCL/ScanJobs/7", "/eSCL/ScanJobs/7/").forEach { place ->
+            FakeServer().use { server ->
+                var served = 0
+                server.route("/eSCL/ScannerCapabilities") { capabilities }
+                server.route("/eSCL/ScanJobs", status = 201, headers = mapOf("Location" to place)) { "" }
+                server.respond("/eSCL/ScanJobs/7/NextDocument") {
+                    if (served++ == 0) FakeServer.Reply(200, "page") else FakeServer.Reply(404, "")
+                }
+                assertEquals(1, Printer("Epson", server.url + "eSCL", OkHttpClient()).scan().size, place)
+            }
+        }
+    }
+
+    @Test
+    fun `reports an answer that isn't from a scanner`() {
+        FakeServer().use { server ->
+            server.route("/eSCL/ScannerCapabilities") { "<html><body>Log in" }
+            assertFailsWith<ServiceException> {
+                runBlocking { Printer("Epson", server.url + "eSCL", OkHttpClient()).scan() }
+            }
+        }
+    }
+
+    @Test
     fun `reports a busy scanner`() {
         FakeServer().use { server ->
             server.route("/eSCL/ScannerCapabilities") { capabilities }
