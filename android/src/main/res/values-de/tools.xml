@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tools_title">Werkzeuge</string>
+
+    <string name="tools_group_pages">Seiten</string>
+    <string name="tools_group_content">Inhalt</string>
+    <string name="tools_group_security">Passwort und Privates</string>
+    <string name="tools_group_export">Teilen und drucken</string>
+
+    <string name="tools_rotate">Seiten drehen</string>
+    <string name="tools_rotate_summary">Für Seiten, die quer oder auf dem Kopf stehen</string>
+    <string name="tools_reorder">Seiten ordnen</string>
+    <string name="tools_reorder_summary">Zieh die Seiten in die richtige Reihenfolge</string>
+    <string name="tools_remove_pages">Seiten entfernen</string>
+    <string name="tools_remove_pages_summary">Nimm Seiten heraus, die du nicht brauchst</string>
+    <string name="tools_split">Aufteilen</string>
+    <string name="tools_split_summary">Mach mehrere Dokumente aus diesem</string>
+    <string name="tools_crop">Zuschneiden</string>
+    <string name="tools_crop_summary">Schneide Ränder und Kanten weg</string>
+    <string name="tools_resize">Papierformat</string>
+    <string name="tools_resize_summary">Bring jede Seite auf A4, Letter und andere Formate</string>
+    <string name="tools_numbers">Seitenzahlen</string>
+    <string name="tools_numbers_summary">Druck eine Zahl auf jede Seite</string>
+    <string name="tools_sign">Unterschreiben</string>
+    <string name="tools_sign_summary">Unterschreibe mit dem Finger und setz die Unterschrift auf eine Seite</string>
+    <string name="tools_watermark">Wasserzeichen</string>
+    <string name="tools_watermark_summary">Schreib ein Wort wie KOPIE quer über jede Seite</string>
+    <string name="tools_compress">Verkleinern</string>
+    <string name="tools_compress_summary">Verkleinert Bilder, damit sich die Datei leichter verschicken lässt</string>
+    <string name="tools_grayscale">Schwarz-weiß</string>
+    <string name="tools_grayscale_summary">Macht aus Farben Graustufen</string>
+    <string name="tools_dark">Dunkle Kopie</string>
+    <string name="tools_dark_summary">Heller Text auf dunklen Seiten, zum Lesen in der Nacht</string>
+    <string name="tools_searchable">Text durchsuchbar machen</string>
+    <string name="tools_searchable_summary">Liest den Text auf gescannten Seiten, damit du ihn suchen und kopieren kannst</string>
+    <string name="tools_flatten">Formular festschreiben</string>
+    <string name="tools_flatten_summary">Macht ausgefüllte Formulare und Notizen zum festen Teil der Seiten</string>
+    <string name="tools_remove_comments">Kommentare entfernen</string>
+    <string name="tools_remove_comments_summary">Entfernt Markierungen, Notizen und Kommentare</string>
+    <string name="tools_repair">Reparieren</string>
+    <string name="tools_repair_summary">Baut eine Datei neu auf, die andere Apps nicht öffnen</string>
+    <string name="tools_protect">Passwort setzen</string>
+    <string name="tools_protect_summary">Nur wer das Passwort kennt, kann es öffnen</string>
+    <string name="tools_change_password">Passwort ändern</string>
+    <string name="tools_unlock">Passwort entfernen</string>
+    <string name="tools_unlock_summary">Ab jetzt ohne Passwort öffnen</string>
+    <string name="tools_sanitize">Versteckte Angaben entfernen</string>
+    <string name="tools_sanitize_summary">Entfernt Autor, Anhänge und mehr, bevor du es teilst</string>
+    <string name="tools_metadata">Titel und Autor</string>
+    <string name="tools_metadata_summary">Ändert, was andere Apps über dieses PDF anzeigen</string>
+    <string name="tools_to_images">Seiten als Bilder speichern</string>
+    <string name="tools_to_images_summary">Ein Bild für jede Seite</string>
+    <string name="tools_extract_images">Bilder herausholen</string>
+    <string name="tools_extract_images_summary">Speichert die Bilder aus diesem PDF</string>
+    <string name="tools_to_text">Text herausholen</string>
+    <string name="tools_to_text_summary">Der ganze Text, auch von gescannten Seiten</string>
+    <string name="tools_overview">Seitenübersicht</string>
+    <string name="tools_overview_summary">Alle Seiten klein auf wenigen Blättern</string>
+    <string name="tools_print">Drucken</string>
+    <string name="tools_print_summary">Schickt es an einen Drucker</string>
+    <string name="tools_merge">Zusammenfügen</string>
+    <string name="tools_merge_summary">Macht aus diesen Dokumenten ein PDF</string>
+    <string name="tools_compare">Vergleichen</string>
+    <string name="tools_compare_summary">Zeigt, was sich zwischen zwei Versionen geändert hat</string>
+
+    <string name="tools_locked">Dieses PDF ist gesperrt. Gib das Passwort ein, um die Werkzeuge zu nutzen.</string>
+    <string name="tools_password">Passwort</string>
+    <string name="tools_password_again">Passwort wiederholen</string>
+    <string name="tools_password_show">Passwort zeigen</string>
+    <string name="tools_password_hide">Passwort verbergen</string>
+    <string name="tools_password_open">Öffnen</string>
+    <string name="tools_password_different">Die Passwörter sind verschieden.</string>
+    <string name="tools_password_hint">Wer das PDF öffnen will, braucht dieses Passwort. Ist es vergessen, kann niemand mehr das PDF öffnen.</string>
+
+    <string name="tools_working">Einen Moment…</string>
+    <string name="tools_stop">Abbrechen</string>
+    <string name="tools_replace">Original ersetzen</string>
+    <string name="tools_save_new">Als neues Dokument speichern</string>
+    <string name="tools_share">Teilen</string>
+    <string name="tools_copy">Kopieren</string>
+    <string name="tools_copied">Text kopiert</string>
+    <string name="tools_apply">Übernehmen</string>
+    <plurals name="tools_save_documents">
+        <item quantity="one">%d neues Dokument speichern</item>
+        <item quantity="other">%d neue Dokumente speichern</item>
+    </plurals>
+    <plurals name="tools_share_files">
+        <item quantity="one">%d Datei teilen</item>
+        <item quantity="other">%d Dateien teilen</item>
+    </plurals>
+    <string name="tools_size_change">Von %1$s auf %2$s</string>
+
+    <string name="tools_error_locked">Dieses PDF braucht sein Passwort.</string>
+    <string name="tools_error_password">Dieses Passwort passt nicht.</string>
+    <string name="tools_error_damaged">Dieses PDF ist beschädigt. Versuch es mit „Reparieren“.</string>
+    <string name="tools_error_picture">Eines der Bilder lässt sich nicht lesen.</string>
+    <string name="tools_error_recognition">Der Text auf diesen Seiten ließ sich nicht lesen.</string>
+    <string name="tools_error_memory">Dieses PDF ist zu groß für dieses Handy.</string>
+    <string name="tools_error_other">Etwas ist schiefgegangen. Das Original ist unverändert.</string>
+    <string name="tools_partial">Gescannte Seiten fehlen. Das Lesen von Scans ist auf diesem Handy noch nicht bereit.</string>
+
+    <string name="tools_pages_hint">Tippe auf Seiten, um sie auszuwählen. Halte eine Seite gedrückt und zieh sie an ihren neuen Platz.</string>
+    <string name="tools_page">Seite %d</string>
+    <string name="tools_page_of">Seite %1$d von %2$d</string>
+    <string name="tools_page_previous">Vorherige Seite</string>
+    <string name="tools_page_next">Nächste Seite</string>
+    <string name="tools_turn_left">Nach links</string>
+    <string name="tools_turn_right">Nach rechts</string>
+    <string name="tools_remove">Entfernen</string>
+    <string name="tools_move_earlier">Weiter nach vorn</string>
+    <string name="tools_move_later">Weiter nach hinten</string>
+    <string name="tools_selected">Ausgewählt</string>
+
+    <string name="tools_split_each">Jede Seite einzeln</string>
+    <string name="tools_split_every">Alle paar Seiten</string>
+    <string name="tools_split_chosen">Wo ich tippe</string>
+    <string name="tools_split_chosen_hint">Tippe auf die Seite, mit der ein neues Dokument anfängt.</string>
+    <string name="tools_split_starts">Fängt ein neues Dokument an</string>
+    <string name="tools_fewer">Weniger</string>
+    <string name="tools_more">Mehr</string>
+    <plurals name="tools_split_size">
+        <item quantity="one">Je %d Seite</item>
+        <item quantity="other">Je %d Seiten</item>
+    </plurals>
+    <plurals name="tools_split_action">
+        <item quantity="one">In %d Dokument aufteilen</item>
+        <item quantity="other">In %d Dokumente aufteilen</item>
+    </plurals>
+    <string name="tools_title_pages">%1$s, Seiten %2$d–%3$d</string>
+    <string name="tools_title_page">%1$s, Seite %2$d</string>
+    <string name="tools_title_dark">%s (dunkel)</string>
+    <string name="tools_title_overview">%s (Übersicht)</string>
+    <string name="tools_title_combined">%s (zusammengefügt)</string>
+
+    <string name="tools_crop_all">Alle Seiten</string>
+    <string name="tools_crop_one">Nur diese Seite</string>
+
+    <string name="tools_paper_a4">A4</string>
+    <string name="tools_paper_a5">A5</string>
+    <string name="tools_paper_letter">Letter</string>
+    <string name="tools_paper_legal">Legal</string>
+
+    <string name="tools_numbers_top">Oben</string>
+    <string name="tools_numbers_bottom">Unten</string>
+    <string name="tools_numbers_left">Links</string>
+    <string name="tools_numbers_center">Mitte</string>
+    <string name="tools_numbers_right">Rechts</string>
+    <string name="tools_numbers_plain">%d</string>
+    <string name="tools_numbers_total">%1$d / %2$d</string>
+    <string name="tools_numbers_words">Seite %1$d von %2$d</string>
+    <string name="tools_numbers_action">Seitenzahlen hinzufügen</string>
+
+    <string name="tools_watermark_text">Text</string>
+    <string name="tools_watermark_default">KOPIE</string>
+    <string name="tools_watermark_strength">Stärke</string>
+    <string name="tools_watermark_action">Wasserzeichen hinzufügen</string>
+
+    <string name="tools_sign_draw">Unterschreibe mit dem Finger.</string>
+    <string name="tools_sign_clear">Löschen</string>
+    <string name="tools_sign_undo">Letzten Strich zurücknehmen</string>
+    <string name="tools_sign_next">Platzieren</string>
+    <string name="tools_sign_place">Zieh die Unterschrift dorthin, wo sie hingehört.</string>
+    <string name="tools_sign_size">Größe</string>
+
+    <string name="tools_compress_smaller">Kleiner</string>
+    <string name="tools_compress_smaller_hint">Gut für E-Mails. Bilder bleiben scharf.</string>
+    <string name="tools_compress_smallest">Am kleinsten</string>
+    <string name="tools_compress_smallest_hint">Bilder werden unscharf.</string>
+    <string name="tools_compress_now">Jetzt %s</string>
+
+    <string name="tools_grayscale_action">Schwarz-weiß machen</string>
+    <string name="tools_dark_action">Dunkle Kopie machen</string>
+    <string name="tools_searchable_action">Text lesen</string>
+    <string name="tools_searchable_done">Jede Seite hat schon Text, den du durchsuchen kannst.</string>
+    <string name="tools_flatten_hint">Danach lassen sich die Einträge nicht mehr ändern.</string>
+    <string name="tools_flatten_action">Festschreiben</string>
+    <string name="tools_remove_comments_hint">Links und Formularfelder bleiben.</string>
+    <string name="tools_repair_action">Reparieren</string>
+
+    <string name="tools_sanitize_details">Titel, Autor und die App, aus der es stammt</string>
+    <string name="tools_sanitize_attachments">Angehängte Dateien</string>
+    <string name="tools_sanitize_comments">Kommentare und Markierungen</string>
+    <string name="tools_sanitize_scripts">Skripte, die beim Öffnen starten</string>
+    <string name="tools_sanitize_action">Entfernen</string>
+
+    <string name="tools_metadata_title">Titel</string>
+    <string name="tools_metadata_author">Autor</string>
+    <string name="tools_metadata_subject">Thema</string>
+    <string name="tools_metadata_keywords">Stichwörter</string>
+    <string name="tools_metadata_made">Erstellt mit %s</string>
+
+    <string name="tools_images_format">Format</string>
+    <string name="tools_images_jpeg">JPEG</string>
+    <string name="tools_images_png">PNG</string>
+    <string name="tools_images_screen">Für den Bildschirm</string>
+    <string name="tools_images_print">Zum Drucken</string>
+    <string name="tools_images_best">Beste Qualität</string>
+    <string name="tools_images_action">Als Bilder speichern</string>
+    <string name="tools_extract_action">Bilder herausholen</string>
+    <string name="tools_extract_none">In diesem PDF sind keine Bilder.</string>
+    <string name="tools_text_action">Text herausholen</string>
+    <string name="tools_text_none">Kein Text gefunden.</string>
+    <string name="tools_overview_columns">Seiten pro Reihe</string>
+    <string name="tools_overview_action">Übersicht erstellen</string>
+
+    <string name="tools_merge_hint">Zieh die Dokumente in die Reihenfolge, die du willst.</string>
+    <string name="tools_merge_action">Zusammenfügen</string>
+    <string name="tools_compare_older">Ältere Version</string>
+    <string name="tools_compare_newer">Neuere Version</string>
+    <string name="tools_compare_swap">Tauschen</string>
+    <string name="tools_compare_action">Vergleichen</string>
+    <string name="tools_compare_same">Keine Unterschiede gefunden.</string>
+    <string name="tools_compare_removed">Entfernt</string>
+    <string name="tools_compare_added">Hinzugefügt</string>
+
+</resources>

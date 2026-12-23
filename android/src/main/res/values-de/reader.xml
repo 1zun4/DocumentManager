@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_search">Suchen</string>
+    <string name="reader_search_hint">Im Dokument suchen</string>
+    <string name="reader_close_search">Suche schließen</string>
+    <string name="reader_matches">%1$d von %2$d</string>
+    <string name="reader_no_matches">Keine Treffer</string>
+    <string name="reader_previous">Vorheriger Treffer</string>
+    <string name="reader_next">Nächster Treffer</string>
+
+    <string name="reader_go_to_page">Gehe zu Seite</string>
+    <string name="reader_page_number">Seite</string>
+    <string name="reader_page_range">1–%d</string>
+    <string name="reader_go">Los</string>
+    <string name="reader_page_of">%1$d / %2$d</string>
+    <string name="reader_page">Seite %d</string>
+    <string name="reader_contents">Inhalt</string>
+
+    <string name="reader_text">Nur Text</string>
+    <string name="reader_text_style">Darstellung</string>
+    <string name="reader_no_text">Diese Seite hat keinen Text.</string>
+    <string name="reader_font">Schrift</string>
+    <string name="reader_font_serif">Serif</string>
+    <string name="reader_font_sans">Sans</string>
+    <string name="reader_font_mono">Mono</string>
+    <string name="reader_size">Größe</string>
+    <string name="reader_line_length">Zeilenlänge</string>
+    <string name="reader_colors">Farben</string>
+    <string name="reader_paper_light">Hell</string>
+    <string name="reader_paper_sepia">Sepia</string>
+    <string name="reader_paper_dark">Dunkel</string>
+
+    <string name="reader_options">Leseoptionen</string>
+    <string name="reader_dark_pages">Dunkle Seiten</string>
+    <string name="reader_two_pages">Zwei Seiten nebeneinander</string>
+    <string name="reader_auto_scroll">Automatisch blättern</string>
+    <string name="reader_speed">Tempo</string>
+    <string name="reader_stop">Anhalten</string>
+    <string name="reader_brightness">Helligkeit</string>
+    <string name="reader_close">Schließen</string>
+    <string name="reader_lock_rotation">Drehen sperren</string>
+    <string name="reader_keep_screen_on">Bildschirm anlassen</string>
+    <string name="reader_remember_page">Letzte Seite merken</string>
+
+    <string name="reader_highlight">Markieren</string>
+    <string name="reader_underline">Unterstreichen</string>
+    <string name="reader_add_note">Notiz hinzufügen</string>
+    <string name="reader_note">Notiz</string>
+    <string name="reader_remove">Entfernen</string>
+    <string name="reader_sign">Unterschreiben</string>
+    <string name="reader_sign_title">Unterschreibe mit dem Finger</string>
+    <string name="reader_clear">Löschen</string>
+    <string name="reader_place_signature">Tippe dorthin, wo die Unterschrift hingehört</string>
+    <string name="reader_share_page">Seite teilen</string>
+
+    <string name="reader_password">Dieses PDF ist mit einem Passwort geschützt.</string>
+    <string name="reader_edit_failed">Diese Änderung ließ sich nicht im PDF speichern.</string>
+    <string name="reader_changed">Das Dokument hat sich inzwischen geändert. Bitte mach das noch einmal.</string>
+    <string name="reader_form_failed">Das ausgefüllte Formular ließ sich nicht speichern.</string>
+</resources>
