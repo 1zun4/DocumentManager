@@ -35,9 +35,9 @@ public data class Notice(
             return payment.due?.let { Notice(About.BILL, document.id, it, content, step) }
         }
 
-        internal fun reminder(document: Document): Notice? {
+        internal fun reminder(document: Document, step: Int = 0): Notice? {
             val reminder = document.details.reminder ?: return null
-            return reminder.date?.let { Notice(About.REMINDER, document.id, it, reminder.note) }
+            return reminder.date?.let { Notice(About.REMINDER, document.id, it, reminder.note, step) }
         }
     }
 }
@@ -48,7 +48,9 @@ public fun Contents.notices(today: LocalDate, lead: Int, shown: List<Notice>): L
         due(today).mapNotNull { document ->
             days(document.details.payment?.due, today)?.let { step(it, lead) }?.let { Notice.bill(document, it) }
         }
-    val own = reminders.mapNotNull(Notice::reminder).filter { days(it.date, today) in 0..7 }
+    val own = reminders.mapNotNull { document ->
+        days(document.details.reminder?.date, today)?.let(::again)?.let { Notice.reminder(document, it) }
+    }
     val old = listOf(Notice(Notice.About.LONG_OVERDUE, "", today)).filter { longOverdue(today).isNotEmpty() }
     return (bills + own + old).filter { notice -> shown.none { it.covers(notice) } }
 }
@@ -64,6 +66,9 @@ private fun step(overdue: Int, lead: Int): Int? =
         overdue <= 0 -> 0
         else -> listOf(30, 14, 7, 1).first { overdue >= it }
     }
+
+/** @agent claude-opus-5-6 */
+private fun again(late: Int): Int? = if (late in 0..13) listOf(6, 3, 0).first { late >= it } else null
 
 /** @agent claude-opus-5-6 */
 public fun List<Notice>.replace(notice: Notice): List<Notice> =

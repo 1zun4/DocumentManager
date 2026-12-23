@@ -23,10 +23,15 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
@@ -69,6 +74,10 @@ class ReminderWorker(context: Context, parameters: WorkerParameters) : Coroutine
         applicationContext.deleteSharedPreferences("reminders")
         val libraries = settings.libraries.map { it.id }
         app.shown.updateData { shown -> shown.filterKeys { it in libraries } }
+        if (isNight(LocalTime.now())) {
+            waitForMorning()
+            return Result.success()
+        }
         shelves.forEach { shelf ->
             val contents = app.contents(shelf).first() ?: return@forEach
             val library = shelf.library.id
@@ -83,6 +92,15 @@ class ReminderWorker(context: Context, parameters: WorkerParameters) : Coroutine
             app.shown.updateData { it + (library to shown) }
         }
         return Result.success()
+    }
+
+    private fun waitForMorning() {
+        val now = LocalDateTime.now()
+        val morning = now.toLocalDate().atTime(8, 0)
+        val wait = Duration.between(now, if (morning > now) morning else morning.plusDays(1))
+        val request = OneTimeWorkRequestBuilder<ReminderWorker>().setInitialDelay(wait).build()
+        WorkManager.getInstance(applicationContext)
+            .enqueueUniqueWork("reminders-morning", ExistingWorkPolicy.REPLACE, request)
     }
 
     private suspend fun refresh(shelf: Shelf) {
@@ -101,6 +119,9 @@ class ReminderWorker(context: Context, parameters: WorkerParameters) : Coroutine
         }
     }
 }
+
+/** @agent claude-opus-5-6 */
+internal fun isNight(time: LocalTime): Boolean = time.hour !in 7..20
 
 /** @agent claude-opus-5-6 */
 fun shownStore(context: Context): DataStore<Map<String, List<Notice>>> =
@@ -133,7 +154,7 @@ private fun show(context: Context, library: String, contents: Contents, notice: 
         document = document.id,
         about = if (isPayment) About.BILL else About.REMINDER,
         title = title(context, document, isPayment),
-        text = text(context, document, date, isPayment),
+        text = if (isPayment) text(context, document, date) else note(context, document, date),
         canPay = document.isUnpaid,
     )
 }
@@ -174,18 +195,19 @@ fun post(
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, 0, open, flags))
-    if (canPay) {
-        val paid =
-            Intent(context, PaidReceiver::class.java)
+    val actions =
+        listOfNotNull(
+            (R.string.payment_mark_paid to PaidReceiver::class.java).takeIf { canPay },
+            (R.string.reminder_finish to FinishReceiver::class.java).takeIf { about == About.REMINDER },
+        )
+    actions.forEach { (label, receiver) ->
+        val intent =
+            Intent(context, receiver)
                 .setData(open.data)
                 .putExtra(MainActivity.EXTRA_LIBRARY, library)
                 .putExtra(MainActivity.EXTRA_DOCUMENT, document)
                 .putExtra(Intent.EXTRA_TITLE, title)
-        builder.addAction(
-            0,
-            context.getString(R.string.payment_mark_paid),
-            PendingIntent.getBroadcast(context, 0, paid, flags),
-        )
+        builder.addAction(0, context.getString(label), PendingIntent.getBroadcast(context, 0, intent, flags))
     }
     manager.notify(tag, about.ordinal, builder.build())
     return true
@@ -228,27 +250,24 @@ private fun title(context: Context, document: Document, isPayment: Boolean): Str
     }
 }
 
-/** @agent claude-opus-5-5 */
-private fun text(context: Context, document: Document, date: LocalDate, isPayment: Boolean): String {
-    val days = ChronoUnit.DAYS.between(LocalDate.now(), date).toInt()
-    val resources = context.resources
+/** @agent claude-opus-5-6 */
+private fun note(context: Context, document: Document, date: LocalDate): String =
+    document.details.reminder?.note?.ifBlank { null } ?: context.getString(R.string.reminder_on, date.formatted())
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+private fun text(context: Context, document: Document, due: LocalDate): String {
+    val days = ChronoUnit.DAYS.between(LocalDate.now(), due).toInt()
     val time =
         when {
-            isPayment && days < 0 -> resources.getQuantityString(R.plurals.due_overdue, -days, -days)
-            isPayment && days == 0 -> context.getString(R.string.due_today)
-            isPayment && days == 1 -> context.getString(R.string.due_tomorrow)
-            isPayment -> context.getString(R.string.payment_due, date.formatted())
-            days < 0 -> resources.getQuantityString(R.plurals.date_ago, -days, -days)
-            days == 0 -> context.getString(R.string.date_today)
-            days == 1 -> context.getString(R.string.date_tomorrow)
-            else -> resources.getQuantityString(R.plurals.date_days, days, days)
+            days < 0 -> context.resources.getQuantityString(R.plurals.due_overdue, -days, -days)
+            days == 0 -> context.getString(R.string.due_today)
+            days == 1 -> context.getString(R.string.due_tomorrow)
+            else -> context.getString(R.string.payment_due, due.formatted())
         }
-    return listOfNotNull(
-            document.details.payment?.amount?.takeIf { isPayment }?.formatted(),
-            document.details.reminder?.note?.ifBlank { null }.takeUnless { isPayment },
-            time,
-        )
-        .joinToString(" · ")
+    return listOfNotNull(document.details.payment?.amount?.formatted(), time).joinToString(" · ")
 }
 
 /**

@@ -61,6 +61,18 @@ class NoticeTest {
     }
 
     @Test
+    fun `reminds three times until it is ticked off`() {
+        val fitness = Document("Fitness", "Fitness.pdf", details = Details(reminder = Reminder(due, "Kündigen")))
+        val contents = Contents(listOf(fitness))
+        val shown = days(contents, due.minusDays(5), 60)
+        assertEquals(listOf(0L, 3, 6), shown.map { it.toEpochDay() - due.toEpochDay() })
+        val late = contents.notices(due.plusDays(8), 3, emptyList())
+        assertEquals(listOf(6), late.map { it.step })
+        assertEquals(emptyList(), contents.notices(due.plusDays(9), 3, late))
+        assertEquals(emptyList(), contents.notices(due.plusDays(14), 3, emptyList()))
+    }
+
+    @Test
     fun `keeps a bill and a reminder on the same day apart`() {
         val contents = Contents(listOf(bill("Strom", due, reminder = Reminder(due, "Zählerstand"))))
         val bill = contents.notices(due.minusDays(3), 3, emptyList())
