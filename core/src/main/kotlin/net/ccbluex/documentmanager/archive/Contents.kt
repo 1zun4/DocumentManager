@@ -36,8 +36,10 @@ public data class Document(
     public val isPdf: Boolean
         get() = name.endsWith(".pdf", ignoreCase = true)
 
+    private val written: LocalDate? by lazy { Details.date(name) }
+
     public val date: LocalDate
-        get() = details.created ?: day(modified)
+        get() = details.created ?: written ?: day(modified)
 
     public val countsOn: LocalDate
         get() = details.paidOn ?: date
