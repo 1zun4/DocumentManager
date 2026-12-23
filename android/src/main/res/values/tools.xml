@@ -21,6 +21,8 @@
     <string name="tools_resize_summary">Fit every page to A4, Letter and more</string>
     <string name="tools_numbers">Page numbers</string>
     <string name="tools_numbers_summary">Print a number on every page</string>
+    <string name="tools_id_copy">Copy of an ID</string>
+    <string name="tools_id_copy_summary">Both sides on one page at real size, marked as a copy</string>
     <string name="tools_sign">Sign</string>
     <string name="tools_sign_summary">Draw your signature and place it on a page</string>
     <string name="tools_watermark">Watermark</string>
@@ -137,6 +139,18 @@
 
     <string name="tools_crop_all">All pages</string>
     <string name="tools_crop_one">This page only</string>
+
+    <string name="tools_id_copy_mark">COPY</string>
+    <string name="tools_id_copy_purpose">What is it for?</string>
+    <string name="tools_id_copy_purpose_hint">For example: for the flat in Musterstraße 1</string>
+    <string name="tools_id_copy_card">Card</string>
+    <string name="tools_id_copy_card_hint">ID, driving licence, health card: 8.6 cm wide</string>
+    <string name="tools_id_copy_passport">Passport</string>
+    <string name="tools_id_copy_passport_hint">12.5 cm wide</string>
+    <string name="tools_id_copy_page">Something bigger</string>
+    <string name="tools_id_copy_page_hint">As wide as the page</string>
+    <string name="tools_id_copy_action">Make the copy</string>
+    <string name="tools_title_id_copy">%s (copy)</string>
 
     <string name="tools_paper_a4">A4</string>
     <string name="tools_paper_a5">A5</string>

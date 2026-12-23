@@ -57,11 +57,8 @@ fun ToolsScreen(
     var last by rememberSaveable { mutableStateOf(start) }
     val model = viewModel { ToolsModel(app, listOf(TitledPdf(title, pdf))).apply { tool = last } }
     val tool = model.tool
-    LaunchedEffect(tool) { last = tool }
-    val leave = {
-        model.reset()
-        if (start == null) model.tool = null else onClose()
-    }
+    LaunchedEffect(tool) { if (!model.isGoingOn) last = tool }
+    val leave = { if (start == null) model.leave() else onClose() }
     BackHandler(enabled = tool != null, onBack = leave)
     when {
         model.lock == Lock.CHECKING -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
@@ -96,6 +93,7 @@ fun ToolHost(model: ToolsModel, tool: Tool, frame: Frame) {
         Tool.CROP -> CropTool(model, frame)
         Tool.SIGN -> SignTool(model, frame)
         Tool.BLACK_OUT -> BlackoutTool(model, frame)
+        Tool.ID_COPY -> IdCopyTool(model, frame)
         Tool.MERGE -> MergeTool(model, frame)
         Tool.COMPARE -> CompareTool(model, frame)
         else -> OptionsTool(model, tool, frame)

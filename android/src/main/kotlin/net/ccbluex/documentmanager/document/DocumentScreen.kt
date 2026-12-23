@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -85,8 +86,12 @@ import net.ccbluex.documentmanager.reader.ReaderState
 import net.ccbluex.documentmanager.reader.rememberReaderState
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.review.Review
+import net.ccbluex.documentmanager.tools.Tool
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: () -> Unit) {
@@ -166,10 +171,10 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
             }
         },
         bottomBar = {
-            details
-                ?.payment
-                ?.takeUnless { reader.isFullScreen }
-                ?.let { payment ->
+            val payment = details?.payment
+            when {
+                reader.isFullScreen -> Unit
+                payment != null ->
                     PaymentPanel(
                         payment = payment,
                         isPaid = details.isPaid,
@@ -180,7 +185,8 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                             scope.launch { app.settings.updateData { it.copy(bankApp = chosen) } }
                         },
                     )
-                }
+                reader.isCard -> CardPanel { open(Screen.Tools(library, listOf(model.id), Tool.ID_COPY)) }
+            }
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -248,6 +254,21 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
             },
             dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun CardPanel(onCopy: () -> Unit) {
+    Surface(tonalElevation = 2.dp) {
+        ListItem(
+            onClick = onCopy,
+            leadingContent = { Icon(Tool.ID_COPY.icon, null) },
+            supportingContent = { Text(stringResource(Tool.ID_COPY.summary)) },
+            modifier = Modifier.navigationBarsPadding(),
+        ) {
+            Text(stringResource(Tool.ID_COPY.title))
+        }
     }
 }
 

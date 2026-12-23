@@ -49,6 +49,13 @@ enum class Paper(val width: Float, val height: Float) {
     LEGAL(612f, 1008f),
 }
 
+/** @agent claude-opus-5-6 */
+enum class IdSize(internal val millimeters: Float) {
+    CARD(85.6f),
+    PASSPORT(125f),
+    PAGE(180f),
+}
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6

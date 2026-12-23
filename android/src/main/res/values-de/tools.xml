@@ -21,6 +21,8 @@
     <string name="tools_resize_summary">Bring jede Seite auf A4, Letter und andere Formate</string>
     <string name="tools_numbers">Seitenzahlen</string>
     <string name="tools_numbers_summary">Druck eine Zahl auf jede Seite</string>
+    <string name="tools_id_copy">Ausweiskopie</string>
+    <string name="tools_id_copy_summary">Beide Seiten auf einem Blatt in echter Größe, als Kopie gekennzeichnet</string>
     <string name="tools_sign">Unterschreiben</string>
     <string name="tools_sign_summary">Unterschreibe mit dem Finger und setz die Unterschrift auf eine Seite</string>
     <string name="tools_watermark">Wasserzeichen</string>
@@ -137,6 +139,17 @@
 
     <string name="tools_crop_all">Alle Seiten</string>
     <string name="tools_crop_one">Nur diese Seite</string>
+    <string name="tools_id_copy_mark">KOPIE</string>
+    <string name="tools_id_copy_purpose">Wofür ist sie?</string>
+    <string name="tools_id_copy_purpose_hint">Zum Beispiel: für die Wohnung in der Musterstraße 1</string>
+    <string name="tools_id_copy_card">Karte</string>
+    <string name="tools_id_copy_card_hint">Ausweis, Führerschein, Gesundheitskarte: 8,6 cm breit</string>
+    <string name="tools_id_copy_passport">Reisepass</string>
+    <string name="tools_id_copy_passport_hint">12,5 cm breit</string>
+    <string name="tools_id_copy_page">Etwas Größeres</string>
+    <string name="tools_id_copy_page_hint">So breit wie das Blatt</string>
+    <string name="tools_id_copy_action">Kopie erstellen</string>
+    <string name="tools_title_id_copy">%s (Kopie)</string>
 
     <string name="tools_paper_a4">A4</string>
     <string name="tools_paper_a5">A5</string>

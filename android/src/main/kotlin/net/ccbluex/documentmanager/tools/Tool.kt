@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Crop
@@ -58,6 +59,7 @@ enum class Tool(val group: Group?, @StringRes val title: Int, @StringRes val sum
     CROP(Group.PAGES, R.string.tools_crop, R.string.tools_crop_summary, Icons.Outlined.Crop),
     RESIZE(Group.PAGES, R.string.tools_resize, R.string.tools_resize_summary, Icons.Outlined.AspectRatio),
     NUMBERS(Group.PAGES, R.string.tools_numbers, R.string.tools_numbers_summary, Icons.Outlined.FormatListNumbered),
+    ID_COPY(Group.PAGES, R.string.tools_id_copy, R.string.tools_id_copy_summary, Icons.Outlined.Badge),
     SIGN(Group.CONTENT, R.string.tools_sign, R.string.tools_sign_summary, Icons.Outlined.Draw),
     WATERMARK(
         Group.CONTENT,
@@ -101,7 +103,8 @@ enum class Tool(val group: Group?, @StringRes val title: Int, @StringRes val sum
     COMPARE(null, R.string.tools_compare, R.string.tools_compare_summary, Icons.Outlined.Difference);
 
     companion object {
-        val forSeveral: List<Tool> = listOf(MERGE, COMPARE, OVERVIEW)
-        val forOthers: List<Tool> = listOf(BLACK_OUT)
+        val forSeveral: List<Tool> = listOf(MERGE, COMPARE, OVERVIEW, ID_COPY)
+        val forTwo: List<Tool> = listOf(COMPARE, ID_COPY)
+        val forOthers: List<Tool> = listOf(BLACK_OUT, ID_COPY)
     }
 }
