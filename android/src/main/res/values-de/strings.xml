@@ -217,6 +217,7 @@
     <string name="search_unread_charging">Das geht weiter, wenn das Handy lädt.</string>
     <string name="search_unread_wifi">Das geht weiter, sobald die Ablage über WLAN erreichbar ist.</string>
     <string name="search_unread_charging_wifi">Das geht im WLAN weiter, wenn das Handy lädt.</string>
+    <string name="search_unread_limited">Dieses Handy behandelt dieses WLAN als begrenzt, deshalb wird nichts von selbst geladen.</string>
     <plurals name="selected">
         <item quantity="one">%d ausgewählt</item>
         <item quantity="other">%d ausgewählt</item>
@@ -347,6 +348,7 @@
         <item quantity="other">Auf diesem Handy: %1$,d von %2$,d Dokumenten, %3$s</item>
     </plurals>
     <string name="stock_full">Es passen nicht alle. Was du hier öffnest, bleibt da.</string>
+    <string name="stock_now">Jetzt trotzdem laden</string>
     <string name="stock_remove_title">Dokumente von diesem Handy entfernen?</string>
     <string name="stock_remove_text">Sie bleiben in der Ablage. Ohne Verbindung öffnen sich dann nur noch die, die du zuletzt geöffnet hast.</string>
     <string name="library_remove">Ablage entfernen</string>

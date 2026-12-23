@@ -234,8 +234,7 @@ class Shelf(
 
     suspend fun wanted(): List<Document> {
         val here = here.first()
-        if (!isKept.value || failure.value != null) return emptyList()
-        return fitting(state.value?.due(here).orEmpty())
+        return fitting(state.value?.takeIf { isKept.value }?.due(here).orEmpty())
     }
 
     suspend fun isWanted(document: Document): Boolean = isKept.value && fitting(listOf(document)).isNotEmpty()

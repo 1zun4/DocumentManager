@@ -220,6 +220,7 @@
     <string name="search_unread_charging">This goes on while the phone is charging.</string>
     <string name="search_unread_wifi">This goes on once the library can be reached over Wi-Fi.</string>
     <string name="search_unread_charging_wifi">This goes on over Wi-Fi while the phone is charging.</string>
+    <string name="search_unread_limited">This phone treats this Wi-Fi as limited, so nothing is loaded by itself.</string>
     <plurals name="selected">
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
@@ -350,6 +351,7 @@
         <item quantity="other">On this phone: %1$,d of %2$,d documents, %3$s</item>
     </plurals>
     <string name="stock_full">Not all of them fit. What you open here stays.</string>
+    <string name="stock_now">Load now anyway</string>
     <string name="stock_remove_title">Remove the documents from this phone?</string>
     <string name="stock_remove_text">They stay in the library. Without a connection, only the ones you opened last will still open.</string>
     <string name="library_remove">Remove library</string>

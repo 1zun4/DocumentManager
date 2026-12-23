@@ -279,6 +279,9 @@ private fun KeepSwitch(shelf: Shelf, isKept: Boolean) {
         }
         Switch(isKept, onCheckedChange = null)
     }
+    if (hint != null && hint != R.string.stock_full) {
+        TextButton(onClick = { app.stock.loadNow(shelf.library) }) { Text(stringResource(R.string.stock_now)) }
+    }
     if (!isLeaving) return
     AlertDialog(
         onDismissRequest = { isLeaving = false },
@@ -297,5 +300,5 @@ private fun hintFor(shelf: Shelf): Int? {
     val isFull by
         remember(shelf) { shelf.changes.map { shelf.problem.value == null && shelf.wanted().isEmpty() } }
             .collectAsStateWithLifecycle(false)
-    return missing?.hint ?: R.string.stock_full.takeIf { isFull }
+    return hint(missing) ?: R.string.stock_full.takeIf { isFull }
 }

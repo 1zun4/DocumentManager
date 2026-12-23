@@ -12,6 +12,7 @@ import androidx.work.NetworkType
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Shelf
+import net.ccbluex.documentmanager.limitedWifi
 
 /** @agent claude-opus-5-6 */
 @Composable
@@ -20,18 +21,22 @@ fun StillReading(shelf: Shelf, count: Int) {
     if (count == 0) return
     val missing by remember(shelf) { app.backlog.waitsFor(shelf) }.collectAsStateWithLifecycle(null)
     val text = pluralStringResource(R.plurals.search_unread, count, count)
-    val hint = missing?.hint
+    val hint = hint(missing)
     Notice(if (hint == null) text else "$text ${stringResource(hint)}")
 }
 
 /** @agent claude-opus-5-6 */
-val Constraints.hint: Int?
-    get() {
-        val isRemote = requiredNetworkType != NetworkType.NOT_REQUIRED
-        return when {
-            requiresCharging() && isRemote -> R.string.search_unread_charging_wifi
-            requiresCharging() -> R.string.search_unread_charging
-            isRemote -> R.string.search_unread_wifi
-            else -> null
-        }
+@Composable
+fun hint(missing: Constraints?): Int? {
+    val context = LocalContext.current
+    val isLimited by remember(context) { context.limitedWifi() }.collectAsStateWithLifecycle(false)
+    if (missing == null) return null
+    val isRemote = missing.requiredNetworkType != NetworkType.NOT_REQUIRED
+    return when {
+        isRemote && isLimited -> R.string.search_unread_limited
+        missing.requiresCharging() && isRemote -> R.string.search_unread_charging_wifi
+        missing.requiresCharging() -> R.string.search_unread_charging
+        isRemote -> R.string.search_unread_wifi
+        else -> null
     }
+}

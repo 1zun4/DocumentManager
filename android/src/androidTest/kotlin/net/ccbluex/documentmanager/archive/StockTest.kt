@@ -2,6 +2,8 @@ package net.ccbluex.documentmanager.archive
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.NetworkType
+import androidx.work.WorkManager
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -10,6 +12,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -62,6 +65,8 @@ class StockTest {
         disk.deleteRecursively()
         File(app.filesDir, "libraries").listFiles().orEmpty().filter { name in it.name }.forEach { it.delete() }
         listOf("recent", "kept").forEach { File(app.filesDir, "$it/$name").deleteRecursively() }
+        WorkManager.getInstance(app).cancelUniqueWork("stock/$name")
+        Unit
     }
 
     private suspend fun put(vararg paths: String, bytes: ByteArray = "one".toByteArray()) {
@@ -179,6 +184,43 @@ class StockTest {
         assertEquals(listOf("Brief.pdf", "Rechnung.pdf"), server.copied)
         val contents = shelf.contents.value ?: Contents()
         assertEquals(emptyList(), shelf.texts?.unread(contents)?.map { it.document.path })
+    }
+
+    private suspend fun scheduled(): NetworkType =
+        WorkManager.getInstance(app)
+            .getWorkInfosForUniqueWorkFlow("stock/$name")
+            .first { it.isNotEmpty() }
+            .single()
+            .constraints
+            .requiredNetworkType
+
+    @Test
+    fun aRunStartedByHandGoesOnInTheNextSlice() = runBlocking {
+        put("Pass.pdf")
+        assertTrue(Stock(app, slice = Duration.ZERO) { listOf(shelf) }.work(name, isNow = true))
+        assertEquals(emptyList(), server.copied)
+        assertEquals(NetworkType.NOT_REQUIRED, scheduled())
+        assertTrue(stock.work(name, isNow = true))
+        assertEquals(listOf("Pass.pdf"), server.copied)
+    }
+
+    @Test
+    fun aRunStartedByHandWaitsLikeAnyOtherAfterAFailure() = runBlocking {
+        put("Pass.pdf")
+        server.isDown = true
+        assertTrue(stock.work(name, isNow = true))
+        assertEquals(NetworkType.UNMETERED, scheduled())
+    }
+
+    @Test
+    fun aLibraryThatIsBackIsFoundWithoutAnyoneLooking() = runBlocking {
+        put("Pass.pdf")
+        server.isDown = true
+        shelf.refresh()
+        assertFalse(stock.work(name))
+        server.isDown = false
+        assertTrue(stock.work(name))
+        assertEquals(listOf("Pass.pdf"), server.copied)
     }
 
     @Test
