@@ -87,13 +87,23 @@ internal interface Api {
 
     @Streaming
     @GET("api/documents/{id}/download/")
-    suspend fun download(@Path("id") id: Int, @Query("original") original: Boolean?): Response<ResponseBody>
+    suspend fun download(
+        @Path("id") id: Int,
+        @Query("original") original: Boolean?,
+        @Query("version") version: Int?,
+    ): Response<ResponseBody>
+
+    @GET("api/documents/{id}/metadata/")
+    suspend fun checksums(@Path("id") id: Int, @Query("version") version: Int): Checksums
 
     @Multipart @POST("api/documents/post_document/") suspend fun upload(@Part parts: List<MultipartBody.Part>): String
 
     @Multipart
     @POST("api/documents/{id}/update_version/")
     suspend fun addVersion(@Path("id") id: Int, @Part document: MultipartBody.Part): String
+
+    @DELETE("api/documents/{id}/versions/{version}/")
+    suspend fun deleteVersion(@Path("id") id: Int, @Path("version") version: Int): Response<Unit>
 
     @POST("api/documents/{id}/notes/") suspend fun addNote(@Path("id") id: Int, @Body note: NewNote): List<Note>
 

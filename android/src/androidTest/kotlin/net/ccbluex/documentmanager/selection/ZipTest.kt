@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.archive.Basis
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Directory
 import net.ccbluex.documentmanager.archive.Document
@@ -91,7 +92,7 @@ class ZipTest {
     @Test
     fun packsAChangeThatStillWaits() = runBlocking {
         val document = archive.save(emptyList(), bill, "%PDF-a".toByteArray())
-        shelf.rewrite(document, 6) { it.writeText("%PDF-signed") }
+        shelf.rewrite(document, Basis(6) {}) { it.writeText("%PDF-signed") }
         assertEquals("%PDF-signed", entries(shelf.zip(app, "Zip", listOf(document))).values.first().decodeToString())
     }
 

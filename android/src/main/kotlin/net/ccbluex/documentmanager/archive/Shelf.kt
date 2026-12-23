@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.settings.Library
@@ -237,10 +238,11 @@ class Shelf(
 
     suspend fun rewrite(
         document: Document,
-        size: Long,
+        basis: Basis,
         items: List<String> = emptyList(),
+        canUndo: Boolean = true,
         write: (File) -> Unit,
-    ) = outbox.change(library.id, document, size, items, write)
+    ) = outbox.change(library.id, document, basis, items, canUndo, write)
 
     fun uri(document: Document): Uri? = ((archive as? FolderArchive)?.files as? DocumentTree)?.open(document.path)
 
@@ -273,6 +275,38 @@ class Shelf(
             updated
         }
 
+    suspend fun revert(document: Document, pdf: File, key: String): Document =
+        edit(document) { latest ->
+            val reverted = archive.revert(latest, pdf, key)
+            remember(reverted, pdf)
+            replace(latest, reverted)
+            reverted
+        }
+
+    suspend fun earlier(document: Document): List<Document> = archive.earlier(document)
+
+    suspend fun putBack(version: Document): Document {
+        outbox.deliver(this, version.earlierOf.orEmpty())?.let { throw it }
+        val current = version.earlierOf?.let { find(it) } ?: throw DocumentGoneException(version.path)
+        val pdf = withContext(Dispatchers.IO) { File.createTempFile("earlier", ".pdf", app.cacheDir) }
+        try {
+            stored { archive.copy(version, pdf) }
+            outbox.revert(library.id, current, pdf)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { pdf.delete() }
+        }
+        outbox.deliver(this, current.id)
+        return document(current.id) ?: current
+    }
+
+    suspend fun putNext(version: Document): Document {
+        val current = document(version.earlierOf.orEmpty())
+        val title =
+            version.title.takeIf { it != current?.title } ?: app.getString(R.string.trash_earlier_title, version.title)
+        val details = version.details.copy(title = title, payment = null, reminder = null)
+        return update(restore(version.copy(details = details))) { details.copy(added = it.added) }
+    }
+
     suspend fun move(document: Document, project: List<String>): Document =
         edit(document) { latest -> archive.move(latest, project).also { moved -> replace(latest, moved) } }
 
@@ -293,7 +327,7 @@ class Shelf(
         return archive.trash()
     }
 
-    fun follow(id: String, next: String) = followers.update { it + (id to next) }
+    fun follow(id: String, next: String) = followers.update { it - next + (id to next) }
 
     suspend fun undo() =
         withContext(NonCancellable) {

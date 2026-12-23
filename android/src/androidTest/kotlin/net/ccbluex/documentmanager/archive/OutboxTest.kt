@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.time.LocalDate
 import java.util.UUID
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -85,8 +86,8 @@ class OutboxTest {
         delay(2_500)
         folder.deleteRecursively()
         disk.deleteRecursively()
-        File(app.filesDir, name).deleteRecursively()
-        File(app.filesDir, "datastore/$name.json").delete()
+        listOf(name, "$name-before").forEach { File(app.filesDir, it).deleteRecursively() }
+        listOf(name, "$name-before").forEach { File(app.filesDir, "datastore/$it.json").delete() }
         list.delete()
         File(app.filesDir, "recent/$name").deleteRecursively()
         Unit
@@ -108,7 +109,16 @@ class OutboxTest {
     }
 
     private suspend fun Shelf.rewrite(document: Document, size: Int, pdf: String) =
-        rewrite(document, size.toLong()) { it.writeText(pdf) }
+        rewrite(document, Basis(size.toLong()) {}) { it.writeText(pdf) }
+
+    private suspend fun Shelf.rewrite(document: Document, basis: String, pdf: String) =
+        rewrite(document, Basis(basis.toByteArray())) { it.writeText(pdf) }
+
+    private suspend fun undo() = outbox.undo(assertNotNull(outbox.before.first()))
+
+    private suspend fun trashed(): List<String> = theirs.trash().map { theirs.read(it).decodeToString() }
+
+    private val reminder = Reminder(LocalDate.of(2027, 1, 10), "Abschnitt abgeben")
 
     private suspend fun Shelf.text(document: Document): String = read(document).decodeToString()
 
@@ -456,6 +466,202 @@ class OutboxTest {
     }
 
     @Test
+    fun undoBeforeTheUploadLeavesNoTraceAndKeepsWhatWasSetSince() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(listOf("Schule"), bill, "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        assertEquals("ab", shelf.text(document))
+        shelf.update(document) { it.copy(isPaid = true, reminder = reminder) }
+        server.isDown = true
+        assertFalse(outbox.deliver())
+        undo()
+        assertEquals(emptyList(), waiting())
+        assertNull(outbox.before.first())
+        server.isDown = false
+        assertTrue(outbox.deliver())
+        val stored = theirs.load().documents.single()
+        assertEquals("a", theirs.read(stored).decodeToString())
+        assertEquals(true to reminder, stored.details.run { isPaid to this.reminder })
+        assertEquals(emptyList(), trashed())
+        assertEquals(emptyList(), File(app.filesDir, "$name-before").list().orEmpty().toList())
+    }
+
+    @Test
+    fun undoAfterTheUploadChangesOnlyThePdf() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(listOf("Schule"), bill.copy(reminder = reminder), "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        assertTrue(outbox.deliver())
+        shelf.update(document) { it.copy(title = "Schwimmen", isPaid = true) }
+        server.isDown = true
+        undo()
+        assertEquals("a", shelf.text(document))
+        assertFalse(outbox.deliver())
+        assertEquals("a", shelf.text(document))
+        server.isDown = false
+        assertTrue(outbox.deliver())
+
+        val stored = theirs.load().documents.single()
+        assertEquals("a", theirs.read(stored).decodeToString())
+        assertEquals(document.id to listOf("Schule"), stored.id to stored.project)
+        val expected = bill.copy(title = "Schwimmen", reminder = reminder, isPaid = true, added = stored.details.added)
+        assertEquals(expected, stored.details)
+        assertEquals(listOf("ab"), trashed())
+        assertNull(outbox.before.first())
+    }
+
+    @Test
+    fun undoTakesBackOneChangeAtATime() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        shelf.rewrite(document, "ab", "abc")
+        undo()
+        assertEquals("ab", shelf.text(document))
+        assertTrue(outbox.deliver())
+        assertEquals("ab", stored(document))
+
+        shelf.rewrite(document, "ab", "abcd")
+        assertTrue(outbox.deliver())
+        undo()
+        assertTrue(outbox.deliver())
+        assertEquals("ab", stored(document))
+        assertEquals(setOf("a", "abcd"), trashed().toSet())
+
+        server.isDown = true
+        shelf.rewrite(document, "ab", "abcde")
+        undo()
+        assertEquals(emptyList(), waiting())
+    }
+
+    @Test
+    fun undoOfTheNextChangeKeepsTheUndoThatStillWaits() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        assertTrue(outbox.deliver())
+        undo()
+        shelf.rewrite(document, "a", "ac3")
+        undo()
+        assertEquals("a", shelf.text(document))
+        assertTrue(outbox.deliver())
+        assertEquals("a", stored(document))
+        assertEquals(listOf("ab"), trashed())
+    }
+
+    @Test
+    fun undoDuringAnUploadWinsInTheEnd() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        server.duringWrite = { undo() }
+        outbox.deliver()
+        assertEquals("ab", stored(document))
+        assertEquals("a", shelf.text(document))
+        assertTrue(outbox.deliver())
+        assertEquals("a", stored(document))
+        assertEquals(listOf("ab"), trashed())
+    }
+
+    @Test
+    fun undoSurvivesARestart() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        val text = File(app.filesDir, "datastore/$name-before.json").readText()
+        val before = assertNotNull(outbox.before.first())
+        assertTrue(document.id in text && before.pdf in text)
+        assertEquals("a", File(app.filesDir, "$name-before/${before.pdf}").readText())
+    }
+
+    @Test
+    fun onlyTheLastChangeOfADocumentThatIsThereCanBeUndone() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        val first = assertNotNull(outbox.before.first())
+        shelf.rewrite(document, "ab", "abc")
+        outbox.undo(first)
+        assertEquals("abc", shelf.text(document))
+        shelf.rewrite(document, Basis("abc".toByteArray()), canUndo = false) { it.writeText("abcd") }
+        assertNull(outbox.before.first())
+        shelf.rewrite(document, "abcd", "abcde")
+        shelf.delete(document)
+        assertNull(outbox.before.first())
+    }
+
+    @Test
+    fun undoFollowsADocumentThatGotANewIdAndItsOldOneBack() = runBlocking {
+        val folder = FolderArchive(server)
+        val archive =
+            object : Archive by folder {
+                override suspend fun replace(document: Document, pdf: File, key: String): Document =
+                    folder.save(document.project, document.details, pdf, key).also { folder.delete(document) }
+
+                override suspend fun revert(document: Document, pdf: File, key: String): Document {
+                    folder.delete(document)
+                    return folder.restore(folder.trash().single { it.size == pdf.length() })
+                }
+            }
+        val shelf = Shelf(app, library, archive, outbox).also { shelf = it }
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        assertTrue(outbox.deliver())
+        val changed = assertNotNull(shelf.document(document.id))
+        assertTrue(changed.id != document.id)
+        assertEquals(changed.id, outbox.before.first()?.document)
+        undo()
+        assertTrue(outbox.deliver())
+        listOf(document.id, changed.id).forEach { assertEquals(document.id, shelf.document(it)?.id) }
+        assertEquals("a", shelf.text(document))
+    }
+
+    @Test
+    fun undoNeverOverwritesAnotherPhone() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        assertTrue(outbox.deliver())
+        theirs.update(theirs.load().documents.single(), "a theirs".toByteArray())
+        undo()
+        assertTrue(outbox.deliver())
+        assertEquals("a theirs", stored(document))
+        assertEquals(setOf("a theirs", "a"), theirs.load().documents.map { theirs.read(it).decodeToString() }.toSet())
+    }
+
+    @Test
+    fun anEarlierVersionTakesThePlaceOfTheCurrentOne() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(listOf("Schule"), bill.copy(reminder = reminder), "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        assertTrue(outbox.deliver())
+        shelf.rewrite(document, "ab", "abc")
+        val back = shelf.putBack(shelf.earlier(document).single())
+        assertEquals(document.id, back.id)
+        assertEquals("a", shelf.text(back))
+        val stored = theirs.load().documents.single()
+        assertEquals("a", theirs.read(stored).decodeToString())
+        assertEquals(bill.payment to reminder, stored.details.run { payment to this.reminder })
+        assertEquals(listOf("abc"), trashed())
+        assertEquals(emptyList(), waiting())
+        assertNull(outbox.before.first())
+    }
+
+    @Test
+    fun anEarlierVersionNextToTheCurrentOneIsNotPaidOrRemindedTwice() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(listOf("Schule"), bill.copy(reminder = reminder), "a".toByteArray())
+        shelf.rewrite(document, "a", "ab")
+        assertTrue(outbox.deliver())
+        val copy = shelf.putNext(shelf.earlier(document).single())
+        assertEquals(app.getString(R.string.trash_earlier_title, "Strom"), copy.title)
+        assertEquals("a" to "ab", shelf.text(copy) to shelf.text(document))
+        val contents = theirs.load()
+        assertEquals(listOf(reminder), contents.documents.mapNotNull { it.details.reminder })
+        assertEquals(listOf(document.id), contents.unpaid.map { it.id })
+    }
+
+    @Test
     fun showsWhatAnotherPhoneStored() = runBlocking {
         val shelf = opened()
         val document = shelf.save(emptyList(), bill, "a".toByteArray())
@@ -471,7 +677,7 @@ class OutboxTest {
         val shelf = opened()
         val document = shelf.save(emptyList(), bill, "a".toByteArray())
         val size = Runtime.getRuntime().maxMemory() * 5 / 4
-        shelf.rewrite(document, 1) { file -> RandomAccessFile(file, "rw").use { it.setLength(size) } }
+        shelf.rewrite(document, Basis(1) {}) { file -> RandomAccessFile(file, "rw").use { it.setLength(size) } }
         assertTrue(outbox.deliver())
         assertEquals(size, File(folder, document.path).length())
         assertEquals(emptyList(), waiting())
@@ -487,7 +693,7 @@ class OutboxTest {
         val shelf = Shelf(app, library, archive, outbox).also { shelf = it }
         val document = shelf.save(emptyList(), bill, "a".toByteArray())
         val size = Runtime.getRuntime().maxMemory() / 2
-        shelf.rewrite(document, 1) { file -> RandomAccessFile(file, "rw").use { it.setLength(size) } }
+        shelf.rewrite(document, Basis(1) {}) { file -> RandomAccessFile(file, "rw").use { it.setLength(size) } }
         assertTrue(outbox.deliver())
         assertEquals(app.getString(R.string.tools_error_memory), waiting().single().error)
     }
@@ -671,8 +877,8 @@ class OutboxTest {
     fun namesTheDocumentsOfAReviewItTookOver() = runBlocking {
         val shelf = opened()
         val document = shelf.save(emptyList(), bill, "a".toByteArray())
-        shelf.rewrite(document, 1, listOf("page-1")) { it.writeText("ab") }
-        shelf.rewrite(document, 2, listOf("page-2")) { it.writeText("abc") }
+        shelf.rewrite(document, Basis(1) {}, listOf("page-1")) { it.writeText("ab") }
+        shelf.rewrite(document, Basis(2) {}, listOf("page-2")) { it.writeText("abc") }
         val key = key()
         outbox.add(pending(key)) { it.writeText("b") }
         assertEquals(setOf("page-1", "page-2", key), outbox.keys())

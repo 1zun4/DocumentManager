@@ -97,8 +97,8 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
 
     public suspend fun suggestions(id: Int): Suggestions = request { api.suggestions(id) }
 
-    public suspend fun file(id: Int, original: Boolean = false): Original = request {
-        val response = api.download(id, original.takeIf { it })
+    public suspend fun file(id: Int, original: Boolean = false, version: Int? = null): Original = request {
+        val response = api.download(id, original.takeIf { it }, version)
         if (!response.isSuccessful) throw HttpException(response)
         val body = response.body()
         val name = response.headers()["Content-Disposition"]?.let(::fileName)
@@ -137,6 +137,15 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
 
     internal suspend fun addVersion(id: Int, fileName: String, pdf: RequestBody): String = request {
         api.addVersion(id, part(fileName, pdf))
+    }
+
+    internal suspend fun checksums(id: Int, version: Int): Set<String> = request {
+        api.checksums(id, version).run { setOfNotNull(original, archive) }
+    }
+
+    internal suspend fun deleteVersion(id: Int, version: Int): Unit = request {
+        val response = api.deleteVersion(id, version)
+        if (!response.isSuccessful) throw HttpException(response)
     }
 
     public suspend fun addNote(id: Int, note: String): List<Note> = request { api.addNote(id, NewNote(note)) }

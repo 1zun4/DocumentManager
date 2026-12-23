@@ -55,7 +55,10 @@ fun ToolsScreen(
 ) {
     val app = LocalContext.current.applicationContext as Application
     var last by rememberSaveable { mutableStateOf(start) }
-    val model = viewModel { ToolsModel(app, listOf(TitledPdf(title, pdf))).apply { tool = last } }
+    val model =
+        viewModel(key = "tools-${System.identityHashCode(pdf)}") {
+            ToolsModel(app, listOf(TitledPdf(title, pdf))).apply { tool = last }
+        }
     val tool = model.tool
     LaunchedEffect(tool) { if (!model.isGoingOn) last = tool }
     val leave = { if (start == null) model.leave() else onClose() }

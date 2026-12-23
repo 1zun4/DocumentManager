@@ -2,8 +2,13 @@ package net.ccbluex.documentmanager.reader
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.MotionEvent
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPoint
+import androidx.pdf.view.PdfView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
@@ -24,18 +29,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import net.ccbluex.documentmanager.MainActivity
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.DocumentChangedException
+import net.ccbluex.documentmanager.archive.isSame
 import net.ccbluex.documentmanager.pdf.jpeg
 import net.ccbluex.documentmanager.pdf.open
 import net.ccbluex.documentmanager.pdf.sample
 import org.junit.After
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -46,8 +55,9 @@ class ReaderStateTest {
     private val stored = File(app.cacheDir, "stored-${UUID.randomUUID()}.pdf")
     private val store = ViewModelStore()
     private val state = ReaderState(app, "test").also { store.put("reader", it) }
-    private var handOver: suspend (File, Long) -> Unit = { edited, size ->
-        assertEquals(stored.length(), size)
+    private var handOver: suspend (File, File, Boolean) -> Unit = { edited, basis, canUndo ->
+        assertTrue(basis.isSame(stored))
+        assertTrue(canUndo)
         edited.copyTo(stored, overwrite = true)
     }
 
@@ -60,7 +70,9 @@ class ReaderStateTest {
 
     private suspend fun show(version: Int) =
         withContext(Dispatchers.Main) {
-            state.open(version, { stored.copyTo(it, overwrite = true) }, { file, size -> handOver(file, size) })
+            state.open(version, { stored.copyTo(it, overwrite = true) }) { file, basis, canUndo ->
+                handOver(file, basis, canUndo)
+            }
         }
 
     private suspend fun note(text: String) =
@@ -121,6 +133,48 @@ class ReaderStateTest {
     }
 
     @Test
+    fun aNewFileAppearsAfterTheOldOneWasDragged() = runBlocking {
+        assumeTrue(app.getSystemService(PowerManager::class.java).isInteractive)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            var loads = 0
+            val shown = CompletableDeferred<PdfView>()
+            scenario.onActivity { activity ->
+                val view = PdfView(activity)
+                activity.setContentView(view)
+                view.addOnFirstContentLoadListener(
+                    object : PdfView.OnFirstContentLoadListener {
+                        override fun onFirstContentLoad() {
+                            loads++
+                        }
+                    }
+                )
+                state.attach(view)
+                shown.complete(view)
+            }
+            stored.writeBytes(sample(pages = 1))
+            show(1)
+            await { loads == 1 }
+            withContext(Dispatchers.Main) { shown.await().drag() }
+            stored.writeBytes(sample(pages = 1, rotation = 90))
+            show(2)
+            await { loads == 2 }
+        }
+    }
+
+    private fun PdfView.drag() {
+        val start = SystemClock.uptimeMillis()
+        fun touch(action: Int, after: Long, y: Float) {
+            val event = MotionEvent.obtain(start, start + after, action, width / 2f, y, 0)
+            dispatchTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN, 0, 900f)
+        repeat(10) { touch(MotionEvent.ACTION_MOVE, 50L * (it + 1), 880f - 20 * it) }
+        repeat(6) { touch(MotionEvent.ACTION_MOVE, 550L + 50 * it, 700f) }
+        touch(MotionEvent.ACTION_UP, 850, 700f)
+    }
+
+    @Test
     fun keepsWhatIsOnScreenWhenTheFileIsTheSame() = runBlocking {
         stored.writeBytes(sample())
         show(1)
@@ -136,13 +190,13 @@ class ReaderStateTest {
         stored.writeBytes(sample())
         show(1)
         await { state.document != null }
-        handOver = { _, _ -> throw IOException("No space left") }
+        handOver = { _, _, _ -> throw IOException("No space left") }
         note("Lost")
         await { state.notice != null }
         assertEquals(R.string.reader_edit_failed, state.notice)
         assertEquals(emptyList(), state.notes)
         withContext(Dispatchers.Main) { state.notice = null }
-        handOver = { _, _ -> throw DocumentChangedException("a.pdf") }
+        handOver = { _, _, _ -> throw DocumentChangedException("a.pdf") }
         note("Too late")
         await { state.notice != null }
         assertEquals(R.string.reader_changed, state.notice)

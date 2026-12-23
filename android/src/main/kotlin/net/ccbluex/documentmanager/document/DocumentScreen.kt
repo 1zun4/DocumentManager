@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonAdd
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
@@ -76,6 +78,7 @@ import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.contact.call
 import net.ccbluex.documentmanager.contact.rememberContactPicker
 import net.ccbluex.documentmanager.formatted
+import net.ccbluex.documentmanager.home.EarlierVersion
 import net.ccbluex.documentmanager.home.Saved
 import net.ccbluex.documentmanager.home.relative
 import net.ccbluex.documentmanager.home.reminded
@@ -111,6 +114,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
     var sheet by rememberSaveable { mutableStateOf(false) }
     var moving by rememberSaveable { mutableStateOf(false) }
     var reminding by rememberSaveable { mutableStateOf(false) }
+    var comparing by rememberSaveable { mutableStateOf(false) }
     val notifications = rememberNotificationPermission()
     var deleting by rememberSaveable { mutableStateOf(false) }
     val details = document?.details
@@ -150,7 +154,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                             Overflow(
                                 isPdf = model.isPdf,
                                 actions =
-                                    listOf(
+                                    listOfNotNull(
                                         Action(R.string.edit_details, Icons.Outlined.Edit) {
                                             open(Screen.Edit(library, model.id))
                                         },
@@ -169,6 +173,11 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
                                         },
                                         Action(R.string.print, Icons.Outlined.Print, pdfOnly = true) {
                                             model.print(context)
+                                        },
+                                        model.earlier?.let {
+                                            Action(R.string.document_earlier, Icons.Outlined.History) {
+                                                comparing = true
+                                            }
                                         },
                                     ),
                                 reader = reader,
@@ -246,24 +255,43 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
             onDismiss = { reminding = false },
         )
     }
+    model.earlier
+        ?.takeIf { comparing }
+        ?.let { version ->
+            EarlierVersion(
+                version = version,
+                pages = remember(version) { model.pages(version) },
+                onDismiss = { comparing = false },
+                onPutNext = {
+                    comparing = false
+                    model.putNext(version)
+                },
+            ) {
+                comparing = false
+                model.putBack(version)
+            }
+        }
     if (deleting) {
-        AlertDialog(
-            onDismissRequest = { deleting = false },
-            title = { Text(stringResource(R.string.delete_title)) },
-            text = { Text(stringResource(R.string.delete_text)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        deleting = false
-                        model.delete()
-                    }
-                ) {
-                    Text(stringResource(R.string.delete))
-                }
-            },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.cancel)) } },
-        )
+        DeleteDialog(details?.reminder?.date, onDismiss = { deleting = false }) {
+            deleting = false
+            model.delete()
+        }
     }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun DeleteDialog(reminder: LocalDate?, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    val text =
+        reminder?.let { stringResource(R.string.delete_text_reminder, it.formatted()) }
+            ?: stringResource(R.string.delete_text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.delete_title)) },
+        text = { Text(text) },
+        confirmButton = { TextButton(onClick = onDelete) { Text(stringResource(R.string.delete)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** @agent claude-opus-5-6 */

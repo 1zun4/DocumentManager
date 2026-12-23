@@ -26,6 +26,7 @@ public data class Document(
     val deleted: Long? = null,
     val revision: String? = null,
     val checksum: String? = null,
+    val earlierOf: String? = null,
 ) {
     public val stamp: String
         get() = checksum ?: "$size-$modified"
@@ -54,7 +55,7 @@ public data class Document(
         get() = isPaid == false
 
     public val isEarlierVersion: Boolean
-        get() = deleted != null && id.length > 36 && Regex("""-\d{4}-\d{2}-\d{2}$""") in id
+        get() = earlierOf != null
 
     internal fun isLongOverdue(today: LocalDate): Boolean =
         details.payment?.due?.let { it < today.minusDays(60) } == true

@@ -138,6 +138,7 @@ class App : Application() {
         preferences(this).updateData { it.copy(pages = it.pages - documents) }
         forget(this, library.id)
         Settlement.forget(this, library.id)
+        outbox.forget(library.id)
         shelf?.close()
         shelf?.join()
         dropCopies()

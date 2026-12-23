@@ -109,6 +109,22 @@ class StoppedTest {
         }
 
     @Test
+    fun `putting an earlier version back loses neither of the two`() {
+        val signed = byteArrayOf(7, 7)
+        val earlier = File.createTempFile("earlier", ".pdf").apply { writeBytes(pdf) }
+        atEveryWrite({ library ->
+            val changed = FolderArchive(library.files).update(library.document, signed)
+            revert(changed, earlier, "key")
+        }) { library, contents ->
+            val document = assertNotNull(contents.document(library.document.id))
+            assertEquals(bill.payment to bill.reminder, document.details.payment to document.details.reminder)
+            val versions = (earlier(document) + document).map { read(it).toList() }
+            assertTrue(versions.containsAll(listOf(pdf.toList(), signed.toList())), "$versions")
+        }
+        earlier.delete()
+    }
+
+    @Test
     fun `moving keeps the document and its details`() =
         atEveryWrite({ move(it.document, listOf("Wohnung", "Strom")) }) { library, contents ->
             assertKept(contents, library.document.id, pdf)

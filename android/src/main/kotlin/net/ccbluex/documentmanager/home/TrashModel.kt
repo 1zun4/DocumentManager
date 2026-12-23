@@ -14,8 +14,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.App
-import net.ccbluex.documentmanager.R
-import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.library.describe
@@ -34,18 +32,16 @@ class TrashModel(private val app: App, private val library: String) : ViewModel(
 
     fun load() = attempt { documents = it.trash() }
 
+    fun isReplaced(document: Document): Boolean =
+        app.shelves.value.firstOrNull { it.library.id == library }?.document(document.earlierOf.orEmpty()) != null
+
     fun restore(document: Document) = attempt { shelf ->
-        val back = shelf.restore(document)
-        val current = shelf.contents.value?.document(document.id.take(36))
-        restored =
-            if (document.isEarlierVersion && current != null) {
-                val title =
-                    document.title.takeIf { it != current.title }
-                        ?: app.getString(R.string.trash_earlier_title, document.title)
-                shelf.update(back) { it.copy(title = title, payment = null, reminder = null) }
-            } else {
-                back
-            }
+        restored = if (isReplaced(document)) shelf.putNext(document) else shelf.restore(document)
+        documents = shelf.trash()
+    }
+
+    fun putBack(version: Document) = attempt { shelf ->
+        restored = shelf.putBack(version)
         documents = shelf.trash()
     }
 
@@ -53,14 +49,7 @@ class TrashModel(private val app: App, private val library: String) : ViewModel(
         restored = null
     }
 
-    fun pages(document: Document): Flow<Bitmap> = flow {
-        val bytes = shelf()?.read(document) ?: return@flow
-        if (document.isPdf) {
-            emitAll(app.pdf.pages(bytes, 1080).take(3))
-        } else {
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { emit(it) }
-        }
-    }
+    fun pages(document: Document): Flow<Bitmap> = flow { shelf()?.let { emitAll(it.pages(app, document)) } }
 
     private suspend fun shelf(): Shelf? = app.shelves().firstOrNull { it.library.id == library }
 
@@ -74,5 +63,15 @@ class TrashModel(private val app: App, private val library: String) : ViewModel(
                     describe(app, e)
                 }
         }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+fun Shelf.pages(app: App, document: Document): Flow<Bitmap> = flow {
+    val bytes = read(document)
+    if (document.isPdf) {
+        emitAll(app.pdf.pages(bytes, 1080).take(3))
+    } else {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { emit(it) }
     }
 }

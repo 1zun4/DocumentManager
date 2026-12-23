@@ -28,6 +28,7 @@ import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document as Item
 import net.ccbluex.documentmanager.archive.DocumentGoneException
+import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Iban
 import net.ccbluex.documentmanager.payment.Payment
@@ -152,6 +153,67 @@ class PaperlessLiveTest {
             assertTrue(paid.details.isPaid)
             assertTrue("Signed $run".filterNot { it == ' ' } in new.content.filterNot { it == ' ' }, new.content)
             if (new.id != old.id) assertTrue(archive.trash().any { it.id == saved.id })
+        }
+
+    private fun file(bytes: ByteArray): File =
+        File.createTempFile("paperless", ".pdf").apply {
+            deleteOnExit()
+            writeBytes(bytes)
+        }
+
+    @Test
+    fun `undo brings the earlier file back and keeps what changed since`() =
+        runBlocking<Unit> {
+            val paperless = signedIn()
+            val archive = PaperlessArchive(paperless, "Paperless")
+            val payment = Payment("Schule", null, amount = Amount(1200))
+            val reminder = Reminder(LocalDate.of(2027, 1, 10), "Abgeben")
+            val details = Details("Zettel $run", payment = payment, reminder = reminder)
+            val saved = archive.filed(listOf("Schule $run"), details, pdf(listOf("Clean $run")))
+            paperless.addNote(saved.id.toInt(), "keep me")
+            val clean = file(archive.read(saved))
+            val signed = file(pdf(listOf("Signed $run")))
+            val changed = settled { archive.replace(saved, signed, "signed $run") }
+            val paid = archive.update(changed) { it.copy(title = "Schwimmen $run", isPaid = true) }
+            val earlier = archive.earlier(paid).single()
+            assertEquals(paid.id, earlier.earlierOf)
+            assertContentEquals(clean.readBytes(), archive.read(earlier))
+
+            val back = settled { archive.revert(paid, clean, "undo $run") }
+            assertContentEquals(clean.readBytes(), archive.read(back))
+            assertEquals(saved.id, back.id)
+            assertEquals(listOf("Schule $run"), back.project)
+            val kept =
+                back.details.run { copy(added = null) to paperless.document(back.id.toInt()).notes.map { it.note } }
+            assertEquals(
+                details.copy(title = "Schwimmen $run", isPaid = true, created = kept.first.created),
+                kept.first,
+            )
+            assertEquals(listOf("keep me"), kept.second)
+            listOf(saved, changed).forEach { assertEquals(back.id, archive.current(it).id) }
+
+            val undone = archive.trash().single { it.earlierOf == back.id }
+            assertEquals("Schwimmen $run", undone.title)
+            val again = settled { archive.revert(back, file(archive.read(undone)), "again $run") }
+            assertTrue("Signed" in paperless.document(again.id.toInt()).content)
+            assertEquals(payment to reminder, again.details.payment to again.details.reminder)
+            assertTrue(archive.earlier(again).isNotEmpty())
+        }
+
+    @Test
+    fun `a version can be filed as a document of its own`() =
+        runBlocking<Unit> {
+            val paperless = signedIn()
+            val archive = PaperlessArchive(paperless, "Paperless")
+            val saved = archive.filed(emptyList(), Details("Form $run"), pdf(listOf("Blank $run")))
+            val filled = settled { archive.replace(saved, file(pdf(listOf("Filled $run"))), "filled $run") }
+            val version = archive.earlier(filled).single()
+            val copy = archive.restore(version)
+            assertTrue(copy.id != filled.id && copy.deleted == null)
+            assertEquals(copy.id, archive.update(copy) { it.copy(title = "Blank form $run") }.id)
+            assertEquals("Form $run", archive.current(filled).title)
+            val texts = listOf(copy, filled).map { paperless.document(it.id.toInt()).content }
+            assertTrue("Blank" in texts[0] && "Filled" in texts[1], "$texts")
         }
 
     @Test

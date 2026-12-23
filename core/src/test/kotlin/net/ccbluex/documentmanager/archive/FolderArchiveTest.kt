@@ -173,6 +173,91 @@ class FolderArchiveTest {
         assertEquals(3, archive.load().documents.size)
     }
 
+    private fun pdf(vararg bytes: Byte): File =
+        File.createTempFile("pdf", null).apply {
+            deleteOnExit()
+            writeBytes(bytes)
+        }
+
+    private suspend fun kept(): List<List<Byte>> = archive.trash().map { archive.read(it).toList() }
+
+    @Test
+    fun `undo puts the earlier pdf back and changes nothing else`() = runBlocking {
+        val reminder = Reminder(LocalDate.of(2027, 1, 10), "Abschnitt abgeben")
+        val saved = archive.save(listOf("Schule"), bill.copy(reminder = reminder), byteArrayOf(1))
+        val signed = archive.replace(saved, pdf(1, 2), "a")
+        assertEquals(listOf(saved.id), archive.earlier(signed).map { it.earlierOf })
+        theirs.update(signed) { it.copy(title = "Schwimmen", isPaid = true) }
+
+        archive.revert(signed, pdf(1), "b")
+        val back = archive.load().documents.single()
+        assertContentEquals(byteArrayOf(1), archive.read(back))
+        assertEquals(saved.id to listOf("Schule"), back.id to back.project)
+        assertEquals(
+            Triple("Schwimmen", bill.payment, reminder),
+            back.details.run { Triple(title, payment, this.reminder) },
+        )
+        assertTrue(back.details.isPaid)
+        assertEquals(listOf(listOf<Byte>(1, 2)), kept())
+        assertEquals(listOf(back.id), archive.earlier(back).map { it.earlierOf })
+    }
+
+    @Test
+    fun `keeps the first version of a day and every one that was put away`() = runBlocking {
+        val saved = archive.save(emptyList(), bill, byteArrayOf(1))
+        val first = archive.replace(saved, pdf(1, 2), "a")
+        val second = archive.replace(first, pdf(1, 2, 3), "b")
+        now += 1000
+        val back = archive.revert(second, pdf(1, 2), "c")
+        assertContentEquals(byteArrayOf(1, 2), archive.read(back))
+        assertEquals(setOf(listOf<Byte>(1), listOf<Byte>(1, 2, 3)), kept().toSet())
+        assertEquals(back.size, archive.revert(second, pdf(1, 2), "c").size)
+        assertEquals(listOf(1L, 3L), archive.earlier(back).map { it.size })
+        assertEquals(2, archive.trash().size)
+
+        val clean = archive.revert(back, pdf(1), "d")
+        assertEquals(setOf(listOf<Byte>(1, 2, 3), listOf<Byte>(1, 2)), kept().toSet())
+        val marked = archive.replace(clean, pdf(1, 2, 3, 4), "e")
+        assertEquals(setOf(listOf<Byte>(1), listOf<Byte>(1, 2), listOf<Byte>(1, 2, 3)), kept().toSet())
+        assertEquals(List(3) { saved.id }, archive.earlier(marked).map { it.earlierOf })
+        archive.revert(marked, pdf(1, 2, 3), "f")
+        assertEquals(setOf(listOf<Byte>(1), listOf<Byte>(1, 2), listOf<Byte>(1, 2, 3, 4)), kept().toSet())
+        assertEquals(1, archive.load().documents.size)
+    }
+
+    @Test
+    fun `a pdf of the same length is still another version`() = runBlocking {
+        val saved = archive.save(emptyList(), bill, byteArrayOf(1, 1))
+        val filled = archive.replace(saved, pdf(1, 2), "a")
+        repeat(2) {
+            assertContentEquals(byteArrayOf(1, 1), archive.read(archive.revert(filled, pdf(1, 1), "b")))
+            assertEquals(listOf(listOf<Byte>(1, 2)), kept())
+        }
+    }
+
+    @Test
+    fun `undo leaves alone what another phone changed`() = runBlocking {
+        val saved = archive.save(emptyList(), bill, byteArrayOf(1))
+        val signed = archive.replace(saved, pdf(1, 2), "a")
+        theirs.replace(signed, pdf(1, 2, 3), "b")
+        assertFailsWith<DocumentChangedException> { archive.revert(signed, pdf(1), "c") }
+        assertContentEquals(byteArrayOf(1, 2, 3), archive.read(saved))
+    }
+
+    @Test
+    fun `a version filed as a document of its own has versions of its own`() = runBlocking {
+        val saved = archive.save(emptyList(), bill, byteArrayOf(1))
+        val signed = archive.replace(saved, pdf(1, 2), "a")
+        val copy = archive.restore(archive.trash().single())
+        assertEquals(emptyList(), archive.earlier(signed))
+        val marked = archive.replace(copy, pdf(1, 3), "b")
+        assertEquals(listOf(copy.id), archive.earlier(marked).map { it.earlierOf })
+        assertEquals(emptyList(), archive.earlier(signed))
+        archive.revert(marked, pdf(1), "c")
+        assertContentEquals(byteArrayOf(1), archive.read(copy))
+        assertContentEquals(byteArrayOf(1, 2), archive.read(signed))
+    }
+
     @Test
     fun `keeps headings per project`() = runBlocking {
         archive.save(listOf("Wohnung"), Details("Mietvertrag"), byteArrayOf(1))

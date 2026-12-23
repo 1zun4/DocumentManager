@@ -60,10 +60,18 @@ public data class Document(
     val permissions: JsonObject? = null,
     val notes: List<Note> = emptyList(),
     val versions: List<FileVersion> = emptyList(),
+    @SerialName("root_document") val root: Int? = null,
 )
 
 /** @agent claude-opus-5-6 */
-@Serializable public data class FileVersion(val id: Int, val checksum: String? = null)
+@Serializable public data class FileVersion(val id: Int, val checksum: String? = null, val added: String? = null)
+
+/** @agent claude-opus-5-6 */
+@Serializable
+internal data class Checksums(
+    @SerialName("original_checksum") val original: String? = null,
+    @SerialName("archive_checksum") val archive: String? = null,
+)
 
 /** @agent claude-opus-5-6 */
 @Serializable public data class Note(val note: String, val created: String = "")
@@ -106,6 +114,9 @@ public data class Task(
             val reason = (result as? JsonObject)?.let { it["error_message"] ?: it["reason"] } ?: result
             return (reason as? JsonPrimitive)?.contentOrNull ?: status
         }
+
+    internal val duplicate: Int?
+        get() = Regex("""It is a duplicate of .*#(\d+)""").find(problem)?.groupValues?.get(1)?.toIntOrNull()
 
     internal val refusal: Refusal?
         get() =

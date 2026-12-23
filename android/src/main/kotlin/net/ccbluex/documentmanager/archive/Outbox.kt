@@ -41,6 +41,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.ServiceException
@@ -72,7 +73,26 @@ data class Pending(
 )
 
 /** @agent claude-opus-5-6 */
-@Serializable data class Change(val document: String, val size: Long)
+@Serializable data class Change(val document: String, val size: Long, val isUndo: Boolean = false)
+
+/** @agent claude-opus-5-6 */
+class Basis(val size: Long, val write: (File) -> Unit) {
+    constructor(file: File) : this(file.length(), { file.copyTo(it, overwrite = true) })
+
+    constructor(pdf: ByteArray) : this(pdf.size.toLong(), { it.writeBytes(pdf) })
+}
+
+/** @agent claude-opus-5-6 */
+@Serializable
+data class Before(
+    val library: String,
+    val document: String,
+    val pdf: String,
+    val change: String,
+    val size: Long,
+    val waiting: Change?,
+    val since: Long,
+)
 
 /** @agent claude-opus-5-6 */
 @Serializable data class Scans(val library: String, val documents: List<String>)
@@ -98,6 +118,13 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
             produceFile = { app.dataStoreFile("$name.json") },
         )
     private val folder = File(app.filesDir, name)
+    private val undo: DataStore<Before?> =
+        DataStoreFactory.create(
+            serializer = JsonSerializer(null, Before.serializer().nullable),
+            corruptionHandler = ReplaceFileCorruptionHandler { null },
+            produceFile = { app.dataStoreFile("$name-before.json") },
+        )
+    private val earlier = File(app.filesDir, "$name-before")
     private val files = Mutex()
     private val delivering = Mutex()
     private val arrived = MutableStateFlow<List<Pair<Shelf, Document>>>(emptyList())
@@ -108,7 +135,11 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
 
     val items: Flow<List<Pending>> = store.data
 
+    val before: Flow<Before?> = undo.data
+
     val saved: StateFlow<List<Pair<Shelf, Document>>> = arrived.asStateFlow()
+
+    fun announce(shelf: Shelf, document: Document) = arrived.update { it + (shelf to document) }
 
     fun forget(saved: List<Pair<Shelf, Document>>) = arrived.update { it - saved.toSet() }
 
@@ -122,30 +153,107 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
     suspend fun change(
         library: String,
         document: Document,
-        size: Long,
+        basis: Basis,
         items: List<String> = emptyList(),
+        canUndo: Boolean = true,
         write: (File) -> Unit,
     ) =
         withContext(NonCancellable) {
             files.withLock {
-                val earlier = store.data.first().firstOrNull { it.changes(library, document.id) }
-                if (earlier != null && File(earlier.pdf).length() != size) {
+                val waiting = store.data.first().firstOrNull { it.changes(library, document.id) }
+                if (waiting != null && File(waiting.pdf).length() != basis.size) {
                     throw DocumentChangedException(document.path)
                 }
-                val change =
-                    earlier
-                        ?: Pending(
-                            key = items.firstOrNull() ?: UUID.randomUUID().toString(),
-                            library = library,
-                            project = document.project,
-                            details = document.details.copy(title = document.title),
-                            change = Change(document.id, size),
-                        )
-                val pdf = keep(change.key, write).path
-                put(change.copy(pdf = pdf, hold = null, error = null, items = change.items + items))
+                val change = waiting ?: pending(library, document, basis.size, items.firstOrNull())
+                val pdf = keep(change.key, write)
+                put(change.with(pdf, isUndo = false).copy(items = change.items + items))
+                forget { true }
+                if (canUndo) remember(library, document, basis, pdf, waiting?.change)
             }
             deliverSoon()
         }
+
+    suspend fun undo(before: Before) {
+        val document = shelves().firstOrNull { it.library.id == before.library }?.find(before.document)
+        withContext(NonCancellable) {
+            files.withLock {
+                if (document == null) return@withLock
+                val last = undo.data.first()?.takeIf { it.pdf == before.pdf } ?: return@withLock
+                val waiting = store.data.first().firstOrNull { it.changes(last.library, last.document) }
+                val isUnsent = waiting != null && waiting.pdf != uploading && File(waiting.pdf).name == last.change
+                if (isUnsent && last.waiting == null) {
+                    drop(waiting)
+                } else {
+                    val change = waiting ?: pending(last.library, document, last.size)
+                    val pdf = keep(change.key) { File(earlier, last.pdf).copyTo(it) }
+                    put(change.with(pdf, isUndo = !isUnsent || last.waiting?.isUndo == true))
+                }
+                forget { true }
+            }
+            deliverSoon()
+        }
+    }
+
+    suspend fun revert(library: String, document: Document, pdf: File) =
+        withContext(NonCancellable) {
+            files.withLock {
+                val change = pending(library, document, document.size)
+                put(change.with(keep(change.key) { pdf.copyTo(it) }, isUndo = true))
+                forget { true }
+            }
+            deliverSoon()
+        }
+
+    suspend fun forget(before: Before) = files.withLock { forget { it.pdf == before.pdf } }
+
+    suspend fun forget(library: String) = files.withLock { forget { it.library == library } }
+
+    private suspend fun forget(isMeant: (Before) -> Boolean) {
+        if (undo.data.first()?.let(isMeant) != true) return
+        undo.updateData { null }
+        withContext(Dispatchers.IO) { earlier.listFiles().orEmpty().forEach { it.delete() } }
+    }
+
+    private suspend fun remember(
+        library: String,
+        document: Document,
+        basis: Basis,
+        change: File,
+        waiting: Change?,
+    ) {
+        val file = File(earlier, "${UUID.randomUUID()}.pdf")
+        val before =
+            Before(
+                library = library,
+                document = document.id,
+                pdf = file.name,
+                change = change.name,
+                size = change.length(),
+                waiting = waiting,
+                since = System.currentTimeMillis(),
+            )
+        try {
+            withContext(Dispatchers.IO) {
+                earlier.mkdirs()
+                file.fill(basis.write)
+            }
+            undo.updateData { before }
+        } catch (_: IOException) {
+            file.delete()
+        }
+    }
+
+    private fun pending(library: String, document: Document, size: Long, key: String? = null) =
+        Pending(
+            key = key ?: UUID.randomUUID().toString(),
+            library = library,
+            project = document.project,
+            details = document.details.copy(title = document.title),
+            change = Change(document.id, size),
+        )
+
+    private fun Pending.with(pdf: File, isUndo: Boolean): Pending =
+        copy(pdf = pdf.path, hold = null, error = null, change = change?.copy(isUndo = isUndo))
 
     suspend fun keys(): Set<String> {
         unrecorded.await()
@@ -170,6 +278,7 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
     }
 
     suspend fun move(keys: Set<String>, library: String) {
+        files.withLock { forget { true } }
         store.updateData { items ->
             items.map { item ->
                 if (item.key !in keys) return@map item
@@ -238,9 +347,9 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         return store.data.first().none { !it.needsUser && it.library in open }
     }
 
-    suspend fun deliver(shelf: Shelf, document: String) {
-        val pending = store.data.first().firstOrNull { it.changes(shelf.library.id, document) } ?: return
-        delivering.withLock { deliver(pending.key, shelf, mutableListOf(), mutableListOf()) }
+    suspend fun deliver(shelf: Shelf, document: String): IOException? {
+        val pending = store.data.first().firstOrNull { it.changes(shelf.library.id, document) } ?: return null
+        return delivering.withLock { deliver(pending.key, shelf, mutableListOf(), mutableListOf()) }
     }
 
     suspend fun discard(key: String) {
@@ -249,6 +358,7 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
 
     suspend fun discard(library: String, document: String) {
         store.data.first().firstOrNull { it.changes(library, document) }?.let { remove(it) }
+        files.withLock { forget { it.library == library && it.document == document } }
     }
 
     private suspend fun schedule() {
@@ -267,6 +377,7 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
     }
 
     private suspend fun tidy(): List<File> {
+        tidyUndo()
         folder.mkdirs()
         val (parts, pdfs) = folder.listFiles().orEmpty().partition { it.extension == "part" }
         parts.forEach { it.delete() }
@@ -278,6 +389,14 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         } catch (_: IOException) {
             emptyList()
         }
+    }
+
+    private suspend fun tidyUndo() {
+        val yesterday = System.currentTimeMillis() - 24 * 60 * 60 * 1000
+        try {
+            val before = undo.updateData { it?.takeIf { before -> before.since > yesterday } }
+            earlier.listFiles().orEmpty().filter { it.name != before?.pdf }.forEach { it.delete() }
+        } catch (_: IOException) {}
     }
 
     private suspend fun recover(pdfs: List<File>) {
@@ -368,10 +487,12 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
     private suspend fun Shelf.apply(change: Change, pending: Pending, pdf: File): Document {
         val document = find(change.document) ?: Document(change.document, "", pending.project, pending.details)
         val key = UUID.nameUUIDFromBytes(pending.pdf.encodeToByteArray()).toString()
+        val changed = document.copy(size = change.size)
         try {
-            return replace(document.copy(size = change.size), pdf, key)
+            return if (change.isUndo) revert(changed, pdf, key) else replace(changed, pdf, key)
         } catch (_: DocumentChangedException) {
             check(change.document)
+            files.withLock { forget { it.library == library.id && it.document == change.document } }
             val title = app.getString(R.string.document_my_version, pending.details.title)
             val mine = pending.details.copy(title = title, payment = null, reminder = null, added = null)
             return save(pending.project, mine, pdf, key).also {
@@ -387,13 +508,17 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
 
     private suspend fun finish(pending: Pending, next: Change): Scans? = files.withLock {
         release(pending)
+        undo.updateData { before ->
+            val isMoved = before != null && pending.changes(before.library, before.document)
+            if (isMoved) before.copy(document = next.document) else before
+        }
         val left = store.updateData { items ->
             items.mapNotNull { item ->
                 when {
                     item.key != pending.key -> item
                     item.pdf == pending.pdf -> null
                     item.change == null -> item.copy(wasSent = true)
-                    else -> item.copy(change = next, error = null, hold = null)
+                    else -> item.copy(change = next.copy(isUndo = item.change.isUndo), error = null, hold = null)
                 }
             }
         }
@@ -425,6 +550,11 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
     }
 
     private suspend fun remove(pending: Pending) = files.withLock {
+        drop(pending)
+        forget { pending.changes(it.library, it.document) }
+    }
+
+    private suspend fun drop(pending: Pending) {
         withContext(Dispatchers.IO) { File(pending.pdf).delete() }
         store.updateData { items -> items.filterNot { it.key == pending.key } }
     }

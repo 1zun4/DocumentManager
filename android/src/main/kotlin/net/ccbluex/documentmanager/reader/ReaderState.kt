@@ -9,8 +9,10 @@ import android.graphics.PointF
 import android.graphics.RectF
 import android.os.ParcelFileDescriptor
 import android.os.RemoteException
+import android.os.SystemClock
 import android.util.Size
 import android.util.SparseArray
+import android.view.MotionEvent
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
@@ -79,7 +81,7 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
 
     private var version: Any? = null
     private var copy: suspend (File) -> Unit = {}
-    private var onEdited: suspend (File, Long) -> Unit = { _, _ -> }
+    private var onEdited: suspend (File, File, Boolean) -> Unit = { _, _, _ -> }
     private var target: Int? = null
     private var anchor: PdfPoint? = null
     private var layout: Layout? = null
@@ -191,7 +193,7 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
         }
     }
 
-    internal fun open(version: Any, copy: suspend (File) -> Unit, onEdited: suspend (File, Long) -> Unit) {
+    internal fun open(version: Any, copy: suspend (File) -> Unit, onEdited: suspend (File, File, Boolean) -> Unit) {
         this.copy = copy
         this.onEdited = onEdited
         if (version == this.version) return
@@ -461,6 +463,7 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
                 ?: PdfPoint(page.coerceIn(0, maxOf(document.pageCount - 1, 0)), 0f, 0f)
         isLaidOut = false
         view.isFormFillingEnabled = document.formType != PdfDocument.PDF_FORM_TYPE_NONE
+        view.endGesture()
         view.pdfDocument = document
         view.setHighlights(highlights())
         layout = null
@@ -613,7 +616,7 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
             if (!write(editable, filled)) {
                 filled.delete()
                 say(R.string.reader_form_failed)
-            } else if (handOver(filled, R.string.reader_form_failed)) {
+            } else if (handOver(filled, R.string.reader_form_failed, canUndo = false)) {
                 isFormEdited = false
                 working.keep(filled)
             }
@@ -635,9 +638,10 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
             }
         }
 
-    private suspend fun handOver(edited: File, failure: Int): Boolean {
+    private suspend fun handOver(edited: File, failure: Int, canUndo: Boolean = true): Boolean {
+        val basis = working.file ?: return false
         try {
-            onEdited(edited, working.size)
+            onEdited(edited, basis, canUndo)
             return true
         } catch (_: DocumentChangedException) {
             say(R.string.reader_changed)
@@ -787,6 +791,14 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
 fun rememberReaderState(id: String): ReaderState {
     val app = LocalContext.current.app
     return viewModel(key = "reader") { ReaderState(app, id) }
+}
+
+/** @agent claude-opus-5-6 */
+private fun PdfView.endGesture() {
+    val now = SystemClock.uptimeMillis()
+    val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+    onTouchEvent(cancel)
+    cancel.recycle()
 }
 
 /** @agent claude-opus-5-5 */

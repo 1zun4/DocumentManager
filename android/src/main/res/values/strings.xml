@@ -52,6 +52,8 @@
     <string name="document_saved_again">“%s” was deleted somewhere else. Your version is saved as a new document.</string>
     <string name="document_waiting">Your changes are kept on this phone. They\'re saved once the connection is back.</string>
     <string name="document_kept">%s Your changes are kept on this phone.</string>
+    <string name="document_saved">Changes saved</string>
+    <string name="document_earlier">Earlier version</string>
     <string name="document_open_with">Open with another app</string>
     <string name="document_same_sender">Show everything from this sender</string>
     <string name="contact_link">Link contact</string>
@@ -249,6 +251,7 @@
     </plurals>
     <string name="delete_title">Delete this document?</string>
     <string name="delete_text">It stays in the trash for 30 days.</string>
+    <string name="delete_text_reminder">It stays in the trash for 30 days, and so does its reminder for %s.</string>
     <string name="move_title">Move to</string>
 
     <string name="trash">Trash</string>
@@ -258,6 +261,8 @@
     <string name="trash_earlier">Earlier version: %s</string>
     <string name="trash_earlier_title">%s (earlier version)</string>
     <string name="trash_restore">Put back</string>
+    <string name="trash_restore_instead">Put back instead of the current one</string>
+    <string name="trash_restore_instead_text">Title, payment and reminder stay. The current one goes to the trash.</string>
     <string name="trash_restore_earlier">Put back next to the current one</string>
     <string name="trash_restored">“%s” is back</string>
     <string name="trash_open">Open</string>
