@@ -65,9 +65,7 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
     }
 
     fun look() {
-        app.scope.launch {
-            app.shelf.value?.takeIf { it.library.location.isOnPhone || it.problem.value != null }?.refresh()
-        }
+        app.scope.launch { app.shelf.value?.look() }
     }
 
     @OptIn(FlowPreview::class)
@@ -123,7 +121,7 @@ class Backlog(private val app: App, private val shelves: suspend () -> List<Shel
     suspend fun work(library: String): Boolean {
         val shelf = shelf(library) ?: return true
         shelf.refresh()
-        shelf.isRefreshing.first { !it }
+        shelf.isLoading.first { !it }
         if (shelf.problem.value != null) return false
         shelf.contents.value?.let { shelf.texts?.follow(it) }
         val own = if (shelf.library.location is Location.Smb) app.archive(shelf.library) else null
@@ -236,7 +234,7 @@ private val IOException.isAboutFile: Boolean
     get() = this is FileNotFoundException || this is AccessDeniedException || this is ServiceException && isRefused
 
 /** @agent claude-opus-5-6 */
-private val Location.isOnPhone: Boolean
+val Location.isOnPhone: Boolean
     get() {
         val own = setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents")
         return this is Location.Phone && uri.toUri().authority in own

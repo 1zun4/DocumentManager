@@ -15,6 +15,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -255,6 +257,24 @@ class OutboxTest {
         assertTrue(outbox.deliver())
         withTimeout(10_000) { shelf.problem.first { it == null } }
         assertEquals(listOf("Strom"), shelf.contents.value?.documents?.map { it.title })
+    }
+
+    @Test
+    fun looksAgainQuietlyButNotAllTheTime() = runBlocking {
+        val shelf = opened()
+        shelf.refresh()
+        theirs.save(emptyList(), bill, "a".toByteArray())
+        shelf.look()
+        assertEquals(emptyList(), shelf.contents.value?.documents)
+        server.isDown = true
+        shelf.refresh()
+        assertNotNull(shelf.problem.value)
+        server.isDown = false
+        val shown = async(start = CoroutineStart.UNDISPATCHED) { shelf.isRefreshing.first { it } }
+        shelf.look()
+        assertEquals(listOf("Strom"), shelf.contents.value?.documents?.map { it.title })
+        assertFalse(shown.isCompleted)
+        shown.cancel()
     }
 
     @Test

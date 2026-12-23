@@ -9,7 +9,10 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -60,6 +63,8 @@ class Shelf(
     private val fetching = Mutex()
     private val loading = Mutex()
     private val busy = MutableStateFlow(false)
+    private val quiet = MutableStateFlow(false)
+    @Volatile private var lastLoad: TimeMark? = null
     private val failure = MutableStateFlow<Exception?>(null)
     private val trashed = MutableStateFlow<List<Document>>(emptyList())
     private val edits = AtomicInteger()
@@ -81,7 +86,9 @@ class Shelf(
 
     val contents: StateFlow<Contents?> = state.asStateFlow()
 
-    val isRefreshing: StateFlow<Boolean> = busy.asStateFlow()
+    val isLoading: StateFlow<Boolean> = busy.asStateFlow()
+
+    val isRefreshing: Flow<Boolean> = combine(busy, quiet) { isBusy, isQuiet -> isBusy && !isQuiet }
 
     val problem: StateFlow<Exception?> = failure.asStateFlow()
 
@@ -123,7 +130,7 @@ class Shelf(
             return it
         }
         refresh()
-        isRefreshing.first { !it }
+        isLoading.first { !it }
         problem.value?.let { throw it }
         return document(id) ?: moved(id)
     }
@@ -174,16 +181,26 @@ class Shelf(
 
     suspend fun join() = loading.withLock { caching.withLock { sorting.withLock {} } }
 
-    suspend fun refresh() {
+    suspend fun look() {
+        val isFresh = lastLoad?.elapsedNow()?.let { it < 1.minutes } == true
+        if (!isFresh || library.location.isOnPhone || failure.value != null) refresh(isQuiet = true)
+    }
+
+    suspend fun refresh(isQuiet: Boolean = false) {
+        if (!isQuiet) quiet.value = false
         if (!loading.tryLock()) return
         try {
+            quiet.value = isQuiet
             load { state.value }
         } finally {
             loading.unlock()
         }
     }
 
-    suspend fun startOver() = loading.withLock { load { null } }
+    suspend fun startOver() = loading.withLock {
+        quiet.value = false
+        load { null }
+    }
 
     private suspend fun load(known: () -> Contents?) {
         if (isClosed) return
@@ -197,6 +214,7 @@ class Shelf(
                 loaded = used.load(known())
             } while (edits.get() != start)
             publish(loaded)
+            lastLoad = TimeSource.Monotonic.markNow()
             failure.value = null
             sort(isLoaded = true)
             if (!isReached) {

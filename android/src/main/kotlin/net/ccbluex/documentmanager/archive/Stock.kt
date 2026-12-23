@@ -94,7 +94,7 @@ class Stock(
     private suspend fun isReachable(shelf: Shelf): Boolean {
         if (shelf.problem.value != null) {
             shelf.refresh()
-            shelf.isRefreshing.first { !it }
+            shelf.isLoading.first { !it }
         }
         return shelf.problem.value == null
     }
