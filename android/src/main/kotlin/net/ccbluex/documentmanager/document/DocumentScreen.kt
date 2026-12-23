@@ -74,6 +74,7 @@ import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.contact.rememberContactPicker
 import net.ccbluex.documentmanager.contact.showContact
 import net.ccbluex.documentmanager.formatted
+import net.ccbluex.documentmanager.home.Saved
 import net.ccbluex.documentmanager.home.relative
 import net.ccbluex.documentmanager.library.Messages
 import net.ccbluex.documentmanager.payment.PaymentPanel
@@ -112,6 +113,7 @@ fun DocumentScreen(library: String, id: String, open: (Screen) -> Unit, back: ()
     val reader = rememberReaderState(id)
     val snackbar = remember { SnackbarHostState() }
     Messages(model, snackbar)
+    Saved(snackbar, open)
     LifecycleResumeEffect(model) {
         model.check()
         onPauseOrDispose {}

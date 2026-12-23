@@ -13,9 +13,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,8 +30,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
+import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Hold
 import net.ccbluex.documentmanager.archive.Pending
 import net.ccbluex.documentmanager.archive.Shelf
@@ -144,6 +150,32 @@ fun WaitingDocument(model: HomeModel, waiting: Waiting, document: Pending, shelf
             },
             dismissButton = { TextButton({ isLeaving = false }) { Text(stringResource(R.string.review_keep)) } },
         )
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+fun Saved(snackbar: SnackbarHostState, open: (Screen) -> Unit) {
+    val app = LocalContext.current.app
+    val saved by app.outbox.saved.collectAsStateWithLifecycle()
+    val current by app.shelf.collectAsStateWithLifecycle()
+    val (shelf, document) = saved.firstOrNull() ?: return
+    val library = shelf.name.takeIf { document.project.isEmpty() || shelf != current }
+    val isAlone = saved.size == 1
+    val text =
+        if (isAlone) {
+            stringResource(R.string.home_saved_in, (listOfNotNull(library) + document.project).joinToString(" / "))
+        } else {
+            pluralStringResource(R.plurals.home_saved, saved.size, saved.size)
+        }
+    val action = stringResource(R.string.trash_open).takeIf { isAlone }
+    LaunchedEffect(saved) {
+        try {
+            val result = snackbar.showSnackbar(text, action, duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) open(Screen.Document(shelf.library.id, document.id))
+        } finally {
+            app.outbox.forget(saved)
+        }
     }
 }
 

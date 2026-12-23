@@ -182,11 +182,17 @@ private fun LeaveWhenEmptied(model: ReviewModel, leave: () -> Unit) {
  * @agent claude-opus-5-6
  */
 private fun LazyListScope.notices(model: ReviewModel) {
-    if (model.stage != Stage.READY) {
+    val work =
+        when {
+            model.isSaving -> R.string.home_saving
+            model.stage == Stage.READING -> R.string.review_reading
+            model.stage == Stage.SORTING -> R.string.review_sorting
+            else -> null
+        }
+    if (work != null) {
         item {
             Column(Modifier.padding(16.dp)) {
-                val text = if (model.stage == Stage.READING) R.string.review_reading else R.string.review_sorting
-                Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(work), style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         }
