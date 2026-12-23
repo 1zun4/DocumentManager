@@ -1,7 +1,9 @@
 package net.ccbluex.documentmanager.edit
 
-import java.io.Serializable
+import java.io.Serializable as Saveable
 import java.time.LocalDate
+import kotlinx.serialization.Serializable
+import net.ccbluex.documentmanager.DateSerializer
 import net.ccbluex.documentmanager.number
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Iban
@@ -11,6 +13,7 @@ import net.ccbluex.documentmanager.payment.Payment
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
+@Serializable
 data class Transfer(
     val recipient: String = "",
     val iban: String = "",
@@ -18,8 +21,8 @@ data class Transfer(
     val amount: String = "",
     val currency: String = "EUR",
     val reference: String = "",
-    val due: LocalDate? = null,
-) : Serializable {
+    @Serializable(with = DateSerializer::class) val due: LocalDate? = null,
+) : Saveable {
     val isIbanValid: Boolean
         get() = iban.isBlank() || Iban.parse(iban) != null
 

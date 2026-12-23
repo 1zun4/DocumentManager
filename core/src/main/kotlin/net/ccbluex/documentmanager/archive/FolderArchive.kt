@@ -33,8 +33,12 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
 
     override suspend fun load(known: Contents?): Contents {
         val root = files.list("")
-        val shown = walk(root).filter { it.name.substringAfterLast('.', "").lowercase() in kinds }
+        val listed = walk(root)
+        val shown = listed.filter {
+            !it.name.startsWith(".") && it.name.substringAfterLast('.', "").lowercase() in kinds
+        }
         val trash = if (root.any { it.path == TRASH }) files.list(TRASH) else emptyList()
+        files.sweep(listed + trash)
         val all = (shown + trash).associateBy { it.path }
         val stored = register.load(root.any { it.path == Register.FOLDER }, known)
         headings =
@@ -77,22 +81,34 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         return document(key, stored.copy(path = file.path, size = file.size), file.modified)
     }
 
-    override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Document = edit {
+    override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Document =
+        save(project, details, key, pdf.size.toLong()) { files.write(it, pdf) }
+
+    override suspend fun save(project: List<String>, details: Details, pdf: File, key: String): Document =
+        save(project, details, key, pdf.length()) { files.write(it, pdf) }
+
+    private suspend fun save(
+        project: List<String>,
+        details: Details,
+        key: String,
+        size: Long,
+        write: suspend (String) -> Unit,
+    ): Document = edit {
         require(isKey(key)) { "$key can't be a file name" }
         val now = clock()
         saved(key)?.let {
             return@edit document(key, it, now)
         }
         val folder = folder(project)
-        val part = Filed(partName(folder, key), pdf.size.toLong(), details.copy(added = details.added ?: now))
-        files.write(part.path, pdf)
+        val part = Filed(partName(folder, key), size, details.copy(added = details.added ?: now))
+        write(part.path)
         document(key, place(key, part, folder, details.fileName(LocalDate.now())), now)
     }
 
     override suspend fun update(document: Document, pdf: ByteArray?, change: (Details) -> Details): Document =
         update(document, change, pdf?.size?.toLong()) { path -> if (pdf != null) files.write(path, pdf) }
 
-    override suspend fun replace(document: Document, pdf: File): Document =
+    override suspend fun replace(document: Document, pdf: File, key: String): Document =
         update(document, { it }, pdf.length()) { files.write(it, pdf) }
 
     private suspend fun update(
@@ -200,9 +216,8 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         val found = mutableListOf<Entry>()
         var level = root
         while (level.isNotEmpty()) {
-            val children = level.filterNot { it.name.startsWith(".") }
-            found += children.filterNot { it.isFolder }
-            level = children.filter { it.isFolder }.mapAtOnce { files.list(it.path) }.flatten()
+            found += level.filterNot { it.isFolder }
+            level = level.filter { it.isFolder && !it.name.startsWith(".") }.mapAtOnce { files.list(it.path) }.flatten()
         }
         return found
     }

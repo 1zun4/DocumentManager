@@ -1,18 +1,21 @@
 package net.ccbluex.documentmanager.paperless
 
 import java.io.File
-import java.security.MessageDigest
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.archive.Archive
@@ -21,8 +24,13 @@ import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document as Item
 import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.Original
-import net.ccbluex.documentmanager.archive.Progress
 import net.ccbluex.documentmanager.date
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.HashingSink
+import okio.blackholeSink
+import okio.buffer
 
 /**
  * @agent claude-opus-5-5
@@ -37,32 +45,35 @@ public class PaperlessArchive(
     private val names = Names(paperless)
     private val lock = Mutex()
     private val queues = ConcurrentHashMap<String, Mutex>()
-    private val moved = ConcurrentHashMap<Int, Int>()
-    private val refused = ConcurrentHashMap.newKeySet<Int>()
 
     override val canGroup: Boolean
         get() = false
 
     override suspend fun load(known: Contents?): Contents {
-        journal.read().changes.forEach { (id, change) ->
-            try {
-                finish(id, change, tries = 1)
-            } catch (e: ServiceException) {
-                if (e.refusal == null) throw e
-            }
-        }
+        journal.read().changes.forEach { (id, change) -> settle(id, change) }
         lock.withLock { names.load() }
         val documents = documents()
         journal.write { it.copy(documents = documents) }
         val paths = names.paths
-        return Contents(shown(documents, paths), folders = paths.values.toList())
+        return Contents(documents.map { item(it, paths) }, folders = paths.values.toList())
     }
 
     override suspend fun read(document: Item): ByteArray = original(document, false).bytes
 
     override suspend fun original(document: Item): Original = original(document, true)
 
+    override suspend fun current(document: Item): Item = lock.withLock {
+        names.ready()
+        shown(existing(id(document)) ?: throw DocumentGoneException(document.name))
+    }
+
     override suspend fun save(project: List<String>, details: Details, pdf: ByteArray, key: String): Item =
+        save(project, details, pdf.toRequestBody(Paperless.PDF), key)
+
+    override suspend fun save(project: List<String>, details: Details, pdf: File, key: String): Item =
+        save(project, details, pdf.asRequestBody(Paperless.PDF), key)
+
+    private suspend fun save(project: List<String>, details: Details, pdf: RequestBody, key: String): Item =
         queue(key).withLock {
             val earlier = journal.read().sent[key]
             val sent =
@@ -74,12 +85,29 @@ public class PaperlessArchive(
         }
 
     override suspend fun update(document: Item, pdf: ByteArray?, change: (Details) -> Details): Item {
-        if (pdf == null) return edit(document, change)
-        return queue(id(document).toString()).withLock {
-            journal.read().changes[id(document)]?.let { finishEarlier(id(document), it) }
-            replace(edit(document, change), pdf)
-        }
+        val edited = edit(document, change)
+        if (pdf == null) return edited
+        return replace(edited, pdf.toRequestBody(Paperless.PDF), UUID.randomUUID().toString())
     }
+
+    override suspend fun replace(document: Item, pdf: File, key: String): Item =
+        replace(document, pdf.asRequestBody(Paperless.PDF), key)
+
+    private suspend fun replace(document: Item, pdf: RequestBody, key: String): Item =
+        queue(id(document).toString()).withLock {
+            lock.withLock { names.ready() }
+            if (journal.read().sent[key] == null) {
+                val running = journal.read().changes[id(document)]
+                running?.let { settle(id(document), it) }
+                if (running?.key != key) start(document, pdf, key)
+            }
+            val outcome = journal.read().sent[key] ?: throw StillWorkingException(paperless.service)
+            outcome.refusal?.let {
+                forget(key)
+                throw ServiceException(paperless.service, null, "The change was refused", refusal = it)
+            }
+            shown(outcome.document?.let { existing(it) } ?: throw DocumentGoneException(document.name))
+        }
 
     override suspend fun move(document: Item, project: List<String>): Item = lock.withLock {
         names.ready()
@@ -139,7 +167,7 @@ public class PaperlessArchive(
     private suspend fun send(
         project: List<String>,
         details: Details,
-        pdf: ByteArray,
+        pdf: RequestBody,
         key: String,
         isRepeated: Boolean,
     ): Sent {
@@ -156,10 +184,8 @@ public class PaperlessArchive(
             )
         }
         if (isRepeated) {
-            val algorithm = if (paperless.hasVersions) "SHA-256" else "MD5"
-            val checksum = MessageDigest.getInstance(algorithm).digest(pdf).toHexString()
             paperless
-                .documentWithChecksum(checksum)
+                .documentWithChecksum(checksum(pdf))
                 ?.takeIf { it.title == title }
                 ?.let {
                     return Sent(document = it.id)
@@ -176,8 +202,16 @@ public class PaperlessArchive(
         }
     }
 
+    private suspend fun checksum(pdf: RequestBody): String =
+        withContext(Dispatchers.IO) {
+            val nowhere = blackholeSink()
+            val hashing = if (paperless.hasVersions) HashingSink.sha256(nowhere) else HashingSink.md5(nowhere)
+            hashing.buffer().use(pdf::writeTo)
+            hashing.hash.hex()
+        }
+
     private suspend fun finished(key: String, sent: Sent): Int? {
-        val task = paperless.finished(checkNotNull(sent.task))
+        val task = paperless.progress(checkNotNull(sent.task))
         if (task?.isSuccess == true) return task.documents.firstOrNull()
         if (task == null || !task.isDone && isLost(sent.since)) remember(key, Sent())
         if (task == null || !task.isDone) throw StillWorkingException(paperless.service)
@@ -232,49 +266,35 @@ public class PaperlessArchive(
         }
     }
 
-    private suspend fun replace(document: Item, pdf: ByteArray): Item {
+    private suspend fun start(document: Item, pdf: RequestBody, key: String) {
         val id = id(document)
-        val fileName = document.details.fileName(LocalDate.now())
+        if (id in journal.read().changes) throw StillWorkingException(paperless.service)
+        val old = existing(id) ?: throw DocumentGoneException(document.name)
+        val fileName = shown(old).details.fileName(LocalDate.now())
         val change =
             if (paperless.hasVersions) {
-                Change(paperless.addVersion(id, fileName, pdf), now())
+                Change(paperless.addVersion(id, fileName, pdf), now(), key = key)
             } else {
-                val old = paperless.document(id)
-                Change(paperless.upload(pdf, fileName, copy(old)), now(), isCopy = true, old.archiveNumber)
+                Change(paperless.upload(pdf, fileName, copy(old)), now(), isCopy = true, old.archiveNumber, key)
             }
-        refused -= id
         journal.write { it.copy(changes = it.changes + (id to change)) }
-        try {
-            finish(id, change)
-        } catch (e: ServiceException) {
-            if (e.refusal != null) throw e
-            return document.copy(progress = Progress.WAITING)
-        }
-        return shown(existing(id(document)) ?: throw DocumentGoneException(document.name))
+        settle(id, change)
     }
 
-    private suspend fun finishEarlier(id: Int, change: Change) {
-        try {
-            if (!finish(id, change)) throw StillWorkingException(paperless.service)
-        } catch (e: ServiceException) {
-            if (e.refusal == null) throw e
-        }
-    }
-
-    private suspend fun finish(id: Int, change: Change, tries: Int = 90): Boolean {
-        val task = paperless.finished(change.task, tries)
-        if (task != null && !task.isDone && !isLost(change.since)) return false
+    private suspend fun settle(id: Int, change: Change) {
+        val task = paperless.progress(change.task)
+        if (task != null && !task.isDone && !isLost(change.since)) return
         val copy = task?.takeIf { it.isSuccess }?.documents?.firstOrNull()
         lock.withLock {
-            if (journal.read().changes[id] != change) return true
-            if (change.isCopy && copy != null) takeOver(id, copy, change)
+            if (journal.read().changes[id] != change) return
+            val isFailed = task != null && copy == null
+            val refusal = if (isFailed) task.refusal else takeOver(id, copy, change)
             journal.write { it.copy(changes = it.changes - id) }
+            when {
+                refusal != null -> remember(change.key, Sent(refusal = refusal))
+                !isFailed -> remember(change.key, Sent(document = latest(id)))
+            }
         }
-        if (task != null && copy == null) {
-            refused += id
-            throw refusal(task)
-        }
-        return true
     }
 
     private fun copy(old: Document) =
@@ -288,17 +308,13 @@ public class PaperlessArchive(
             storagePath = old.storagePath,
         )
 
-    private suspend fun takeOver(id: Int, copy: Int, change: Change) {
-        val old = existing(id)
-        if (old != null) {
+    private suspend fun takeOver(id: Int, copy: Int?, change: Change): Refusal? {
+        if (!change.isCopy || copy == null) return null
+        existing(id)?.let { old ->
             try {
                 describe(copy, old)
             } catch (e: ServiceException) {
-                if (e.refusal != null) {
-                    refused += id
-                    journal.write { it.copy(changes = it.changes - id) }
-                }
-                throw e
+                return e.refusal ?: throw e
             }
             val number = old.archiveNumber ?: change.archiveNumber
             if (number != null) {
@@ -311,7 +327,8 @@ public class PaperlessArchive(
                 if (e.refusal == null) throw e
             }
         }
-        moved[id] = copy
+        journal.write { it.copy(moved = it.moved + (id to copy)) }
+        return null
     }
 
     private suspend fun describe(copy: Int, old: Document) {
@@ -344,9 +361,12 @@ public class PaperlessArchive(
 
     private fun queue(key: String): Mutex = queues.computeIfAbsent(key) { Mutex() }
 
-    private fun id(document: Item): Int {
-        var id = document.id.toIntOrNull() ?: throw DocumentGoneException(document.name)
-        while (true) id = moved[id] ?: return id
+    private suspend fun id(document: Item): Int =
+        latest(document.id.toIntOrNull() ?: throw DocumentGoneException(document.name))
+
+    private suspend fun latest(id: Int): Int {
+        val moved = journal.read().moved
+        return generateSequence(id) { moved[it] }.last()
     }
 
     private fun refusal(task: Task): ServiceException =
@@ -361,20 +381,7 @@ public class PaperlessArchive(
             paidOn = details.paidOn,
         )
 
-    private suspend fun shown(document: Document): Item = shown(listOf(document), names.paths).single()
-
-    private suspend fun shown(documents: List<Document>, paths: Map<Int, List<String>>): List<Item> {
-        val waiting = journal.read().changes.keys
-        return documents.map { document ->
-            val progress =
-                when (document.id) {
-                    in waiting -> Progress.WAITING
-                    in refused -> Progress.REFUSED
-                    else -> null
-                }
-            item(document, paths).copy(progress = progress)
-        }
-    }
+    private fun shown(document: Document): Item = item(document, names.paths)
 
     private fun item(document: Document, paths: Map<Int, List<String>>): Item {
         val original = document.originalFileName?.substringAfterLast('/') ?: "${document.title}.pdf"

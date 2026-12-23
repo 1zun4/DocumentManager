@@ -8,6 +8,7 @@ import java.io.RandomAccessFile
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -121,6 +122,27 @@ class BacklogTest {
         put("Brief.pdf", sample(pages = 1))
         assertTrue(work())
         assertEquals(emptyList(), server.copied)
+    }
+
+    private fun kept(): List<String> = File(app.filesDir, "libraries").list().orEmpty().filter { it.startsWith(name) }
+
+    @Test
+    fun aRemovedLibraryTakesItsWordsAlong() = runBlocking {
+        val library = Library(name, "Test", webDav)
+        app.settings.updateData { it.copy(libraries = it.libraries + library) }
+        val texts = assertNotNull(app.shelves().first { it.library.id == name }.texts)
+        texts.keep(Document("Brief.pdf", "Brief.pdf"), "Wort")
+        assertEquals(listOf("$name.texts"), kept())
+        app.remove(library)
+        texts.keep(Document("Neu.pdf", "Neu.pdf"), "Wort")
+        texts.follow(Contents())
+        delay(2_500)
+        assertEquals(emptyList(), kept())
+
+        listOf("texts", "texts.part").forEach { File(app.filesDir, "libraries/$name.$it").writeText("x") }
+        app.tidy()
+        delay(1_000)
+        assertEquals(emptyList(), kept())
     }
 
     @Test

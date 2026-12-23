@@ -16,6 +16,9 @@
     <string name="scan_printing">Scanning…</string>
     <string name="scan_printer_busy">The printer is busy. Try again in a moment.</string>
     <string name="scan_printer_failed">The printer didn\'t answer.</string>
+    <string name="scan_no_room">This phone is full</string>
+    <string name="scan_no_room_text">There\'s no room left for a scan. Free some space first, so no page gets lost.</string>
+    <string name="storage_full">This phone is full. Free some space and try again.</string>
     <string name="scanner_missing">The scanner isn\'t available on this phone.</string>
     <string name="shared_unreadable">The shared file couldn\'t be opened.</string>
 
@@ -144,6 +147,15 @@
     <string name="review_discard_title">Throw away these scans?</string>
     <string name="review_discard">Throw away</string>
     <string name="review_keep">Keep</string>
+    <string name="review_later">Finish later</string>
+    <string name="review_full">This phone is full. Free some space, otherwise what you type now is lost when the app closes.</string>
+    <string name="review_later_text">If you finish them later, they wait on the home screen with everything you typed.</string>
+    <string name="review_unfinished">Unfinished scan</string>
+    <string name="review_continue">Continue</string>
+    <plurals name="review_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
     <string name="review_payment_typo">Check the IBAN and the amount first.</string>
     <string name="review_save_failed">Some documents couldn\'t be saved. They\'re still here, so you can try again.</string>
     <string name="review_deadline">“%s”</string>
@@ -266,6 +278,19 @@
     <string name="home_waiting">Waiting to be saved</string>
     <string name="home_waiting_connection">Saves once the connection is back.</string>
     <string name="home_waiting_discard">Throw away</string>
+    <string name="home_waiting_edit">Edit or save elsewhere</string>
+    <string name="home_saving">Saving…</string>
+    <string name="home_discard_title">Throw away “%s”?</string>
+    <string name="home_discard_text">It isn\'t saved anywhere else.</string>
+    <string name="home_discard_change">Your changes are lost. The document in the library stays as it was.</string>
+    <string name="home_discard_sent">The server already has it, so it can still show up in the library.</string>
+    <plurals name="home_stranded">
+        <item quantity="one">%d document has no library</item>
+        <item quantity="other">%d documents have no library</item>
+    </plurals>
+    <string name="home_stranded_text">The library was removed or can\'t be opened.</string>
+    <string name="home_stranded_save">Save here</string>
+    <string name="home_stranded_save_in">Save in “%s”</string>
     <string name="home_change_saving">Saving your changes…</string>
     <string name="home_change_waiting">Saves your changes once the connection is back.</string>
     <string name="home_change_discard">Throw away the changes</string>
@@ -294,16 +319,19 @@
     <string name="library_remove">Remove library</string>
     <string name="library_remove_title">Remove %s?</string>
     <string name="library_remove_text">The documents stay where they are. The app only forgets this library.</string>
+    <plurals name="library_remove_waiting">
+        <item quantity="one">%d document still waits to be saved there. It stays on this phone until you save it in another library.</item>
+        <item quantity="other">%d documents still wait to be saved there. They stay on this phone until you save them in another library.</item>
+    </plurals>
     <string name="library_lost">This library can\'t be opened anymore. Add it again in Settings.</string>
     <string name="library_unavailable">This library can\'t be reached right now.</string>
     <string name="server_working">The server is still working on this document.</string>
-    <string name="change_waiting">The server is still working on your change</string>
-    <string name="change_refused">The server didn\'t accept your last change</string>
     <string name="refused">The server didn\'t accept this document.</string>
     <string name="refused_duplicate">This document is already in the library or in its trash.</string>
     <string name="refused_too_large">This document is too large for the server.</string>
     <string name="refused_not_allowed">Your account on the server isn\'t allowed to do this.</string>
     <string name="refused_full">The server has no space left.</string>
+    <string name="refused_address">Paperless isn\'t set up for this address: use the one that works in your browser, or add this one to PAPERLESS_ALLOWED_HOSTS.</string>
     <string name="library_missing_folder">This folder doesn\'t exist.</string>
     <string name="setup_address">Address</string>
     <string name="setup_username">User name</string>
@@ -313,6 +341,7 @@
     <string name="setup_use_token">Use a token instead</string>
     <string name="setup_use_login">Use user name and password</string>
     <string name="setup_unreachable">Nothing answers at this address.</string>
+    <string name="setup_readable">Without https, others can read your password and documents on the way.</string>
     <string name="setup_wrong_login">User name or password is wrong.</string>
     <string name="smb_address">NAS or computer name</string>
     <string name="smb_share">Share</string>

@@ -5,7 +5,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,8 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -26,6 +27,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -40,6 +42,8 @@ import net.ccbluex.documentmanager.home.UnpaidScreen
 import net.ccbluex.documentmanager.library.AddLibraryScreen
 import net.ccbluex.documentmanager.library.EditLibraryScreen
 import net.ccbluex.documentmanager.project.ProjectScreen
+import net.ccbluex.documentmanager.review.Arrival
+import net.ccbluex.documentmanager.review.Review
 import net.ccbluex.documentmanager.review.ReviewScreen
 import net.ccbluex.documentmanager.settings.SettingsScreen
 import net.ccbluex.documentmanager.theme.Theme
@@ -56,7 +60,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) receive(intent)
+        if (savedInstanceState == null) {
+            app.tidy()
+            receive(intent)
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                app.outbox.deliverNow()
+                app.outbox.watch()
+            }
+        }
         setContent {
             Theme { Navigation(requests, scan) { requests.value = null } }
         }
@@ -84,15 +97,19 @@ class MainActivity : ComponentActivity() {
             }
             intent.action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_VIEW) ->
                 lifecycleScope.launch {
-                    val files = copy(streams(intent))
-                    if (files.isNotEmpty()) {
-                        val current = app.settings.data.first().library?.id.orEmpty()
-                        requests.value = Screen.Review(emptyList(), current, shared = files)
-                    } else {
-                        Toast.makeText(this@MainActivity, R.string.shared_unreadable, Toast.LENGTH_LONG).show()
-                    }
+                    app.scope.async { review(streams(intent)) }.await()?.let { requests.value = Screen.Review(it) }
                 }
         }
+    }
+
+    private suspend fun review(uris: List<Uri>): String? {
+        val files = copy(uris)
+        if (files.size < uris.size || files.isEmpty()) {
+            app.tell(getString(if (app.hasRoom(5)) R.string.shared_unreadable else R.string.storage_full))
+        }
+        if (files.isEmpty()) return null
+        val library = app.settings.data.first().library?.id.orEmpty()
+        return app.reviews.start(Review(library, arrivals = files.map { Arrival(it) }))
     }
 
     private fun streams(intent: Intent): List<Uri> =
@@ -110,9 +127,8 @@ class MainActivity : ComponentActivity() {
                 try {
                     val folder = File(cacheDir, "received/${UUID.randomUUID()}").apply { mkdirs() }
                     val target = File(folder, name(uri))
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { input.copyTo(it) }
-                    } ?: return@mapNotNull null
+                    val input = contentResolver.openInputStream(uri) ?: return@mapNotNull null
+                    input.use { from -> target.fill { part -> part.outputStream().use { from.copyTo(it) } } }
                     target.path
                 } catch (_: SecurityException) {
                     null
@@ -178,15 +194,18 @@ private fun Navigation(requests: StateFlow<Screen?>, scan: MutableStateFlow<Bool
                     DocumentScreen(it.library, it.id, open = backStack::open, back = backStack::back)
                 }
                 entry<Screen.Edit> { EditScreen(it.library, it.id, back = backStack::back) }
-                entry<Screen.Review> { ReviewScreen(it, open = backStack::open, done = backStack::back) }
+                entry<Screen.Review> { ReviewScreen(it.id, open = backStack::open, done = backStack::back) }
                 entry<Screen.Tools> { PdfTools(it.library, it.ids, back = backStack::back) }
             },
     )
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 private fun NavBackStack<NavKey>.open(screen: Screen) {
-    add(screen)
+    if (lastOrNull() != screen) add(screen)
 }
 
 /**

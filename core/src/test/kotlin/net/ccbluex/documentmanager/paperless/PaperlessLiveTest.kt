@@ -23,6 +23,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
+import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document as Item
@@ -116,7 +117,7 @@ class PaperlessLiveTest {
             val paperless = signedIn()
             val archive = PaperlessArchive(paperless, "Paperless")
             val details = Details("Vertrag $run", LocalDate.of(2026, 12, 3), "Telekom $run", "Vertrag $run")
-            val saved = archive.save(listOf("Business $run", "Telekom $run"), details, pdf(listOf("First $run")))
+            val saved = archive.filed(listOf("Business $run", "Telekom $run"), details, pdf(listOf("First $run")))
             val second = paperless.createTag("Steuer $run", null)
             val own = paperless.createCustomField("Contract $run", "string")
             val empty = paperless.createCustomField("Empty $run", "date")
@@ -134,11 +135,13 @@ class PaperlessLiveTest {
             paperless.addNote(before.id, "first note")
             paperless.addNote(before.id, "second note")
             val old = paperless.document(before.id)
-            val updated = archive.update(saved, pdf(listOf("Signed $run")))
+            val signed = File.createTempFile("signed", ".pdf").apply { writeBytes(pdf(listOf("Signed $run"))) }
+            val updated = settled { archive.replace(saved, signed, "signed $run") }
+            assertEquals(updated, archive.replace(saved, signed, "signed $run"))
+            signed.delete()
             val paid = archive.update(updated) { it.copy(payment = Payment("Telekom", null), isPaid = true) }
             val new = paperless.document(updated.id.toInt())
 
-            assertEquals(null, updated.progress)
             assertEquals(old.title to old.created, new.title to new.created)
             assertEquals(old.correspondent to old.documentType, new.correspondent to new.documentType)
             assertEquals(old.tags.toSet(), new.tags.toSet())
@@ -157,8 +160,8 @@ class PaperlessLiveTest {
             val paperless = signedIn()
             val journal = File.createTempFile("paperless", ".json").apply { delete() }
             val archive = PaperlessArchive(paperless, "Paperless", journal)
-            val first = archive.save(emptyList(), Details("One $run"), pdf(listOf("One $run")))
-            val second = archive.save(emptyList(), Details("Two $run"), pdf(listOf("Two $run")))
+            val first = archive.filed(emptyList(), Details("One $run"), pdf(listOf("One $run")))
+            val second = archive.filed(emptyList(), Details("Two $run"), pdf(listOf("Two $run")))
             assertTrue(archive.load().documents.map { it.id }.containsAll(listOf(first.id, second.id)))
             paperless.update(first.id.toInt(), JsonObject(mapOf("title" to JsonPrimitive("Web $run"))))
             val updated = archive.update(first) { it.copy(type = "Rechnung $run") }
@@ -181,10 +184,10 @@ class PaperlessLiveTest {
         runBlocking<Unit> {
             val archive = PaperlessArchive(signedIn(), "Paperless")
             val bytes = pdf(listOf("Repeated $run"))
-            val saved = archive.save(emptyList(), Details("Repeated $run"), bytes, "key")
+            val saved = archive.filed(emptyList(), Details("Repeated $run"), bytes, "key")
             assertEquals(saved.id, archive.save(emptyList(), Details("Repeated $run"), bytes, "key").id)
             val broken = "%PDF-1.4 $run".toByteArray()
-            val failure = assertFailsWith<ServiceException> { archive.save(emptyList(), Details("Broken"), broken) }
+            val failure = assertFailsWith<ServiceException> { archive.filed(emptyList(), Details("Broken"), broken) }
             assertEquals(Refusal.OTHER, failure.refusal)
             assertFailsWith<DocumentGoneException> { archive.read(Item("999999", "x.pdf")) }
         }
@@ -211,13 +214,31 @@ class PaperlessLiveTest {
         runBlocking<Unit> {
             val archive = PaperlessArchive(signedIn(), "Paperless")
             val due = Payment("", null, due = LocalDate.of(2027, 1, 15))
-            val saved = archive.save(emptyList(), Details("Due $run", payment = due), pdf(listOf("Due $run")))
+            val saved = archive.filed(emptyList(), Details("Due $run", payment = due), pdf(listOf("Due $run")))
             assertEquals(due, saved.details.payment)
             val long = due.copy(reference = "RG 4711 ".repeat(18).take(140).trim())
             val updated = archive.update(saved) { it.copy(payment = long) }
             assertEquals(long, updated.details.payment)
             assertEquals(due, archive.update(updated) { it.copy(payment = due) }.details.payment)
         }
+
+    private suspend fun PaperlessArchive.filed(
+        project: List<String>,
+        details: Details,
+        pdf: ByteArray,
+        key: String = UUID.randomUUID().toString(),
+    ): Item = settled { save(project, details, pdf, key) }
+
+    private suspend fun <T> settled(ask: suspend () -> T): T {
+        repeat(90) {
+            try {
+                return ask()
+            } catch (_: StillWorkingException) {
+                delay(2000)
+            }
+        }
+        return ask()
+    }
 
     private suspend fun finished(paperless: Paperless, task: String): Task? {
         repeat(90) {

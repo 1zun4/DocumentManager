@@ -65,6 +65,9 @@ class FolderArchiveTest {
         val contents = archive.load()
         assertEquals(2, contents.documents.size)
         assertEquals(bill.copy(added = now), contents.document(saved.id)?.details)
+        val pdf = File.createTempFile("scan", ".pdf").apply { writeBytes(byteArrayOf(5, 6)) }
+        val third = archive.save(emptyList(), bill, pdf, UUID.randomUUID().toString()).also { pdf.delete() }
+        assertContentEquals(byteArrayOf(5, 6), archive.read(third))
         assertEquals(listOf("Business" to 2, "Business / Telekom" to 2), contents.projects.map { it.label to it.count })
         assertContentEquals(byteArrayOf(1, 2, 3), archive.read(saved))
     }
@@ -279,6 +282,25 @@ class FolderArchiveTest {
     }
 
     @Test
+    fun `clears away what a killed save left, but nothing that may still be written`() = runBlocking {
+        archive.delete(archive.save(listOf("Wohnung"), titled("Alt"), byteArrayOf(1)))
+        val saved = archive.save(listOf("Wohnung"), bill, byteArrayOf(1))
+        val old = listOf("", "Wohnung/", ".trash/", ".document-manager/").map { "$it.${UUID.randomUUID()}.part" }
+        val young = "Wohnung/.${UUID.randomUUID()}.part"
+        val foreign = "Wohnung/.movie.part"
+        (old + young + foreign).forEach { files.write(it, byteArrayOf(1)) }
+        val aged =
+            object : Files by files {
+                override suspend fun list(path: String): List<Entry> =
+                    files.list(path).map { entry ->
+                        entry.copy(modified = if (entry.path in old + foreign) 1 else entry.modified + 2 * day)
+                    }
+            }
+        assertEquals(listOf(saved.id), archive(aged).load().documents.map { it.id })
+        assertEquals(setOf(young, foreign), files.files.keys.filter { it.endsWith(".part") }.toSet())
+    }
+
+    @Test
     fun `knows a file again that was renamed or moved outside the app`() = runBlocking {
         val bills = (1..3).map { archive.save(listOf("Strom"), titled("Rechnung $it"), byteArrayOf(it.toByte(), 0)) }
         val letter = archive.save(emptyList(), titled("Brief"), ByteArray(7))
@@ -477,8 +499,8 @@ class FolderArchiveTest {
         val current = archive.current(mine)
         assertEquals(listOf(mine.id, 2L, "Mahnung"), current.run { listOf(id, size, details.type) })
         val pdf = File.createTempFile("theirs", ".pdf").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        assertFailsWith<DocumentChangedException> { archive.replace(mine, pdf) }
-        val replaced = archive.replace(current, pdf).also { pdf.delete() }
+        assertFailsWith<DocumentChangedException> { archive.replace(mine, pdf, "key") }
+        val replaced = archive.replace(current, pdf, "key").also { pdf.delete() }
         assertContentEquals(byteArrayOf(1, 2, 3), archive.read(mine))
         assertEquals(replaced, archive.current(mine))
     }

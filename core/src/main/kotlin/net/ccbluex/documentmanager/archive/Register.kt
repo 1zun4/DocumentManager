@@ -44,7 +44,9 @@ internal class Register(private val files: Files) {
         isReady = isThere
         if (!isThere) return emptyMap()
         val before = known?.let { it.documents + it.absent }.orEmpty().associateBy { it.id }
-        val listed = files.list(FOLDER).filter { it.name.endsWith(".json") && isKey(it.name.removeSuffix(".json")) }
+        val all = files.list(FOLDER)
+        files.sweep(all)
+        val listed = all.filter { it.name.endsWith(".json") && isKey(it.name.removeSuffix(".json")) }
         var isUnsure = false
         val filed = listed.mapAtOnce { entry ->
             val key = entry.name.removeSuffix(".json")

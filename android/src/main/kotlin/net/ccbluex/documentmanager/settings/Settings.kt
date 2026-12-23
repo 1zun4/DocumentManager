@@ -1,6 +1,7 @@
 package net.ccbluex.documentmanager.settings
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
@@ -13,8 +14,12 @@ import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.GeneralSecurityException
+import java.security.KeyStore
+import java.security.ProviderException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -93,14 +98,41 @@ fun settingsStore(context: Context): DataStore<Settings> =
         produceFile = { context.dataStoreFile("settings.json") },
     )
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 private fun aead(context: Context): Aead {
     AeadConfig.register()
-    return AndroidKeysetManager.Builder()
+    repeat(3) {
+        storedKey(context)?.let {
+            return it
+        }
+        SystemClock.sleep(300)
+    }
+    context.deleteSharedPreferences("settings_keys")
+    KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("settings_master_key")
+    return key(context)
+}
+
+/** @agent claude-opus-5-6 */
+private fun storedKey(context: Context): Aead? =
+    try {
+        key(context)
+    } catch (_: GeneralSecurityException) {
+        null
+    } catch (_: ProviderException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+
+/** @agent claude-opus-5-5 */
+private fun key(context: Context): Aead =
+    AndroidKeysetManager.Builder()
         .withSharedPref(context, "settings_keyset", "settings_keys")
         .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
         .withMasterKeyUri("android-keystore://settings_master_key")
         .build()
         .keysetHandle
         .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
-}

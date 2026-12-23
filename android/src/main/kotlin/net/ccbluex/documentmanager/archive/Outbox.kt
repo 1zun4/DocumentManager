@@ -18,13 +18,19 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,6 +42,8 @@ import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.fill
+import net.ccbluex.documentmanager.isFull
 import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.settings.JsonSerializer
 import net.ccbluex.documentmanager.settings.Location
@@ -50,13 +58,28 @@ data class Pending(
     val library: String,
     val project: List<String>,
     val details: Details,
-    val pdf: String,
+    val pdf: String = "",
     val error: String? = null,
+    val hold: Hold? = null,
     val change: Change? = null,
+    val scans: Scans? = null,
+    val wasSent: Boolean = false,
+    val items: List<String> = emptyList(),
 )
 
 /** @agent claude-opus-5-6 */
-@Serializable data class Change(val document: String, val size: Long, val isTried: Boolean = false)
+@Serializable data class Change(val document: String, val size: Long)
+
+/** @agent claude-opus-5-6 */
+@Serializable data class Scans(val library: String, val documents: List<String>)
+
+/** @agent claude-opus-5-6 */
+@Serializable
+enum class Hold {
+    CONNECTION,
+    SERVER,
+    REFUSED,
+}
 
 /**
  * @agent claude-opus-5-5
@@ -74,48 +97,50 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
     private val delivering = Mutex()
     private var next: Job? = null
     private var uploading: String? = null
+    private val unrecorded = app.scope.async(Dispatchers.IO) { tidy() }
+    private val recovery = app.scope.async(Dispatchers.IO) { recover(unrecorded.await()) }
 
     val items: Flow<List<Pending>> = store.data
 
-    suspend fun add(
-        library: String,
-        project: List<String>,
-        details: Details,
-        pdf: ByteArray,
-        key: String,
-        cause: IOException,
-    ) {
-        val file = File(folder, "$key.pdf")
-        fill(file) { it.writeBytes(pdf) }
-        store.updateData { it + Pending(key, library, project, details, file.path, problem(cause)) }
-        schedule()
-    }
-
-    suspend fun change(library: String, document: Document, size: Long, write: (File) -> Unit) =
+    suspend fun add(pending: Pending, write: (File) -> Unit) =
         withContext(NonCancellable) {
-            val file = File(folder, "${UUID.randomUUID()}.pdf")
-            fill(file, write)
+            val file = keep(pending.key, write)
+            files.withLock { put(pending.copy(pdf = file.path)) }
+            deliverSoon()
+        }
+
+    suspend fun change(
+        library: String,
+        document: Document,
+        size: Long,
+        items: List<String> = emptyList(),
+        write: (File) -> Unit,
+    ) =
+        withContext(NonCancellable) {
             files.withLock {
                 val earlier = store.data.first().firstOrNull { it.changes(library, document.id) }
                 if (earlier != null && File(earlier.pdf).length() != size) {
-                    file.delete()
                     throw DocumentChangedException(document.path)
                 }
-                val changed =
-                    earlier?.copy(pdf = file.path)
+                val change =
+                    earlier
                         ?: Pending(
-                            key = UUID.randomUUID().toString(),
+                            key = items.firstOrNull() ?: UUID.randomUUID().toString(),
                             library = library,
                             project = document.project,
                             details = document.details.copy(title = document.title),
-                            pdf = file.path,
                             change = Change(document.id, size),
                         )
-                store.updateData { items -> items.filterNot { it.key == changed.key } + changed }
-                earlier?.pdf?.takeIf { it != uploading }?.let { File(it).delete() }
+                val pdf = keep(change.key, write).path
+                put(change.copy(pdf = pdf, hold = null, error = null, items = change.items + items))
             }
             deliverSoon()
         }
+
+    suspend fun keys(): Set<String> {
+        unrecorded.await()
+        return store.data.first().flatMap { it.items + it.key }.toSet()
+    }
 
     suspend fun copy(library: String, document: String, to: File): Boolean = files.withLock {
         val file = store.data.first().firstOrNull { it.changes(library, document) }?.let { File(it.pdf) }
@@ -126,29 +151,81 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         }
     }
 
-    @Synchronized
-    fun deliverSoon() {
-        next?.cancel()
-        next =
-            app.scope.launch {
-                schedule()
-                delay(2.seconds)
-                deliver()
-            }
+    suspend fun retry(key: String) {
+        store.updateData { items -> items.map { if (it.key == key) it.copy(hold = null, error = null) else it } }
+        deliverNow()
     }
 
-    suspend fun deliver(): Boolean = delivering.withLock {
-        val shelves = shelves()
-        val delivered =
-            store.data.first().map { pending ->
-                deliver(pending.key, shelves.firstOrNull { it.library.id == pending.library })
+    suspend fun move(keys: Set<String>, library: String) {
+        store.updateData { items ->
+            items.map { item ->
+                if (item.key !in keys) return@map item
+                val details = if (item.change == null) item.details else item.details.copy(added = null)
+                item.copy(library = library, details = details, error = null, hold = null, change = null)
             }
-        delivered.all { it }
+        }
+        deliverNow()
+    }
+
+    suspend fun handBack(key: String, take: (Pending) -> Unit): Boolean = files.withLock {
+        val pending = store.data.first().firstOrNull { it.key == key && it.pdf != uploading } ?: return false
+        take(pending)
+        if (!File(pending.pdf).exists()) store.updateData { items -> items.filterNot { it.key == key } }
+        true
+    }
+
+    fun deliverNow(): Job = deliverIn(Duration.ZERO)
+
+    fun deliverSoon(): Job = deliverIn(2.seconds)
+
+    @Synchronized
+    private fun deliverIn(wait: Duration): Job {
+        next?.cancel()
+        return app.scope
+            .launch {
+                schedule()
+                delay(wait)
+                deliver()
+            }
+            .also { next = it }
+    }
+
+    suspend fun watch() =
+        items
+            .map { items -> items.any { it.hold == Hold.SERVER } }
+            .distinctUntilChanged()
+            .collectLatest { isWorking ->
+                while (isWorking) {
+                    delay(3.seconds)
+                    deliver { it.hold == Hold.SERVER }
+                }
+            }
+
+    suspend fun deliver(isDue: (Pending) -> Boolean = { it.hold != Hold.REFUSED }): Boolean {
+        recovery.await()
+        val open = shelves().associateBy { it.library.id }
+        val done = mutableListOf<Scans>()
+        try {
+            delivering.withLock {
+                val silent = mutableSetOf<String>()
+                store.data.first().filter(isDue).forEach { pending ->
+                    val shelf = open[pending.library]
+                    when {
+                        shelf == null -> Unit
+                        pending.library in silent -> failed(pending, Hold.CONNECTION, null)
+                        deliver(pending.key, shelf, done).isSilence -> silent += pending.library
+                    }
+                }
+            }
+        } finally {
+            withContext(NonCancellable) { done.forEach { scans -> open[scans.library]?.let { clear(it, scans) } } }
+        }
+        return store.data.first().none { it.hold != Hold.REFUSED && it.library in open }
     }
 
     suspend fun deliver(shelf: Shelf, document: String) {
         val pending = store.data.first().firstOrNull { it.changes(shelf.library.id, document) } ?: return
-        delivering.withLock { deliver(pending.key, shelf) }
+        delivering.withLock { deliver(pending.key, shelf, mutableListOf()) }
     }
 
     suspend fun discard(key: String) {
@@ -159,10 +236,12 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         store.data.first().firstOrNull { it.changes(library, document) }?.let { remove(it) }
     }
 
-    suspend fun schedule() {
-        val waiting = store.data.first().map { it.library }
-        val phones = app.settings.data.first().libraries.filter { it.location is Location.Phone }.map { it.id }
-        val network = if (waiting.any { it in phones }) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
+    private suspend fun schedule() {
+        val open = shelves().associate { it.library.id to it.library.location }
+        val due = store.data.first().filter { it.hold != Hold.REFUSED && it.library in open }
+        if (due.isEmpty()) return
+        val isOnPhone = due.any { open[it.library] is Location.Phone }
+        val network = if (isOnPhone) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
         val request =
             OneTimeWorkRequestBuilder<OutboxWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
@@ -172,50 +251,81 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         WorkManager.getInstance(app).enqueueUniqueWork("outbox", ExistingWorkPolicy.REPLACE, request)
     }
 
-    private suspend fun fill(file: File, write: (File) -> Unit) =
-        withContext(Dispatchers.IO) {
-            folder.mkdirs()
-            val part = File("${file.path}.part")
-            try {
-                write(part)
-                if (!part.renameTo(file)) throw IOException("Can't keep ${file.name}")
-            } finally {
-                part.delete()
+    private suspend fun tidy(): List<File> {
+        folder.mkdirs()
+        val (parts, pdfs) = folder.listFiles().orEmpty().partition { it.extension == "part" }
+        parts.forEach { it.delete() }
+        return try {
+            val kept = store.updateData { items ->
+                items.map { it.copy(pdf = File(folder, File(it.pdf).name).path) }.filter { File(it.pdf) in pdfs }
             }
+            pdfs - kept.map { File(it.pdf) }.toSet()
+        } catch (_: IOException) {
+            emptyList()
         }
+    }
 
-    private suspend fun deliver(key: String, shelf: Shelf?): Boolean =
-        withContext(NonCancellable) {
-            val pending = taken(key) ?: return@withContext true
-            if (shelf == null) {
-                val isKnown = app.settings.data.first().libraries.any { it.id == pending.library }
-                if (isKnown) failed(pending, app.getString(R.string.library_lost)) else discard(key)
-                return@withContext true
+    private suspend fun recover(pdfs: List<File>) {
+        val open = app.reviews.items().map { it.key }
+        try {
+            files.withLock {
+                store.updateData { items ->
+                    val (known, lost) =
+                        pdfs.partition { file -> key(file) in open || items.any { it.key == key(file) } }
+                    known.forEach { it.delete() }
+                    items + lost.map { Pending(key = key(it), "", emptyList(), Details(), pdf = it.path) }
+                }
             }
+        } catch (_: IOException) {}
+    }
+
+    private fun key(file: File): String = file.name.substringBefore('.')
+
+    private suspend fun keep(key: String, write: (File) -> Unit): File {
+        unrecorded.await()
+        val file = File(folder, "$key.${UUID.randomUUID()}.pdf")
+        withContext(Dispatchers.IO) { file.fill(write) }
+        return file
+    }
+
+    private suspend fun put(pending: Pending) {
+        val earlier = store.data.first().firstOrNull { it.key == pending.key }
+        store.updateData { items -> items.filterNot { it.key == pending.key } + pending }
+        earlier?.pdf?.takeIf { it != uploading }?.let { File(it).delete() }
+    }
+
+    private suspend fun deliver(key: String, shelf: Shelf, done: MutableList<Scans>): IOException? =
+        withContext(NonCancellable) {
+            val pending = taken(key) ?: return@withContext null
             try {
                 val change = pending.change
                 val pdf = File(pending.pdf)
-                val saved =
-                    if (change == null) {
-                        shelf.save(pending.project, pending.details, pdf.whole(), pending.key)
-                    } else {
-                        shelf.apply(change, pending, pdf)
-                    }
-                finish(pending, Change(saved.id, pdf.length()))
-                true
+                val saved = if (change == null) shelf.store(pending, pdf) else shelf.apply(change, pending, pdf)
+                finish(pending, Change(saved.id, pdf.length()))?.let { done += it }
+                null
             } catch (e: IOException) {
-                failed(pending, problem(e, shelf.library.location is Location.Phone))
-                e is TooLargeException
+                failed(pending, hold(e), problem(e, shelf.library.location is Location.Phone))
+                e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                failed(pending, Hold.REFUSED, app.getString(R.string.refused))
+                null
             }
         }
 
-    private fun problem(e: IOException, isOnPhone: Boolean = false): String? {
-        val isTold =
-            isOnPhone ||
-                e is FileNotFoundException ||
-                e is TooLargeException ||
-                e is StillWorkingException ||
-                e is ServiceException && (e.isRejectedKey || e.refusal != null)
+    private val IOException?.isSilence: Boolean
+        get() = this is ServiceException && status == null && hold(this) == Hold.CONNECTION
+
+    private fun hold(e: IOException): Hold =
+        when {
+            e is StillWorkingException -> Hold.SERVER
+            e is TooLargeException || e is ServiceException && (e.isRejectedKey || e.refusal != null) -> Hold.REFUSED
+            else -> Hold.CONNECTION
+        }
+
+    private fun problem(e: IOException, isOnPhone: Boolean): String? {
+        val isTold = isOnPhone || hold(e) != Hold.CONNECTION || e is FileNotFoundException || app.isFull(e)
         return if (isTold) describe(app, e) else null
     }
 
@@ -223,43 +333,59 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
         store.data.first().firstOrNull { it.key == key }.also { uploading = it?.pdf }
     }
 
+    private suspend fun Shelf.store(pending: Pending, pdf: File): Document {
+        val saved = save(pending.project, pending.details, pdf, pending.key)
+        if (!pending.wasSent || saved.deleted != null) return saved
+        val updated = update(saved) { stored -> pending.details.copy(added = stored.added) }
+        return if (updated.project == pending.project) updated else move(updated, pending.project)
+    }
+
     private suspend fun Shelf.apply(change: Change, pending: Pending, pdf: File): Document {
-        val document = find(change.document)
+        val document = find(change.document) ?: Document(change.document, "", pending.project, pending.details)
         val key = UUID.nameUUIDFromBytes(pending.pdf.encodeToByteArray()).toString()
         try {
-            if (document != null) return replace(document.copy(size = change.size), pdf)
+            return replace(document.copy(size = change.size), pdf, key)
         } catch (_: DocumentChangedException) {
             check(change.document)
             val title = app.getString(R.string.document_my_version, pending.details.title)
             val mine = pending.details.copy(title = title, payment = null, reminder = null, added = null)
-            return save(pending.project, mine, pdf.whole(), key).also {
+            return save(pending.project, mine, pdf, key).also {
                 app.tell(app.getString(R.string.document_changed, pending.details.title))
             }
-        } catch (_: DocumentGoneException) {}
-        return save(pending.project, pending.details.copy(added = null), pdf.whole(), key).also {
-            follow(change.document, it.id)
-            app.tell(app.getString(R.string.document_saved_again, pending.details.title))
+        } catch (_: DocumentGoneException) {
+            return save(pending.project, pending.details.copy(added = null), pdf, key).also {
+                follow(change.document, it.id)
+                app.tell(app.getString(R.string.document_saved_again, pending.details.title))
+            }
         }
     }
 
-    private suspend fun finish(pending: Pending, next: Change) = files.withLock {
-        store.updateData { items ->
+    private suspend fun finish(pending: Pending, next: Change): Scans? = files.withLock {
+        release(pending)
+        val left = store.updateData { items ->
             items.mapNotNull { item ->
                 when {
                     item.key != pending.key -> item
                     item.pdf == pending.pdf -> null
-                    else -> item.copy(change = next, error = null)
+                    item.change == null -> item.copy(wasSent = true)
+                    else -> item.copy(change = next, error = null, hold = null)
                 }
             }
         }
-        release(pending)
+        pending.scans?.takeIf { scans -> left.none { it.scans == scans } && !app.reviews.holds(scans) }
     }
 
-    private suspend fun failed(pending: Pending, problem: String?) = files.withLock {
+    private suspend fun clear(shelf: Shelf, scans: Scans) =
+        scans.documents.forEach { id ->
+            try {
+                shelf.document(id)?.let { shelf.remove(it) }
+            } catch (_: IOException) {}
+        }
+
+    private suspend fun failed(pending: Pending, hold: Hold, problem: String?) = files.withLock {
         val items = store.updateData { items ->
-            items.map { item ->
-                val change = item.change?.copy(isTried = true)
-                if (item.key == pending.key) item.copy(error = problem, change = change) else item
+            items.map {
+                if (it.key == pending.key && it.pdf == pending.pdf) it.copy(error = problem, hold = hold) else it
             }
         }
         if (items.any { it.pdf == pending.pdf }) uploading = null else release(pending)
@@ -271,8 +397,8 @@ class Outbox(private val app: App, name: String = "outbox", private val shelves:
     }
 
     private suspend fun remove(pending: Pending) = files.withLock {
-        store.updateData { items -> items.filterNot { it.key == pending.key } }
         withContext(Dispatchers.IO) { File(pending.pdf).delete() }
+        store.updateData { items -> items.filterNot { it.key == pending.key } }
     }
 }
 

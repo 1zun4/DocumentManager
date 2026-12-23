@@ -4,20 +4,19 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
@@ -25,8 +24,6 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -61,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -72,8 +70,6 @@ import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Document
-import net.ccbluex.documentmanager.archive.Pending
-import net.ccbluex.documentmanager.archive.Progress
 import net.ccbluex.documentmanager.archive.Project
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.formatted
@@ -83,6 +79,8 @@ import net.ccbluex.documentmanager.library.Kinds
 import net.ccbluex.documentmanager.library.LibrarySwitcher
 import net.ccbluex.documentmanager.library.describe
 import net.ccbluex.documentmanager.payment.Payment
+import net.ccbluex.documentmanager.review.Arrival
+import net.ccbluex.documentmanager.review.Review
 import net.ccbluex.documentmanager.scan.ScanSource
 import net.ccbluex.documentmanager.theme.figures
 import net.ccbluex.documentmanager.total
@@ -96,8 +94,12 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
     val settings by app.current.collectAsStateWithLifecycle()
     val shelves by app.shelves.collectAsStateWithLifecycle()
     val shelf by model.shelf.collectAsStateWithLifecycle()
+    val waiting by model.waiting.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val review = { arrivals: List<Arrival> ->
+        open(Screen.Review(app.reviews.start(Review(shelf?.library?.id.orEmpty(), arrivals = arrivals))))
+    }
     shelf?.let { UndoDelete(it, snackbar) }
 
     Scaffold(
@@ -122,11 +124,9 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
                     }
                     ScanSource(
                         onScanned = { pages ->
-                            if (pages.isNotEmpty()) open(Screen.Review(pages, shelf?.library?.id.orEmpty()))
+                            if (pages.isNotEmpty()) review(pages.map { Arrival(it, isPage = true) })
                         },
-                        onPrinted = { pages ->
-                            open(Screen.Review(emptyList(), shelf?.library?.id.orEmpty(), shared = pages))
-                        },
+                        onPrinted = { pages -> review(pages.map { Arrival(it) }) },
                         start = scan,
                         onStart = onScan,
                     ) { onClick ->
@@ -142,12 +142,14 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
         val current = shelf
         when {
             settings == null -> Unit
-            settings?.libraries.isNullOrEmpty() ->
-                Welcome({ open(Screen.AddLibrary(it.key)) }, Modifier.padding(padding))
-            current == null -> Notice(stringResource(R.string.library_lost), Modifier.padding(padding))
-            else -> Listing(model, current, open, Modifier.padding(padding))
+            current == null ->
+                Unopened(model, waiting, settings?.libraries.isNullOrEmpty(), open, Modifier.padding(padding))
+            else -> Listing(model, current, waiting, open, Modifier.padding(padding))
         }
     }
+    waiting.documents
+        .firstOrNull { it.key == model.shown }
+        ?.let { WaitingDocument(model, waiting, document = it, shelf, open) }
     if (adding) {
         KindDialog(
             onPick = {
@@ -159,34 +161,65 @@ fun HomeScreen(open: (Screen) -> Unit, scan: Boolean, onScan: () -> Unit) {
     }
 }
 
+/** @agent claude-opus-5-6 */
+@Composable
+private fun Unopened(
+    model: HomeModel,
+    waiting: Waiting,
+    isNew: Boolean,
+    open: (Screen) -> Unit,
+    modifier: Modifier,
+) {
+    LazyColumn(modifier.fillMaxSize()) {
+        item(key = "top") { Spacer(Modifier.height(1.dp)) }
+        waiting(waiting, null, model, open)
+        item {
+            if (isNew) {
+                Welcome { open(Screen.AddLibrary(it.key)) }
+            } else {
+                Notice(stringResource(R.string.library_lost))
+            }
+        }
+    }
+}
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Listing(model: HomeModel, shelf: Shelf, open: (Screen) -> Unit, modifier: Modifier) {
+private fun Listing(
+    model: HomeModel,
+    shelf: Shelf,
+    waiting: Waiting,
+    open: (Screen) -> Unit,
+    modifier: Modifier,
+) {
     val app = LocalContext.current.app
     val contents by model.contents.collectAsStateWithLifecycle()
     val refreshing by model.isRefreshing.collectAsStateWithLifecycle()
     val problem by model.problem.collectAsStateWithLifecycle()
-    val pending by model.pending.collectAsStateWithLifecycle()
     val library = shelf.library.id
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = model::refresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
+            item(key = "top") { Spacer(Modifier.height(1.dp)) }
             problem?.let { item { Notice(describe(app, it)) } }
-            waiting(pending, model)
+            waiting(waiting, shelf, model, open)
             val loaded = contents
             if (loaded == null) {
                 item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
             } else {
-                inbox(loaded, shelf.library.inbox) { open(Screen.Review(emptyList(), library, inbox = it)) }
+                inbox(loaded, shelf.library.inbox, waiting.scans(library)) { scans ->
+                    val arrivals = scans.map { Arrival(document = it) }
+                    open(Screen.Review(app.reviews.start(Review(library, arrivals = arrivals))))
+                }
                 val shown =
                     overview(loaded, onUnpaid = { open(Screen.Unpaid(library)) }) {
                         open(Screen.Document(library, it.id))
                     }
                 projects(loaded, shelf.library.inbox) { open(Screen.Project(library, it.path)) }
-                if (loaded.documents.isEmpty() && pending.isEmpty()) {
+                if (loaded.documents.isEmpty() && waiting.documents.isEmpty()) {
                     item { Notice(stringResource(R.string.home_empty, shelf.name)) }
                 }
                 rest(loaded, shown, library, open)
@@ -216,69 +249,40 @@ private fun LazyListScope.rest(contents: Contents, shown: Set<Document>, library
     }
 }
 
-/** @agent claude-opus-5-5 */
-private fun LazyListScope.waiting(pending: List<Pending>, model: HomeModel) {
-    if (pending.isEmpty()) return
-    item { Header(stringResource(R.string.home_waiting)) }
-    items(pending, key = { "pending-${it.key}" }) { item ->
-        var menu by remember { mutableStateOf(false) }
-        Box {
-            ListItem(
-                onClick = { menu = true },
-                leadingContent = { Tile(Icons.Outlined.CloudUpload) },
-                supportingContent = { Text(item.error ?: stringResource(item.progress)) },
-            ) {
-                Text(item.details.title.ifBlank { stringResource(R.string.untitled) })
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.retry)) },
-                    onClick = {
-                        menu = false
-                        model.retry()
-                    },
-                )
-                DropdownMenuItem(
-                    text = {
-                        val isNew = item.change == null
-                        Text(stringResource(if (isNew) R.string.home_waiting_discard else R.string.home_change_discard))
-                    },
-                    onClick = {
-                        menu = false
-                        model.discard(item)
-                    },
-                )
-            }
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+private fun LazyListScope.inbox(
+    contents: Contents,
+    inbox: String,
+    taken: Set<String>,
+    onSort: (List<String>) -> Unit,
+) {
+    if (inbox.isBlank()) return
+    val scans = contents.documents(inbox.split('/')).map { it.id } - taken
+    if (scans.isEmpty()) return
+    item(key = "inbox") {
+        ActionCard(
+            icon = Icons.Outlined.Inbox,
+            title = pluralStringResource(R.plurals.home_inbox, scans.size, scans.size, inbox),
+            action = stringResource(R.string.home_inbox_sort),
+        ) {
+            onSort(scans)
         }
     }
 }
 
 /** @agent claude-opus-5-6 */
-private val Pending.progress: Int
-    get() =
-        when (change?.isTried) {
-            null -> R.string.home_waiting_connection
-            true -> R.string.home_change_waiting
-            false -> R.string.home_change_saving
-        }
-
-/** @agent claude-opus-5-5 */
-private fun LazyListScope.inbox(contents: Contents, inbox: String, onSort: (List<String>) -> Unit) {
-    if (inbox.isBlank()) return
-    val waiting = contents.documents(inbox.split('/'))
-    if (waiting.isEmpty()) return
-    item(key = "inbox") {
-        OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            ListItem(
-                leadingContent = { Icon(Icons.Outlined.Inbox, null) },
-                trailingContent = {
-                    TextButton(onClick = { onSort(waiting.map { it.id }) }) {
-                        Text(stringResource(R.string.home_inbox_sort))
-                    }
-                },
-            ) {
-                Text(pluralStringResource(R.plurals.home_inbox, waiting.size, waiting.size, inbox))
-            }
+@Composable
+fun ActionCard(icon: ImageVector, title: String, text: String? = null, action: String?, onAction: () -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        ListItem(
+            leadingContent = { Icon(icon, null) },
+            supportingContent = text?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
+            trailingContent = action?.let { { TextButton(onClick = onAction) { Text(it) } } },
+        ) {
+            Text(title)
         }
     }
 }
@@ -365,13 +369,13 @@ fun ToPay(documents: List<Document>) {
     )
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-private fun Welcome(onPick: (Kind) -> Unit, modifier: Modifier) {
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+private fun Welcome(onPick: (Kind) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(shape = RoundedCornerShape(28.dp), color = colorResource(R.color.launcher_background)) {
             Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(104.dp))
         }
@@ -457,12 +461,7 @@ fun DocumentItem(
         onLongClick = onLongClick,
         selected = selected,
         supportingContent = {
-            when (document.progress) {
-                Progress.WAITING -> Text(stringResource(R.string.change_waiting))
-                Progress.REFUSED ->
-                    Text(stringResource(R.string.change_refused), color = MaterialTheme.colorScheme.error)
-                null -> Text(listOfNotNull(place, correspondent, document.date.formatted()).joinToString(" · "))
-            }
+            Text(listOfNotNull(place, correspondent, document.date.formatted()).joinToString(" · "))
         },
         leadingContent = { Tile(if (document.isPdf) Icons.Outlined.Description else Icons.Outlined.Image) },
         trailingContent = details.payment?.let { payment -> { Due(payment, details.isPaid, details.paidOn) } },

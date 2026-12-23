@@ -2,7 +2,6 @@ package net.ccbluex.documentmanager.paperless
 
 import java.net.URLDecoder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
@@ -16,9 +15,11 @@ import net.ccbluex.documentmanager.archive.Original
 import net.ccbluex.documentmanager.call
 import net.ccbluex.documentmanager.json
 import net.ccbluex.documentmanager.retrofit
+import net.ccbluex.documentmanager.webAddress
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import retrofit2.create
@@ -114,7 +115,10 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
         return encoded.ifBlank { null }?.let { URLDecoder.decode(it, "UTF-8") } ?: plain
     }
 
-    public suspend fun upload(pdf: ByteArray, fileName: String, upload: Upload): String = request {
+    public suspend fun upload(pdf: ByteArray, fileName: String, upload: Upload): String =
+        upload(pdf.toRequestBody(PDF), fileName, upload)
+
+    internal suspend fun upload(pdf: RequestBody, fileName: String, upload: Upload): String = request {
         val parts = buildList {
             add(part(fileName, pdf))
             add(MultipartBody.Part.createFormData("title", upload.title))
@@ -131,7 +135,7 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
         api.upload(parts)
     }
 
-    public suspend fun addVersion(id: Int, fileName: String, pdf: ByteArray): String = request {
+    internal suspend fun addVersion(id: Int, fileName: String, pdf: RequestBody): String = request {
         api.addVersion(id, part(fileName, pdf))
     }
 
@@ -148,15 +152,9 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
         tasks.firstOrNull { it.id == id }
     }
 
-    public suspend fun finished(id: String, tries: Int = 90): Task? =
+    internal suspend fun progress(id: String): Task? =
         try {
-            var task = task(id)
-            var left = tries - 1
-            while (task?.isDone == false && left-- > 0) {
-                delay(2000)
-                task = task(id)
-            }
-            task
+            task(id)
         } catch (e: ServiceException) {
             if (e.refusal == null) throw e
             null
@@ -201,8 +199,8 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
 
     public suspend fun restore(id: Int): Unit = request { api.trash(TrashAction(listOf(id), "restore")) }
 
-    private fun part(fileName: String, pdf: ByteArray): MultipartBody.Part =
-        MultipartBody.Part.createFormData("document", fileName, pdf.toRequestBody("application/pdf".toMediaType()))
+    private fun part(fileName: String, pdf: RequestBody): MultipartBody.Part =
+        MultipartBody.Part.createFormData("document", fileName, pdf)
 
     private suspend fun <T> all(id: (T) -> Int, page: suspend (Int) -> Listing<T>): List<T> = request {
         val found = linkedMapOf<Int, T>()
@@ -239,28 +237,30 @@ public class Paperless(address: String, token: String, client: OkHttpClient) {
         }
 
     private fun refusal(e: HttpException): Refusal? =
-        Refusal.of(e.code()).takeUnless { it == Refusal.NOT_ALLOWED && !e.isFromPaperless }
+        address(e) ?: Refusal.of(e.code()).takeUnless { it == Refusal.NOT_ALLOWED && !e.isFromPaperless }
 
     private val HttpException.isFromPaperless: Boolean
         get() = response()?.headers()?.get("X-Version") != null
 
     public companion object {
         private const val SERVICE = "Paperless"
+        internal val PDF = "application/pdf".toMediaType()
 
         public suspend fun signIn(address: String, username: String, password: String, client: OkHttpClient): String =
-            call(SERVICE) {
+            call(SERVICE, ::address) {
                 try {
                     retrofit(baseUrl(address), client).create<Api>().token(username, password).token
                 } catch (e: HttpException) {
-                    if (e.code() == 400) throw ServiceException(SERVICE, 401, "Wrong user name or password", e)
-                    throw e
+                    if (e.code() != 400 || address(e) != null) throw e
+                    throw ServiceException(SERVICE, 401, "Wrong user name or password", e)
                 }
             }
 
-        public fun baseUrl(address: String): String {
-            val trimmed = address.trim().trimEnd('/')
-            val withScheme = if ("://" in trimmed) trimmed else "https://$trimmed"
-            return "$withScheme/"
+        private fun address(e: HttpException): Refusal? {
+            val isPage = e.response()?.headers()?.get("Content-Type").orEmpty().startsWith("text/html")
+            return Refusal.ADDRESS.takeIf { e.code() == 400 && isPage }
         }
+
+        public fun baseUrl(address: String): String = webAddress(address).toString()
     }
 }

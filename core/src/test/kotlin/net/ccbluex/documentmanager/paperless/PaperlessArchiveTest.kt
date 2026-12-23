@@ -11,7 +11,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.runTest
 import net.ccbluex.documentmanager.FakeServer
 import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
@@ -19,7 +18,6 @@ import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document as Item
 import net.ccbluex.documentmanager.archive.DocumentGoneException
-import net.ccbluex.documentmanager.archive.Progress
 import net.ccbluex.documentmanager.payment.Amount
 import net.ccbluex.documentmanager.payment.Payment
 import org.junit.jupiter.api.io.TempDir
@@ -30,6 +28,9 @@ class PaperlessArchiveTest {
 
     private val journal: File
         get() = folder.resolve("library.json").toFile()
+
+    private fun pdf(content: Int): File =
+        folder.resolve("$content.pdf").toFile().apply { writeBytes(byteArrayOf(content.toByte())) }
 
     @Test
     fun `lists a document once when it shows up on two pages`() = runBlocking {
@@ -109,38 +110,67 @@ class PaperlessArchiveTest {
     }
 
     @Test
-    fun `keeps the old document while the server hasn't taken the new one, also after a restart`() = runTest {
+    fun `keeps the old document until the server took the changed one, also after a restart`() = runBlocking {
         PaperlessServer("2.19.6").use { server ->
             server.task("started")
             val before = server.archive(journal)
-            val updated = before.update(before.load().documents.single(), byteArrayOf(2))
-
-            assertEquals("7" to Progress.WAITING, updated.id to updated.progress)
-            assertEquals(Progress.WAITING, server.archive(journal).load().documents.single().progress)
+            val document = before.load().documents.single()
+            assertFailsWith<StillWorkingException> { before.replace(document, pdf(2), "a") }
+            assertFailsWith<StillWorkingException> { server.archive(journal).replace(document, pdf(2), "a") }
             assertEquals(0, server.sent("DELETE", "/api/documents/").size)
 
             server.task("success", 42)
-            server.archive(journal).load()
-            assertEquals(1, server.sent("DELETE", "/api/documents/7/").size)
-            server.archive(journal).load()
+            assertEquals("42", server.archive(journal).replace(document, pdf(2), "a").id)
+            assertEquals("42", server.archive(journal).replace(document, pdf(2), "a").id)
+            assertEquals("42", server.archive(journal).current(document).id)
             assertEquals(1, server.sent("DELETE", "/api/documents/7/").size)
             assertEquals(1, server.sent("POST", "/api/documents/post_document/").size)
         }
     }
 
     @Test
-    fun `stops waiting for a file the server lost`() = runTest {
+    fun `a changed file that a refresh finished is not sent again`() = runBlocking {
+        listOf("2.19.6" to "42", "3.6.2" to "7").forEach { (release, id) ->
+            PaperlessServer(release).use { server ->
+                server.task("started")
+                val archive = server.archive(null)
+                val document = archive.load().documents.single()
+                assertFailsWith<StillWorkingException> { archive.replace(document, pdf(2), "a") }
+                server.task("success", 42)
+                archive.load()
+                assertEquals(id, archive.replace(document, pdf(2), "a").id)
+                assertEquals(1, server.sent("POST", "/api/documents/").size)
+            }
+        }
+    }
+
+    @Test
+    fun `a second change waits for the first one`() = runBlocking {
+        PaperlessServer().use { server ->
+            server.task("started")
+            val document = server.archive.load().documents.single()
+            assertFailsWith<StillWorkingException> { server.archive.replace(document, pdf(2), "a") }
+            assertFailsWith<StillWorkingException> { server.archive.replace(document, pdf(3), "b") }
+            assertEquals(1, server.sent("POST", "/api/documents/7/update_version/").size)
+            server.task("success", 42)
+            assertEquals("7", server.archive.replace(document, pdf(3), "b").id)
+            assertEquals(2, server.sent("POST", "/api/documents/7/update_version/").size)
+        }
+    }
+
+    @Test
+    fun `sends a file again that the server lost`() = runBlocking {
         PaperlessServer("2.19.6").use { server ->
             server.task("pending")
             val details = Details(title = "Neu")
             val before = server.archive(journal)
-            before.update(before.load().documents.single(), byteArrayOf(2))
+            val document = before.load().documents.single()
+            assertFailsWith<StillWorkingException> { before.replace(document, pdf(2), "a") }
             assertFailsWith<StillWorkingException> { before.save(emptyList(), details, byteArrayOf(1), "key") }
             journal.writeText(journal.readText().replace(Regex(""""since":\d+"""), """"since":1"""))
 
             val archive = server.archive(journal)
-            val document = archive.load().documents.single()
-            assertEquals("7" to Progress.REFUSED, document.id to document.progress)
+            assertFailsWith<ServiceException> { archive.replace(document, pdf(2), "a") }
             assertEquals(0, server.sent("DELETE", "/api/documents/").size)
             assertFailsWith<StillWorkingException> { archive.save(emptyList(), details, byteArrayOf(1), "key") }
             server.task("success", 42)
@@ -150,20 +180,37 @@ class PaperlessArchiveTest {
     }
 
     @Test
-    fun `keeps the old document when the server refuses the new one`() = runTest {
-        PaperlessServer("2.19.6").use { server ->
+    fun `sends a changed file again after trouble on the server`() = runBlocking {
+        PaperlessServer().use { server ->
             val document = server.archive.load().documents.single()
-            server.task("failure", 3, "\"b.pdf: Not consuming b.pdf: It is a duplicate of A (#3).\"")
-
-            val refused = assertFailsWith<ServiceException> { server.archive.update(document, byteArrayOf(2)) }
-            assertEquals(Refusal.DUPLICATE, refused.refusal)
-            assertEquals(0, server.sent("DELETE", "/api/documents/").size)
-            assertEquals(Progress.REFUSED, server.archive.load().documents.single().progress)
+            server.task("failure", 3, """{"error_message": "database is locked"}""")
+            assertFailsWith<StillWorkingException> { server.archive.replace(document, pdf(2), "a") }
+            server.task("success", 42)
+            assertEquals("7", server.archive.replace(document, pdf(2), "a").id)
+            assertEquals(2, server.sent("POST", "/api/documents/7/update_version/").size)
         }
     }
 
     @Test
-    fun `a slow document is waited for, not uploaded again`() = runTest {
+    fun `tells a refused change once, also when a refresh heard it first`() = runBlocking {
+        PaperlessServer("2.19.6").use { server ->
+            server.task("started")
+            val document = server.archive.load().documents.single()
+            assertFailsWith<StillWorkingException> { server.archive.replace(document, pdf(2), "a") }
+            server.task("failure", 3, "\"b.pdf: Not consuming b.pdf: It is a duplicate of A (#3).\"")
+            server.archive.load()
+
+            val refused = assertFailsWith<ServiceException> { server.archive.replace(document, pdf(2), "a") }
+            assertEquals(Refusal.DUPLICATE, refused.refusal)
+            assertEquals(0, server.sent("DELETE", "/api/documents/").size)
+            assertEquals(1, server.sent("POST", "/api/documents/post_document/").size)
+            server.task("success", 42)
+            assertEquals("42", server.archive.replace(document, pdf(2), "a").id)
+        }
+    }
+
+    @Test
+    fun `a slow document is waited for, not uploaded again`() = runBlocking {
         PaperlessServer().use { server ->
             server.task("started")
             val details = Details(title = "Vertrag")
@@ -395,6 +442,7 @@ class PaperlessArchiveTest {
                     """{"duplicate_of": 7, "duplicate_in_trash": false}""" to Refusal.DUPLICATE,
                     """{"error_message": "a.pdf: [Errno 28] No space left on device"}""" to Refusal.FULL,
                     """{"error_message": "InputFileError", "traceback": "It is a duplicate of"}""" to Refusal.OTHER,
+                    """{"error_message": "a.pdf: The following error occurred: database is locked"}""" to null,
                 )
             results.forEach { (result, refusal) ->
                 server.task("failure", 7, result)

@@ -135,7 +135,7 @@ fun placeName(context: Context, place: Uri): String {
 
 /** @agent claude-opus-5-6 */
 suspend fun Shelf.original(context: Context, document: Document): Uri? {
-    if (isWaiting(document) || document.progress != null) return null
+    if (isWaiting(document)) return null
     val original = archive.original(document) ?: return null
     return handOut(context, File(original.name).name.ifBlank { document.name }) { it.writeBytes(original.bytes) }
 }

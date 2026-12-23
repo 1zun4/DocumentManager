@@ -37,13 +37,16 @@ public interface Archive {
         key: String = UUID.randomUUID().toString(),
     ): Document
 
+    public suspend fun save(project: List<String>, details: Details, pdf: File, key: String): Document =
+        save(project, details, pdf.whole(), key)
+
     public suspend fun update(
         document: Document,
         pdf: ByteArray? = null,
         change: (Details) -> Details = { it },
     ): Document
 
-    public suspend fun replace(document: Document, pdf: File): Document = update(document, pdf.whole())
+    public suspend fun replace(document: Document, pdf: File, key: String): Document = update(document, pdf.whole())
 
     public suspend fun move(document: Document, project: List<String>): Document
 

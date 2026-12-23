@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -51,6 +52,9 @@ data class Settlement(
     fun applied(stored: Details): Details =
         if (day != null && stored.isPaid && !isCorrection) stored else stored.paid(day?.let(LocalDate::ofEpochDay))
 
+    private val work: String
+        get() = "$KEY/$library/$document"
+
     fun enqueue(context: Context, location: Location) {
         val network = if (location is Location.Phone) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED
         val request =
@@ -61,8 +65,7 @@ data class Settlement(
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-        WorkManager.getInstance(context)
-            .enqueueUniqueWork("$KEY/$library/$document", ExistingWorkPolicy.REPLACE, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(work, ExistingWorkPolicy.REPLACE, request)
         dismiss(context, library, document, About.BILL)
     }
 
@@ -79,6 +82,12 @@ data class Settlement(
             )
 
         fun parse(text: String): Settlement = Json.decodeFromString(serializer(), text)
+
+        suspend fun forget(context: Context, library: String) {
+            val manager = WorkManager.getInstance(context)
+            waiting(context).first().filter { it.library == library }.forEach { manager.cancelUniqueWork(it.work) }
+            manager.pruneWork()
+        }
 
         fun waiting(context: Context): Flow<List<Settlement>> =
             WorkManager.getInstance(context).getWorkInfosByTagFlow(KEY).map { infos ->

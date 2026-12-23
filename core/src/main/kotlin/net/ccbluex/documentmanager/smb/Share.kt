@@ -18,12 +18,14 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.OutputStream
+import java.net.UnknownHostException
 import java.util.EnumSet
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Entry
 import net.ccbluex.documentmanager.archive.Files
@@ -181,6 +183,7 @@ public class Share(
     }
 
     private fun connect(): DiskShare {
+        if (port !in 1..65535) throw UnknownHostException("$host:$port")
         client.close()
         val session =
             client.connect(host, port).authenticate(AuthenticationContext(user, password.toCharArray(), domain))
@@ -195,7 +198,8 @@ public class Share(
             NtStatus.STATUS_OBJECT_PATH_NOT_FOUND,
             NtStatus.STATUS_NO_SUCH_FILE -> FileNotFoundException(path).apply { initCause(e) }
             NtStatus.STATUS_LOGON_FAILURE -> ServiceException(SERVICE, 401, e.message.orEmpty(), e)
-            NtStatus.STATUS_ACCESS_DENIED -> ServiceException(SERVICE, 403, e.message.orEmpty(), e)
+            NtStatus.STATUS_ACCESS_DENIED -> ServiceException(SERVICE, 403, e.message.orEmpty(), e, Refusal.NOT_ALLOWED)
+            NtStatus.STATUS_DISK_FULL -> ServiceException(SERVICE, 507, e.message.orEmpty(), e, Refusal.FULL)
             else -> ServiceException(SERVICE, null, e.message.orEmpty(), e)
         }
 

@@ -12,12 +12,12 @@ import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
+import net.ccbluex.documentmanager.archive.Pending
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.document.handOut
 import net.ccbluex.documentmanager.document.share
 import net.ccbluex.documentmanager.library.LibraryModel
 import net.ccbluex.documentmanager.library.describe
-import net.ccbluex.documentmanager.settings.Location
 
 /** @agent claude-opus-5-6 */
 class ToolDocuments(app: App, library: String, private val ids: List<String>) : LibraryModel(app, library) {
@@ -59,7 +59,10 @@ class ToolDocuments(app: App, library: String, private val ids: List<String>) : 
                 shelf.rewrite(source, size) { it.writeBytes(result.pdf) }
                 size = result.pdf.size.toLong()
             }
-            is ToolResult.SaveAsNew -> result.documents.forEach { save(shelf, source, it) }
+            is ToolResult.SaveAsNew -> {
+                result.documents.forEach { save(shelf, source, it) }
+                app.outbox.deliverNow()
+            }
             is ToolResult.Share ->
                 share(context, result.files.map { (name, bytes) -> handOut(app, name) { it.writeBytes(bytes) } })
         }
@@ -73,12 +76,7 @@ class ToolDocuments(app: App, library: String, private val ids: List<String>) : 
                 correspondent = source.details.correspondent,
                 type = source.details.type,
             )
-        val key = UUID.randomUUID().toString()
-        try {
-            shelf.save(source.project, details, made.pdf, key)
-        } catch (e: IOException) {
-            if (shelf.library.location is Location.Phone) throw e
-            app.outbox.add(shelf.library.id, source.project, details, made.pdf, key, e)
-        }
+        val pending = Pending(UUID.randomUUID().toString(), shelf.library.id, source.project, details)
+        app.outbox.add(pending) { it.writeBytes(made.pdf) }
     }
 }

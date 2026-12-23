@@ -21,7 +21,7 @@ internal fun date(text: String): LocalDate? =
 
 /** @agent claude-opus-5-5 */
 @OptIn(ExperimentalSerializationApi::class)
-internal object DateSerializer : KSerializer<LocalDate?> {
+public object DateSerializer : KSerializer<LocalDate?> {
     override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("LocalDate", PrimitiveKind.STRING).nullable
 
     override fun serialize(encoder: Encoder, value: LocalDate?) {

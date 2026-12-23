@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +47,8 @@ import androidx.core.net.toUri
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -58,6 +61,8 @@ import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.DocumentTree
 import net.ccbluex.documentmanager.archive.TooLargeException
+import net.ccbluex.documentmanager.isFull
+import net.ccbluex.documentmanager.isReadableByOthers
 import net.ccbluex.documentmanager.paperless.Paperless
 import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
@@ -83,7 +88,7 @@ fun AddLibraryScreen(kind: String, done: () -> Unit, back: () -> Unit) {
                     done()
                     null
                 } catch (e: IOException) {
-                    describe(app, e)
+                    reason(app, e)
                 } catch (e: SecurityException) {
                     e.message ?: app.getString(R.string.library_unavailable)
                 }
@@ -143,14 +148,17 @@ private fun PhoneForm(busy: Boolean, onPicked: (Uri) -> Unit) {
     Button(onClick = pick, enabled = !busy) { Text(stringResource(R.string.welcome_choose)) }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun PaperlessForm(busy: Boolean, onConnect: (String, String, String, Boolean) -> Unit) {
     val address = rememberTextFieldState("https://")
     val user = rememberTextFieldState()
     val secret = rememberTextFieldState()
-    var isToken by remember { mutableStateOf(false) }
-    Field(address, R.string.setup_address, KeyboardType.Uri)
+    var isToken by rememberSaveable { mutableStateOf(false) }
+    WebAddress(address, R.string.setup_address)
     if (!isToken) Field(user, R.string.setup_username)
     OutlinedSecureTextField(
         state = secret,
@@ -162,7 +170,7 @@ private fun PaperlessForm(busy: Boolean, onConnect: (String, String, String, Boo
     }
     Button(
         onClick = { onConnect(address.text.toString(), user.text.toString(), secret.text.toString(), isToken) },
-        enabled = !busy && address.text.length > "https://".length && secret.text.isNotEmpty(),
+        enabled = !busy && address.isFilled && secret.text.isNotEmpty(),
     ) {
         Text(stringResource(R.string.setup_connect))
     }
@@ -208,13 +216,16 @@ private fun SmbForm(busy: Boolean, onConnect: (Location.Smb) -> Unit) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 private fun WebDavForm(busy: Boolean, onConnect: (Location.WebDav) -> Unit) {
     val address = rememberTextFieldState("https://")
     val user = rememberTextFieldState()
     val password = rememberTextFieldState()
-    Field(address, R.string.webdav_address, KeyboardType.Uri)
+    WebAddress(address, R.string.webdav_address)
     Field(user, R.string.setup_username)
     OutlinedSecureTextField(
         state = password,
@@ -226,18 +237,38 @@ private fun WebDavForm(busy: Boolean, onConnect: (Location.WebDav) -> Unit) {
             val url = address.text.toString().trim().let { if (it.endsWith('/')) it else "$it/" }
             onConnect(Location.WebDav(url, user.text.toString().trim(), password.text.toString()))
         },
-        enabled = !busy && address.text.length > "https://".length,
+        enabled = !busy && address.isFilled,
     ) {
         Text(stringResource(R.string.setup_connect))
     }
 }
 
-/** @agent claude-opus-5-5 */
+/** @agent claude-opus-5-6 */
+private val TextFieldState.isFilled: Boolean
+    get() = text.toString().substringAfter("://").isNotBlank()
+
+/** @agent claude-opus-5-6 */
 @Composable
-private fun Field(state: TextFieldState, label: Int, keyboard: KeyboardType = KeyboardType.Text) {
+private fun WebAddress(state: TextFieldState, label: Int) {
+    val warning = stringResource(R.string.setup_readable).takeIf { isReadableByOthers(state.text.toString()) }
+    Field(state, label, KeyboardType.Uri, warning)
+}
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+@Composable
+private fun Field(
+    state: TextFieldState,
+    label: Int,
+    keyboard: KeyboardType = KeyboardType.Text,
+    warning: String? = null,
+) {
     OutlinedTextField(
         state = state,
         label = { Text(stringResource(label)) },
+        supportingText = warning?.let { { Text(it) } },
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         modifier = Modifier.fillMaxWidth(),
@@ -282,6 +313,7 @@ private fun id(): String = UUID.randomUUID().toString()
  */
 fun describe(app: App, e: Exception): String =
     when {
+        e is IOException && app.isFull(e) -> app.getString(R.string.storage_full)
         e is StillWorkingException -> app.getString(R.string.server_working)
         e is ServiceException && e.refusal != null -> app.getString(e.refusal.text)
         e is ServiceException && e.isRejectedKey -> app.getString(R.string.setup_wrong_login)
@@ -293,6 +325,14 @@ fun describe(app: App, e: Exception): String =
     }
 
 /** @agent claude-opus-5-6 */
+private fun reason(app: App, e: IOException): String {
+    val isUnanswered =
+        generateSequence<Throwable>(e) { it.cause }
+            .any { it is UnknownHostException || it is SocketException || it is SocketTimeoutException }
+    return if (isUnanswered) app.getString(R.string.setup_unreachable) else describe(app, e)
+}
+
+/** @agent claude-opus-5-6 */
 private val Refusal?.text: Int
     get() =
         when (this) {
@@ -300,6 +340,7 @@ private val Refusal?.text: Int
             Refusal.TOO_LARGE -> R.string.refused_too_large
             Refusal.NOT_ALLOWED -> R.string.refused_not_allowed
             Refusal.FULL -> R.string.refused_full
+            Refusal.ADDRESS -> R.string.refused_address
             Refusal.OTHER,
             null -> R.string.refused
         }

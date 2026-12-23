@@ -14,12 +14,13 @@ import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Entry
 import net.ccbluex.documentmanager.archive.Files
+import net.ccbluex.documentmanager.webAddress
 import okhttp3.Credentials
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -34,7 +35,7 @@ import org.xml.sax.SAXException
  * @agent claude-opus-5-6
  */
 public class WebDav(address: String, user: String, password: String, private val client: OkHttpClient) : Files {
-    private val root = (address.trim().trimEnd('/') + "/").toHttpUrl()
+    private val root = webAddress(address)
     private val credentials = Credentials.basic(user, password, Charsets.UTF_8)
 
     override val name: String = root.pathSegments.lastOrNull { it.isNotEmpty() } ?: root.host
@@ -131,7 +132,10 @@ public class WebDav(address: String, user: String, password: String, private val
         throw when {
             isRedirected -> ServiceException(SERVICE, reply.code, "The server redirected the request elsewhere")
             reply.code == 404 -> FileNotFoundException(path)
-            else -> ServiceException(SERVICE, reply.code, reply.message.ifBlank { "HTTP ${reply.code}" })
+            else -> {
+                val message = reply.message.ifBlank { "HTTP ${reply.code}" }
+                ServiceException(SERVICE, reply.code, message, refusal = Refusal.of(reply.code))
+            }
         }
     }
 

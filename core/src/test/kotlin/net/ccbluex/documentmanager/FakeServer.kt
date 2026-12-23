@@ -5,7 +5,10 @@ import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class FakeServer : AutoCloseable {
     /** @agent claude-opus-5-5 */
     class Request(val method: String, val uri: String, val headers: Map<String, String>, val body: ByteArray) {
@@ -18,6 +21,7 @@ class FakeServer : AutoCloseable {
 
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val routes = ConcurrentHashMap<String, (Request) -> Reply>()
+    var fallback: (Request) -> Reply = { Reply(404, "{}") }
     val requests = CopyOnWriteArrayList<Request>()
     val url: String
         get() = "http://127.0.0.1:${server.address.port}/"
@@ -32,7 +36,7 @@ class FakeServer : AutoCloseable {
                     exchange.requestBody.readBytes(),
                 )
             requests += request
-            val reply = routes[exchange.requestURI.path]?.invoke(request) ?: Reply(404, "{}")
+            val reply = (routes[exchange.requestURI.path] ?: fallback)(request)
             val bytes = reply.body.toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")
             reply.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }

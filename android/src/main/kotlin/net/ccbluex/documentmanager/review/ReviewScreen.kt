@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,33 +89,41 @@ import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.scan.ScanSource
 import net.ccbluex.documentmanager.tools.PasswordField
 
+/** @agent claude-opus-5-6 */
+@Composable
+fun ReviewScreen(id: String, open: (Screen) -> Unit, done: () -> Unit) {
+    val app = LocalContext.current.app
+    val kept by
+        produceState<Review?>(null) {
+            value = app.reviews.find(id)
+            if (value == null) done()
+        }
+    kept?.let { ReviewScreen(viewModel { ReviewModel(app, id, it) }, open, done) }
+}
+
 /**
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit) {
-    val app = LocalContext.current.app
-    val model = viewModel { ReviewModel(app, screen.pages, screen.library, screen.append, screen.inbox, screen.shared) }
+private fun ReviewScreen(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit) {
     val contents = model.shelf?.contents?.collectAsStateWithLifecycle()?.value
-    var discarding by remember { mutableStateOf(false) }
-    var filled by remember { mutableStateOf(false) }
+    val isFull by LocalContext.current.app.reviews.isFull.collectAsStateWithLifecycle()
+    var discarding by rememberSaveable { mutableStateOf(false) }
     fun leave() {
         model.discard()
         done()
     }
     fun close() {
-        if (model.items.isEmpty() && model.stage == Stage.READY) leave() else discarding = true
-    }
-    BackHandler(onBack = ::close)
-    LaunchedEffect(model.stage, model.items.isEmpty(), model.locked) {
-        if (model.items.isNotEmpty()) {
-            filled = true
-        } else if ((filled || model.hasLeftOut) && model.stage == Stage.READY && model.locked == null) {
-            leave()
+        when {
+            model.isSaving -> done()
+            model.isEmpty && model.stage == Stage.READY -> leave()
+            else -> discarding = true
         }
     }
+    BackHandler(onBack = ::close)
+    LeaveWhenEmptied(model, ::leave)
 
     Scaffold(
         topBar = {
@@ -122,7 +131,7 @@ fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit
                 title = { Text(stringResource(R.string.review_title)) },
                 navigationIcon = {
                     IconButton(onClick = ::close) {
-                        Icon(Icons.Outlined.Close, stringResource(R.string.review_discard))
+                        Icon(Icons.Outlined.Close, stringResource(R.string.back))
                     }
                 },
                 actions = {
@@ -137,6 +146,7 @@ fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit
         bottomBar = { SaveBar(model, open, done) },
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (isFull) item { Note(stringResource(R.string.review_full)) }
             notices(model)
             itemsIndexed(model.items) { index, item ->
                 if (model.target == null) Document(model, index, item, contents) else Pages(model, index, item)
@@ -144,12 +154,25 @@ fun ReviewScreen(screen: Screen.Review, open: (Screen) -> Unit, done: () -> Unit
         }
     }
 
-    if (discarding) DiscardDialog(onDiscard = ::leave, onKeep = { discarding = false })
+    if (discarding) DiscardDialog(onDiscard = ::leave, onLater = done, onDismiss = { discarding = false })
     model.locked
         ?.takeIf { model.stage == Stage.READY && !discarding }
         ?.let { name ->
             PasswordDialog(name, model.isWrongPassword, onOpen = model::open, onLeaveOut = model::leaveOut)
         }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun LeaveWhenEmptied(model: ReviewModel, leave: () -> Unit) {
+    var filled by remember { mutableStateOf(false) }
+    LaunchedEffect(model.stage, model.items.isEmpty(), model.isEmpty) {
+        if (model.items.isNotEmpty()) {
+            filled = true
+        } else if ((filled || model.hasLeftOut) && model.isEmpty && model.stage == Stage.READY && !model.isSaving) {
+            leave()
+        }
+    }
 }
 
 /**
@@ -167,7 +190,7 @@ private fun LazyListScope.notices(model: ReviewModel) {
         }
         return
     }
-    model.problem?.let { problem -> item { Note(problem) } }
+    model.problem?.let { item { Problem(model, it) } }
     if (model.unread.isNotEmpty()) {
         item {
             Note(
@@ -210,14 +233,24 @@ private fun LazyListScope.notices(model: ReviewModel) {
     }
 }
 
-/** @agent claude-opus-5-5 */
+/** @agent claude-opus-5-6 */
 @Composable
-private fun DiscardDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
+private fun Problem(model: ReviewModel, text: String) {
+    if (model.isStuck) Note(text, R.string.retry, model::retry) else Note(text)
+}
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+@Composable
+private fun DiscardDialog(onDiscard: () -> Unit, onLater: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onKeep,
+        onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.review_discard_title)) },
+        text = { Text(stringResource(R.string.review_later_text)) },
         confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(R.string.review_discard)) } },
-        dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(R.string.review_keep)) } },
+        dismissButton = { TextButton(onClick = onLater) { Text(stringResource(R.string.review_later)) } },
     )
 }
 
@@ -300,9 +333,9 @@ private fun Document(model: ReviewModel, index: Int, item: Item, contents: Conte
             val reminder = item.reminder?.date
             Note(
                 if (reminder == null) {
-                    stringResource(R.string.review_deadline, deadline.sentence)
+                    stringResource(R.string.review_deadline, deadline.note)
                 } else {
-                    stringResource(R.string.review_deadline_set, deadline.sentence, reminder.formatted())
+                    stringResource(R.string.review_deadline_set, deadline.note, reminder.formatted())
                 },
                 if (reminder == null) R.string.reminder_set else R.string.undo,
             ) {
@@ -371,7 +404,7 @@ private fun Pages(model: ReviewModel, index: Int, item: Item) {
             var menu by remember { mutableStateOf(false) }
             Box {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Thumbnail(model.files[page], Modifier.clickable { menu = true })
+                    Thumbnail(model.file(page).path, Modifier.clickable { menu = true })
                     Text(
                         stringResource(R.string.review_page, page + 1),
                         style = MaterialTheme.typography.labelSmall,

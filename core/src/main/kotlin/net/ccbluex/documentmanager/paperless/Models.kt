@@ -103,11 +103,12 @@ public data class Task(
             return (reason as? JsonPrimitive)?.contentOrNull ?: status
         }
 
-    internal val refusal: Refusal
+    internal val refusal: Refusal?
         get() =
             when {
                 "It is a duplicate of" in problem -> Refusal.DUPLICATE
                 "No space left" in problem -> Refusal.FULL
+                "database is locked" in problem -> null
                 else -> Refusal.OTHER
             }
 }

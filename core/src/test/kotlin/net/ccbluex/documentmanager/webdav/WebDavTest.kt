@@ -9,13 +9,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
 import net.ccbluex.documentmanager.FakeServer
+import net.ccbluex.documentmanager.Refusal
 import net.ccbluex.documentmanager.ServiceException
 import net.ccbluex.documentmanager.archive.Entry
 import okhttp3.Credentials
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 class WebDavTest {
     private val nextcloud =
         """<?xml version="1.0"?>
@@ -190,6 +194,27 @@ class WebDavTest {
             assertEquals("MOVE", move.method)
             assertEquals("${server.url}dav/Archiv/%C3%A4%20%231.pdf", move.headers["destination"])
             assertEquals("F", move.headers["overwrite"])
+        }
+    }
+
+    @Test
+    fun `tells a refused file from trouble that passes`() {
+        FakeServer().use { server ->
+            val files = WebDav(server.url + "dav", "alice", "geheim", OkHttpClient())
+            val answers =
+                mapOf(
+                    413 to Refusal.TOO_LARGE,
+                    507 to Refusal.FULL,
+                    403 to Refusal.NOT_ALLOWED,
+                    401 to null,
+                    503 to null,
+                )
+            answers.forEach { (status, refusal) ->
+                server.fallback = { FakeServer.Reply(status, "") }
+                val failure = assertFailsWith<ServiceException> { runBlocking { files.write("a.pdf", ByteArray(1)) } }
+                assertEquals(refusal, failure.refusal, "$status")
+                assertEquals(status == 401, failure.isRejectedKey, "$status")
+            }
         }
     }
 

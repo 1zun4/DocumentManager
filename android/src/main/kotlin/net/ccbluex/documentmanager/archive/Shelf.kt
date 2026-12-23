@@ -49,7 +49,7 @@ class Shelf(
     private val followers = MutableStateFlow<Map<String, String>>(emptyMap())
     private val caching = Mutex()
     private var writing: Job? = null
-    private var refreshing: Job? = null
+    @Volatile private var isClosed = false
 
     val contents: StateFlow<Contents?> = state.asStateFlow()
 
@@ -67,6 +67,9 @@ class Shelf(
     val name: String
         get() = library.name
 
+    val copied: List<String>
+        get() = state.value?.documents.orEmpty().map(::folder)
+
     fun document(id: String, contents: Contents? = state.value): Document? =
         contents?.document(id) ?: contents?.document(latest(id))
 
@@ -77,8 +80,15 @@ class Shelf(
         refresh()
         isRefreshing.first { !it }
         problem.value?.let { throw it }
-        return document(id)
+        return document(id) ?: moved(id)
     }
+
+    private suspend fun moved(id: String): Document? =
+        try {
+            archive.current(Document(id, "")).takeIf { it.id != id }?.also { follow(id, it.id) }
+        } catch (_: DocumentGoneException) {
+            null
+        }
 
     suspend fun check(id: String) {
         val known = document(id) ?: return
@@ -90,8 +100,13 @@ class Shelf(
         } catch (_: IOException) {} catch (_: SecurityException) {}
     }
 
+    suspend fun close() {
+        isClosed = true
+        loading.withLock { caching.withLock {} }
+    }
+
     suspend fun refresh() {
-        if (!loading.tryLock()) return
+        if (isClosed || !loading.tryLock()) return
         busy.value = true
         try {
             var loaded: Contents
@@ -146,16 +161,20 @@ class Shelf(
     suspend fun isWaiting(document: Document): Boolean =
         outbox.items.first().any { it.changes(library.id, document.id) }
 
-    suspend fun rewrite(document: Document, size: Long, write: (File) -> Unit) =
-        outbox.change(library.id, document, size, write)
+    suspend fun rewrite(
+        document: Document,
+        size: Long,
+        items: List<String> = emptyList(),
+        write: (File) -> Unit,
+    ) = outbox.change(library.id, document, size, items, write)
 
     fun uri(document: Document): Uri? = ((archive as? FolderArchive)?.files as? DocumentTree)?.open(document.path)
 
     suspend fun save(
         project: List<String>,
         details: Details,
-        pdf: ByteArray,
-        key: String = UUID.randomUUID().toString(),
+        pdf: File,
+        key: String,
     ): Document = edit {
         archive.save(project, details, pdf, key).also { saved ->
             if (saved.deleted == null) {
@@ -169,9 +188,9 @@ class Shelf(
             archive.update(latest, change = change).also { updated -> replace(latest, updated) }
         }
 
-    suspend fun replace(document: Document, pdf: File): Document =
+    suspend fun replace(document: Document, pdf: File, key: String): Document =
         edit(document) { latest ->
-            val updated = archive.replace(latest, pdf)
+            val updated = archive.replace(latest, pdf, key)
             if (library.location !is Location.Phone) {
                 try {
                     keep(cached(updated), updated.modified) { pdf.copyTo(it) }
@@ -184,12 +203,13 @@ class Shelf(
     suspend fun move(document: Document, project: List<String>): Document =
         edit(document) { latest -> archive.move(latest, project).also { moved -> replace(latest, moved) } }
 
-    suspend fun delete(document: Document): Document {
+    suspend fun delete(document: Document): Document = remove(document).also { gone -> trashed.update { it + gone } }
+
+    suspend fun remove(document: Document): Document {
         outbox.deliver(this, document.id)
         return edit(document) { latest ->
-            archive.delete(latest).also { gone ->
+            archive.delete(latest).also {
                 change { contents -> contents.copy(documents = contents.documents.without(latest)) }
-                trashed.update { it + gone }
                 outbox.discard(library.id, latest.id)
             }
         }
@@ -235,7 +255,7 @@ class Shelf(
 
     private suspend fun <T> edit(block: suspend () -> T): T =
         try {
-            withContext(NonCancellable) { block() }
+            withContext(NonCancellable) { block() }.also { if (failure.value != null) scope.launch { refresh() } }
         } catch (e: DocumentGoneException) {
             scope.launch { refresh() }
             throw e
@@ -253,13 +273,14 @@ class Shelf(
         return generateSequence(id) { followers.value[it] }.last()
     }
 
-    private fun cached(document: Document): File =
-        File(copies, "${(library.id + document.id).hashCode().toUInt()}/${document.name}")
+    private fun folder(document: Document): String = "${(library.id + document.id).hashCode().toUInt()}"
+
+    private fun cached(document: Document): File = File(copies, "${folder(document)}/${document.name}")
 
     private suspend fun keep(file: File, modified: Long, write: suspend (File) -> Unit) =
         withContext(Dispatchers.IO) {
             file.parentFile?.mkdirs()
-            val part = File("${file.path}.${UUID.randomUUID()}")
+            val part = File(copies, "${UUID.randomUUID()}")
             try {
                 write(part)
                 part.setLastModified(modified)
@@ -280,27 +301,12 @@ class Shelf(
         edits.incrementAndGet()
         state.update { transform(it ?: Contents()) }
         write()
-        refreshLater()
     }
 
     private fun publish(contents: Contents) {
         state.value = contents
         write()
-        refreshLater()
     }
-
-    @Synchronized
-    private fun refreshLater() {
-        if (refreshing?.isActive == true || !isServerBusy()) return
-        refreshing = scope.launch {
-            while (isServerBusy()) {
-                delay(30_000)
-                refresh()
-            }
-        }
-    }
-
-    private fun isServerBusy(): Boolean = state.value?.documents.orEmpty().any { it.progress == Progress.WAITING }
 
     private fun read(): Contents? =
         try {
@@ -318,7 +324,7 @@ class Shelf(
             scope.launch(Dispatchers.IO) {
                 delay(2_000)
                 caching.withLock {
-                    val contents = state.value ?: return@launch
+                    val contents = state.value.takeUnless { isClosed } ?: return@launch
                     try {
                         cache.parentFile?.mkdirs()
                         val part = File(cache.path + ".part")

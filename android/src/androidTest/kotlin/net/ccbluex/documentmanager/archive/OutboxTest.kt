@@ -15,10 +15,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.Refusal
+import net.ccbluex.documentmanager.ServiceException
+import net.ccbluex.documentmanager.StillWorkingException
 import net.ccbluex.documentmanager.app
+import net.ccbluex.documentmanager.document.prepared
+import net.ccbluex.documentmanager.leftovers
 import net.ccbluex.documentmanager.payment.Payment
+import net.ccbluex.documentmanager.review.Item
+import net.ccbluex.documentmanager.review.Review
 import net.ccbluex.documentmanager.settings.Library
 import net.ccbluex.documentmanager.settings.Location
 import org.junit.After
@@ -31,6 +41,7 @@ class OutboxTest {
     private class Server(private val files: Files) : Files by files {
         var isDown = false
         var duringWrite: suspend () -> Unit = {}
+        var afterMove: () -> Unit = {}
 
         override suspend fun list(path: String): List<Entry> = answer { files.list(path) }
 
@@ -43,6 +54,12 @@ class OutboxTest {
         override suspend fun write(path: String, from: File) = answer {
             if (".trash" !in path) duringWrite().also { duringWrite = {} }
             files.write(path, from)
+        }
+
+        override suspend fun move(from: String, to: String) = answer {
+            files.move(from, to)
+            afterMove()
+            if (isDown) throw IOException("Nobody answers")
         }
 
         private suspend fun <T> answer(block: suspend () -> T): T =
@@ -71,6 +88,11 @@ class OutboxTest {
         Unit
     }
 
+    private suspend fun Shelf.save(project: List<String>, details: Details, pdf: ByteArray): Document {
+        val file = File(app.cacheDir, "$name.pdf").apply { writeBytes(pdf) }
+        return save(project, details, file, UUID.randomUUID().toString()).also { file.delete() }
+    }
+
     private suspend fun Shelf.rewrite(document: Document, size: Int, pdf: String) =
         rewrite(document, size.toLong()) { it.writeText(pdf) }
 
@@ -87,7 +109,7 @@ class OutboxTest {
         server.isDown = true
         shelf.rewrite(document, 1, "ab")
         assertFalse(outbox.deliver())
-        assertEquals(true, waiting().single().change?.isTried)
+        assertEquals(Hold.CONNECTION, waiting().single().hold)
         assertEquals("ab", shelf.text(document))
         shelf.rewrite(document, 2, "abc")
         assertEquals("abc", shelf.text(document))
@@ -100,6 +122,51 @@ class OutboxTest {
         assertEquals(emptyList(), File(app.filesDir, name).list().orEmpty().toList())
         server.isDown = true
         assertEquals("abc", shelf.text(assertNotNull(shelf.document(document.id))))
+    }
+
+    @Test
+    fun anOpenedDocumentOpensWithoutAConnectionAfterTheNextStart() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        val copy = shelf.file(document)
+        val handedOut = prepared(app, "Strom.pdf") { it.writeText("a") }
+        val leftovers = app.cacheDir.leftovers()
+        assertTrue(leftovers.none(copy::startsWith))
+        assertTrue(leftovers.any(handedOut::startsWith))
+        server.isDown = true
+        assertEquals("a", shelf.file(document).readText())
+        handedOut.parentFile?.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aRemovedLibraryTakesOnlyItsOwnCopiesAlong() = runBlocking {
+        val libraries = listOf("$name-5", "$name-6").map { library.copy(id = it) }
+        val contents = Json.encodeToString(Contents.serializer(), Contents(listOf(Document("a", "a.pdf"))))
+        val lists = File(app.filesDir, "libraries").apply { mkdirs() }
+        libraries.forEach { File(lists, "${it.id}.json").writeText(contents) }
+        app.settings.updateData { it.copy(libraries = it.libraries + libraries) }
+        try {
+            val copies = libraries.map { added -> app.shelves().first { it.library == added }.copied.single() }
+            copies.forEach { File(app.cacheDir, "shared/$it").mkdirs() }
+            app.remove(libraries[0])
+            assertEquals(listOf(false, true), copies.map { File(app.cacheDir, "shared/$it").exists() })
+        } finally {
+            libraries.forEach { app.remove(it) }
+        }
+    }
+
+    @Test
+    fun theLibraryIsBackOnceSomethingArrives() = runBlocking {
+        val shelf = opened()
+        server.isDown = true
+        shelf.refresh()
+        assertNotNull(shelf.problem.value)
+        outbox.add(pending(key())) { it.writeText("a") }
+        server.isDown = false
+        assertTrue(outbox.deliver())
+        withTimeout(10_000) { shelf.problem.first { it == null } }
+        assertEquals(listOf("Strom"), shelf.contents.value?.documents?.map { it.title })
     }
 
     @Test
@@ -178,18 +245,14 @@ class OutboxTest {
     fun aChangeWaitsWhileItsLibraryCannotBeOpened() = runBlocking {
         val opened = opened()
         val document = opened.save(emptyList(), bill, "a".toByteArray())
-        app.settings.updateData { it.copy(libraries = it.libraries + library) }
-        try {
-            shelf = null
-            opened.rewrite(document, 1, "ab")
-            outbox.deliver()
-            assertEquals(app.getString(R.string.library_lost), waiting().single().error)
-            shelf = opened
-            assertTrue(outbox.deliver())
-            assertEquals("ab", stored(document))
-        } finally {
-            app.settings.updateData { it.copy(libraries = it.libraries - library) }
-        }
+        shelf = null
+        opened.rewrite(document, 1, "ab")
+        assertTrue(outbox.deliver())
+        assertEquals("a", stored(document))
+        assertEquals(1, waiting().size)
+        shelf = opened
+        assertTrue(outbox.deliver())
+        assertEquals("ab", stored(document))
     }
 
     @Test
@@ -231,7 +294,8 @@ class OutboxTest {
     fun aFileTooLargeForTheServerStaysWithAReason() = runBlocking {
         val archive =
             object : Archive by FolderArchive(server) {
-                override suspend fun replace(document: Document, pdf: File) = update(document, pdf.whole()) { it }
+                override suspend fun replace(document: Document, pdf: File, key: String) =
+                    update(document, pdf.whole()) { it }
             }
         val shelf = Shelf(app, library, archive, outbox).also { shelf = it }
         val document = shelf.save(emptyList(), bill, "a".toByteArray())
@@ -239,6 +303,205 @@ class OutboxTest {
         shelf.rewrite(document, 1) { file -> RandomAccessFile(file, "rw").use { it.setLength(size) } }
         assertTrue(outbox.deliver())
         assertEquals(app.getString(R.string.tools_error_memory), waiting().single().error)
+    }
+
+    private fun pending(key: String, title: String = "Strom", project: List<String> = emptyList()) =
+        Pending(key, library.id, project, bill.copy(title = title))
+
+    private fun key() = UUID.randomUUID().toString()
+
+    private fun answering(answer: suspend (Archive, key: String) -> Unit): Shelf {
+        val folder = FolderArchive(server)
+        val archive =
+            object : Archive by folder {
+                override suspend fun save(project: List<String>, details: Details, pdf: File, key: String): Document {
+                    answer(folder, key)
+                    return folder.save(project, details, pdf, key)
+                }
+            }
+        return Shelf(app, library, archive, outbox).also { shelf = it }
+    }
+
+    @Test
+    fun aDocumentIsFiledOnceWhenTheReplyGotLost() = runBlocking {
+        var isLost = true
+        val shelf = answering { _, _ -> }
+        server.afterMove = { if (isLost) server.isDown = true }
+        val key = key()
+        outbox.add(pending(key)) { it.writeText("a") }
+        outbox.deliver()
+        assertEquals(Hold.CONNECTION, waiting().single().hold)
+        isLost = false
+        server.isDown = false
+        assertTrue(outbox.deliver())
+        outbox.add(pending(key)) { it.writeText("a") }
+        assertTrue(outbox.deliver())
+        assertEquals(listOf(key), theirs.load().documents.map { it.id })
+        assertEquals(listOf(key), shelf.contents.value?.documents?.map { it.id })
+        assertEquals(emptyList(), File(app.filesDir, name).list().orEmpty().toList())
+    }
+
+    @Test
+    fun aRefusedDocumentWaitsForAnAnswerAndIsNotSentAgain() = runBlocking {
+        var tries = 0
+        var isRefusing = true
+        answering { _, _ ->
+            tries++
+            if (isRefusing) throw ServiceException("Test", 413, "no", refusal = Refusal.TOO_LARGE)
+        }
+        val key = key()
+        outbox.add(pending(key)) { it.writeText("a") }
+        repeat(3) { assertTrue(outbox.deliver()) }
+        assertEquals(1, tries)
+        val refused = waiting().single()
+        assertEquals(Hold.REFUSED to app.getString(R.string.refused_too_large), refused.hold to refused.error)
+        isRefusing = false
+        outbox.retry(key)
+        outbox.deliver()
+        assertEquals(emptyList(), waiting())
+        assertEquals(1, theirs.load().documents.size)
+    }
+
+    @Test
+    fun aBusyServerIsAskedUntilItIsDone() = runBlocking {
+        var questions = 0
+        answering { _, _ -> if (questions++ < 2) throw StillWorkingException("Test") }
+        outbox.add(pending(key())) { it.writeText("a") }
+        assertFalse(outbox.deliver())
+        assertEquals(Hold.SERVER, waiting().single().hold)
+        val watching = launch { outbox.watch() }
+        withTimeout(10_000) { outbox.items.first { it.isEmpty() } }
+        watching.cancel()
+        assertEquals(1, theirs.load().documents.size)
+    }
+
+    @Test
+    fun aDocumentOutlivesItsLibraryAndMovesToAnother() = runBlocking {
+        val document = opened().save(listOf("Wohnung"), bill, "a".toByteArray())
+        opened().rewrite(document, 1, "ab")
+        shelf = null
+        outbox.add(pending(key(), "Gas")) { it.writeText("gas") }
+        assertTrue(outbox.deliver())
+        assertEquals(2, waiting().size)
+
+        val second = File(app.cacheDir, "$name-2").apply { mkdirs() }
+        val archive = FolderArchive(Directory(second.toPath()))
+        shelf = Shelf(app, library.copy(id = "$name-2"), archive, outbox)
+        outbox.move(waiting().map { it.key }.toSet(), "$name-2")
+        assertTrue(outbox.deliver())
+        val stored = archive.load().documents.associate { it.title to archive.read(it).decodeToString() }
+        assertEquals(mapOf("Strom" to "ab", "Gas" to "gas"), stored)
+        assertEquals("a", stored(document))
+        second.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun detailsChangedAfterTheFirstTryArrive() = runBlocking {
+        val key = key()
+        val shelf = opened()
+        outbox.add(pending(key)) { it.writeText("a") }
+        assertTrue(outbox.deliver())
+        outbox.add(pending(key, "Gas", listOf("Wohnung")).copy(wasSent = true)) { it.writeText("a") }
+        assertTrue(outbox.deliver())
+        val document = theirs.load().documents.single()
+        assertEquals("Gas" to listOf("Wohnung"), document.title to document.project)
+        assertEquals("Gas", shelf.document(key)?.title)
+    }
+
+    @Test
+    fun theScansStayWhileTheirReviewIsOpen() = runBlocking {
+        val shelf = opened()
+        val scan = shelf.save(listOf("Eingang"), Details("Scan"), "scan".toByteArray())
+        val scans = Scans(library.id, listOf(scan.id))
+        val open = Review(library.id, received = scans.documents, items = listOf(Item(pages = listOf(0))))
+        val review = app.reviews.start(open)
+        try {
+            outbox.add(pending(key()).copy(scans = scans)) { it.writeText("a") }
+            assertTrue(outbox.deliver())
+            assertEquals(setOf("Strom", "Scan"), theirs.load().documents.map { it.title }.toSet())
+        } finally {
+            app.reviews.remove(review)
+        }
+        outbox.add(pending(key(), "Gas").copy(scans = scans)) { it.writeText("b") }
+        assertTrue(outbox.deliver())
+        assertEquals(setOf("Strom", "Gas"), theirs.load().documents.map { it.title }.toSet())
+    }
+
+    @Test
+    fun namesTheDocumentsOfAReviewItTookOver() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        shelf.rewrite(document, 1, listOf("page-1")) { it.writeText("ab") }
+        shelf.rewrite(document, 2, listOf("page-2")) { it.writeText("abc") }
+        val key = key()
+        outbox.add(pending(key)) { it.writeText("b") }
+        assertEquals(setOf("page-1", "page-2", key), outbox.keys())
+        assertTrue(outbox.deliver())
+        assertEquals(emptySet(), outbox.keys())
+    }
+
+    @Test
+    fun theScansGoOnceEveryDocumentArrived() = runBlocking {
+        val shelf = opened()
+        val scan = shelf.save(listOf("Eingang"), Details("Scan"), "scan".toByteArray())
+        val scans = Scans(library.id, listOf(scan.id))
+        server.isDown = true
+        outbox.add(pending(key()).copy(scans = scans)) { it.writeText("a") }
+        outbox.add(pending(key(), "Gas").copy(scans = scans)) { it.writeText("b") }
+        assertFalse(outbox.deliver())
+        server.isDown = false
+        assertTrue(outbox.deliver())
+        withTimeout(10_000) { while (theirs.trash().isEmpty()) delay(50) }
+        assertEquals(setOf("Strom", "Gas"), theirs.load().documents.map { it.title }.toSet())
+        assertEquals("Scan", theirs.trash().single().title)
+        assertEquals(emptyList(), shelf.deleted.value)
+    }
+
+    @Test
+    fun aDamagedListKeepsTheDocuments() = runBlocking {
+        val other = "$name-3"
+        val key = key()
+        val kept = File(app.filesDir, other).apply { mkdirs() }
+        File(kept, "$key.pdf").writeText("a")
+        File(kept, "$key.pdf.part").writeText("half")
+        File(app.filesDir, "datastore").mkdirs()
+        File(app.filesDir, "datastore/$other.json").writeText("{ not a list")
+        val outbox = Outbox(app, other) { listOf(opened()) }
+        outbox.deliver()
+        val found = outbox.items.first().single()
+        assertEquals(key to "", found.key to found.library)
+        assertEquals(listOf("$key.pdf"), kept.list()?.toList())
+        outbox.move(setOf(key), library.id)
+        assertTrue(outbox.deliver())
+        assertEquals("a", theirs.read(theirs.load().documents.single()).decodeToString())
+        delay(2_500)
+        kept.deleteRecursively()
+        File(app.filesDir, "datastore/$other.json").delete()
+        Unit
+    }
+
+    @Test
+    fun aDocumentStaysWithItsReviewUntilItIsRecorded() = runBlocking {
+        val item = Item(pages = listOf(0), title = "Strom")
+        val review = app.reviews.start(Review(files = listOf("a"), sorted = 1, items = listOf(item)))
+        val other = "$name-4"
+        val kept = File(app.filesDir, other).apply { mkdirs() }
+        File(kept, "${item.key}.1.pdf").writeText("a")
+        val key = key()
+        File(kept, "$key.1.pdf").writeText("b")
+        try {
+            val outbox = Outbox(app, other) { emptyList() }
+            outbox.deliver()
+            assertEquals(listOf(key), outbox.items.first().map { it.key })
+            assertEquals(listOf("$key.1.pdf"), kept.list()?.toList())
+        } finally {
+            app.reviews.remove(review)
+        }
+        delay(2_500)
+        kept.deleteRecursively()
+        File(app.filesDir, "datastore/$other.json").delete()
+        Unit
     }
 
     @Test
