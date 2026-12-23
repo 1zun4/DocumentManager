@@ -80,14 +80,12 @@ private fun notify(context: Context, payment: Payment) {
                 R.string.payment_copy_reference to (context.getString(R.string.payment_reference) to it)
             },
         )
+    val copied = if (actions.isEmpty()) R.string.payment_iban_copied else R.string.payment_iban_copied_more
     val notification =
         NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.payment_notification_title, payment.recipient))
-            .setContentText(
-                listOfNotNull(payment.amount?.formatted(), context.getString(R.string.payment_iban_copied))
-                    .joinToString(" · ")
-            )
+            .setContentText(listOfNotNull(payment.amount?.formatted(), context.getString(copied)).joinToString(" · "))
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .apply {

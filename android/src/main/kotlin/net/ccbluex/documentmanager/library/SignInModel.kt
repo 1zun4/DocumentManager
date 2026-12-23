@@ -14,6 +14,7 @@ import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.DocumentsMissingException
+import net.ccbluex.documentmanager.archive.FolderArchive
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.settings.Library
 
@@ -34,6 +35,9 @@ class SignInModel(private val app: App, private val current: Library?) : ViewMod
     var elsewhere by mutableStateOf<Elsewhere?>(null)
         private set
 
+    var folder by mutableStateOf<FolderArchive?>(null)
+        private set
+
     fun connect(make: suspend () -> Library) = attempt {
         val library = make()
         try {
@@ -41,7 +45,7 @@ class SignInModel(private val app: App, private val current: Library?) : ViewMod
             val contents = look(library, known)
             val missing = known?.takeUnless(contents::sharesDocuments)?.documents.orEmpty().size
             when {
-                current == null -> app.add(library)
+                current == null -> app.add(library, contents)
                 missing > 0 -> elsewhere = Elsewhere(library, missing)
                 else -> app.relocate(current.copy(location = library.location), contents)
             }
@@ -49,6 +53,10 @@ class SignInModel(private val app: App, private val current: Library?) : ViewMod
         } finally {
             if (elsewhere == null) withContext(NonCancellable) { app.giveBack(library.location) }
         }
+    }
+
+    fun fail(text: Int) {
+        problem = app.getString(text)
     }
 
     fun move() {
@@ -75,16 +83,18 @@ class SignInModel(private val app: App, private val current: Library?) : ViewMod
                     null
                 } catch (e: IOException) {
                     reason(app, e)
-                } catch (e: SecurityException) {
-                    e.message ?: app.getString(R.string.library_unavailable)
+                } catch (_: SecurityException) {
+                    app.getString(R.string.setup_not_allowed)
                 }
-            isBusy = false
+            isBusy = isDone
         }
     }
 
-    private suspend fun look(library: Library, known: Contents?): Contents =
-        withContext(Dispatchers.IO) {
-            app.archive(library).use {
+    private suspend fun look(library: Library, known: Contents?): Contents {
+        val archive = app.archive(library)
+        folder = archive as? FolderArchive
+        return withContext(Dispatchers.IO) {
+            archive.use {
                 try {
                     it.load(known)
                 } catch (_: DocumentsMissingException) {
@@ -92,4 +102,5 @@ class SignInModel(private val app: App, private val current: Library?) : ViewMod
                 }
             }
         }
+    }
 }

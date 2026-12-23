@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -51,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -82,10 +84,39 @@ val Location.summary: String
             is Location.WebDav -> url
         }
 
-/** @agent claude-opus-5-5 */
+/** @agent claude-opus-5-6 */
+private val Location.server: String?
+    get() =
+        when (this) {
+            is Location.Phone -> null
+            is Location.Paperless -> url.toUri().host
+            is Location.Smb -> host
+            is Location.WebDav -> url.toUri().host
+        }
+
+/** @agent claude-opus-5-6 */
+fun places(libraries: List<Library>, onPhone: String): Map<String, String> {
+    val namesakes = libraries.groupBy { it.name }.values.filter { it.size > 1 }
+    return namesakes
+        .flatMap { named -> named.groupBy { it.location.server ?: onPhone }.entries }
+        .flatMap { (server, there) -> there.map { it.id to if (there.size > 1) it.location.summary else server } }
+        .toMap()
+}
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
-fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -> Unit, onAdd: () -> Unit) {
+fun LibrarySwitcher(
+    current: Shelf?,
+    shelves: List<Shelf>,
+    onSwitch: (Library) -> Unit,
+    onTrash: (Library) -> Unit,
+    onAdd: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
+    val places = places(shelves.map { it.library }, stringResource(R.string.kind_phone))
     Box {
         Row(Modifier.clickable { open = true }, verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -98,7 +129,18 @@ fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             shelves.forEach { shelf ->
                 DropdownMenuItem(
-                    text = { Text(shelf.name.ifBlank { stringResource(R.string.home_title) }) },
+                    text = {
+                        Column {
+                            Text(shelf.name.ifBlank { stringResource(R.string.home_title) })
+                            places[shelf.library.id]?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
                     leadingIcon = { Icon(shelf.library.location.kind.icon, null) },
                     trailingIcon = { if (shelf == current) Icon(Icons.Outlined.Check, null) },
                     onClick = {
@@ -108,6 +150,16 @@ fun LibrarySwitcher(current: Shelf?, shelves: List<Shelf>, onSwitch: (Library) -
                 )
             }
             HorizontalDivider()
+            if (current != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.trash)) },
+                    leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                    onClick = {
+                        open = false
+                        onTrash(current.library)
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.library_add)) },
                 leadingIcon = { Icon(Icons.Outlined.Add, null) },

@@ -82,16 +82,18 @@
     <string name="payment_copied">%s copied</string>
     <string name="payment_open_bank">Open bank app</string>
     <string name="payment_girocode">GiroCode</string>
-    <string name="payment_girocode_hint">Scan this with your banking app.</string>
+    <string name="payment_girocode_hint">Scan this with your banking app, or share it with the app as a picture.</string>
+    <string name="payment_girocode_share">Share as a picture</string>
     <string name="payment_mark_paid">Mark as paid</string>
     <string name="payment_mark_unpaid">Mark as unpaid</string>
     <string name="payment_choose_bank">Which app do you bank with?</string>
     <string name="payment_channel">Payments</string>
     <string name="payment_notification_title">Pay %s</string>
     <string name="payment_iban_copied">IBAN copied</string>
-    <string name="payment_copy_name">Copy name</string>
-    <string name="payment_copy_amount">Copy amount</string>
-    <string name="payment_copy_reference">Copy reference</string>
+    <string name="payment_iban_copied_more">IBAN copied. Also copy:</string>
+    <string name="payment_copy_name">Name</string>
+    <string name="payment_copy_amount">Amount</string>
+    <string name="payment_copy_reference">Reference</string>
     <string name="payment_invalid_iban">This IBAN has a typo somewhere.</string>
     <string name="payment_invalid_amount">Enter only the number.</string>
     <string name="payment_add">Add payment details</string>
@@ -176,6 +178,8 @@
     <string name="review_failed_key">%s doesn\'t accept your key. Check it in Settings.</string>
 
     <string name="settings_sorting">Filling in details</string>
+    <string name="settings_services">AI services</string>
+    <string name="settings_services_off">Off. Your letters are read on this phone.</string>
     <string name="settings_sorting_hint">New scans are read on this phone, and what the letter says is filled in. With a key, an AI service also splits and orders pages and fills in more. Keys stay on this phone, encrypted.</string>
     <string name="settings_gemini">Google Gemini key</string>
     <string name="settings_claude">Anthropic Claude key</string>
@@ -331,6 +335,13 @@
 
     <string name="kind_phone">On this phone</string>
     <string name="kind_phone_text">A folder you pick, such as Documents. Other apps can still open the files.</string>
+    <string name="setup_reading">Reading the folder…</string>
+    <plurals name="setup_found">
+        <item quantity="one">Reading the folder, %d document found…</item>
+        <item quantity="other">Reading the folder, %d documents found…</item>
+    </plurals>
+    <string name="setup_no_picker">This phone has no app for choosing a folder.</string>
+    <string name="setup_not_allowed">Android doesn\'t let the app use this folder. Choose another one.</string>
     <string name="kind_paperless">Paperless</string>
     <string name="kind_paperless_text">Your Paperless-ngx server keeps and reads the documents.</string>
     <string name="kind_smb">Network drive</string>

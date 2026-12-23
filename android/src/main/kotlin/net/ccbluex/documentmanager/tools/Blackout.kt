@@ -133,7 +133,7 @@ private fun Map<Int, List<Area>>.with(picked: List<Recurrence>): Map<Int, List<A
 @Composable
 private fun blackOut(model: ToolsModel): (boxes: Map<Int, List<Area>>, isAsked: Boolean) -> Unit {
     val untitled = stringResource(R.string.untitled)
-    val newTitle = stringResource(R.string.tools_title_blackout)
+    val naming = naming(Tool.BLACK_OUT)
     val done = stringResource(R.string.tools_blackout_done)
     val open = stringResource(R.string.tools_copy_open)
     return { boxes, isAsked ->
@@ -144,7 +144,7 @@ private fun blackOut(model: ToolsModel): (boxes: Map<Int, List<Area>>, isAsked: 
             val made = blackOut(TitledPdf(model.title, model.document), words, boxes, progress)
             Outcome.Document(
                 made.pdf,
-                newTitle = newTitle.format(made.title.ifBlank { untitled }),
+                newTitle = naming(made.title.ifBlank { untitled }),
                 summary = if (model.password == null) done else "$done $open",
                 secrets = made.secrets,
             )

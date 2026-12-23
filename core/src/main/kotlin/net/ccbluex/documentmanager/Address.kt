@@ -26,6 +26,9 @@ public fun canKeepPassword(old: String, new: String): Boolean {
 }
 
 /** @agent claude-opus-5-6 */
+public fun isInHomeNetwork(address: String): Boolean = known(address)?.host?.let(::isAtHome) == true
+
+/** @agent claude-opus-5-6 */
 private fun known(address: String): HttpUrl? =
     try {
         webAddress(address)

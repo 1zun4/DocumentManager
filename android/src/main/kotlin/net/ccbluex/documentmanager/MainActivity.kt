@@ -48,6 +48,7 @@ import net.ccbluex.documentmanager.project.ProjectScreen
 import net.ccbluex.documentmanager.review.Arrival
 import net.ccbluex.documentmanager.review.Review
 import net.ccbluex.documentmanager.review.ReviewScreen
+import net.ccbluex.documentmanager.settings.ServicesScreen
 import net.ccbluex.documentmanager.settings.SettingsScreen
 import net.ccbluex.documentmanager.theme.Theme
 import net.ccbluex.documentmanager.tools.PdfTools
@@ -202,6 +203,7 @@ private fun Navigation(requests: Requests) {
                     )
                 }
                 entry<Screen.Settings> { SettingsScreen(open = backStack::open, back = backStack::back) }
+                entry<Screen.Services> { ServicesScreen(back = backStack::back) }
                 entry<Screen.AddLibrary> { AddLibraryScreen(it.kind, done = backStack::added, back = backStack::back) }
                 entry<Screen.SignIn> { SignInScreen(it.library, done = backStack::added, back = backStack::back) }
                 entry<Screen.EditLibrary> { EditLibraryScreen(it.id, open = backStack::open, back = backStack::back) }

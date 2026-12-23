@@ -79,16 +79,18 @@
     <string name="payment_copied">%s kopiert</string>
     <string name="payment_open_bank">Bank-App öffnen</string>
     <string name="payment_girocode">GiroCode</string>
-    <string name="payment_girocode_hint">Scanne ihn mit deiner Bank-App.</string>
+    <string name="payment_girocode_hint">Scanne ihn mit deiner Bank-App oder teile ihn als Bild mit ihr.</string>
+    <string name="payment_girocode_share">Als Bild teilen</string>
     <string name="payment_mark_paid">Als bezahlt markieren</string>
     <string name="payment_mark_unpaid">Als unbezahlt markieren</string>
     <string name="payment_choose_bank">Welche App nutzt du für deine Bank?</string>
     <string name="payment_channel">Zahlungen</string>
     <string name="payment_notification_title">%s bezahlen</string>
     <string name="payment_iban_copied">IBAN kopiert</string>
-    <string name="payment_copy_name">Name kopieren</string>
-    <string name="payment_copy_amount">Betrag kopieren</string>
-    <string name="payment_copy_reference">Zweck kopieren</string>
+    <string name="payment_iban_copied_more">IBAN kopiert. Auch kopieren:</string>
+    <string name="payment_copy_name">Name</string>
+    <string name="payment_copy_amount">Betrag</string>
+    <string name="payment_copy_reference">Zweck</string>
     <string name="payment_invalid_iban">In dieser IBAN steckt ein Tippfehler.</string>
     <string name="payment_invalid_amount">Gib nur die Zahl ein.</string>
     <string name="payment_add">Zahlungsdaten hinzufügen</string>
@@ -173,6 +175,8 @@
     <string name="review_failed_key">%s nimmt deinen Schlüssel nicht an. Prüfe ihn in den Einstellungen.</string>
 
     <string name="settings_sorting">Angaben ausfüllen</string>
+    <string name="settings_services">KI-Dienste</string>
+    <string name="settings_services_off">Aus. Deine Briefe werden auf diesem Handy gelesen.</string>
     <string name="settings_sorting_hint">Neue Scans werden auf diesem Handy gelesen, und was im Brief steht, wird eingetragen. Mit einem Schlüssel trennt und ordnet ein KI-Dienst auch die Seiten und trägt mehr ein. Schlüssel bleiben verschlüsselt auf diesem Handy.</string>
     <string name="settings_gemini">Schlüssel für Google Gemini</string>
     <string name="settings_claude">Schlüssel für Anthropic Claude</string>
@@ -328,6 +332,13 @@
 
     <string name="kind_phone">Auf diesem Handy</string>
     <string name="kind_phone_text">Ein Ordner deiner Wahl, zum Beispiel „Dokumente“. Andere Apps können die Dateien weiterhin öffnen.</string>
+    <string name="setup_reading">Der Ordner wird gelesen…</string>
+    <plurals name="setup_found">
+        <item quantity="one">Der Ordner wird gelesen, %d Dokument gefunden…</item>
+        <item quantity="other">Der Ordner wird gelesen, %d Dokumente gefunden…</item>
+    </plurals>
+    <string name="setup_no_picker">Auf diesem Handy gibt es keine App, um einen Ordner auszuwählen.</string>
+    <string name="setup_not_allowed">Android lässt die App nicht in diesen Ordner. Wähle einen anderen.</string>
     <string name="kind_paperless">Paperless</string>
     <string name="kind_paperless_text">Dein Paperless-ngx-Server bewahrt die Dokumente auf und liest sie.</string>
     <string name="kind_smb">Netzlaufwerk</string>

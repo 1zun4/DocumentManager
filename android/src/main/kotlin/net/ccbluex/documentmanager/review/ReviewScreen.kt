@@ -86,6 +86,7 @@ import net.ccbluex.documentmanager.edit.TransferFields
 import net.ccbluex.documentmanager.edit.currencies
 import net.ccbluex.documentmanager.formatted
 import net.ccbluex.documentmanager.library.KindDialog
+import net.ccbluex.documentmanager.library.places
 import net.ccbluex.documentmanager.reminder.rememberNotificationPermission
 import net.ccbluex.documentmanager.scan.ScanSource
 import net.ccbluex.documentmanager.scan.sample
@@ -515,10 +516,14 @@ private fun SaveBar(model: ReviewModel, open: (Screen) -> Unit, done: () -> Unit
     Surface(tonalElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
             if (shelves.size > 1 && model.target == null) {
+                val places = places(shelves.map { it.library }, stringResource(R.string.kind_phone))
+                val names = shelves.associate { shelf ->
+                    shelf.library.id to listOfNotNull(shelf.name, places[shelf.library.id]).joinToString(" · ")
+                }
                 Picker(
                     label = stringResource(R.string.review_library),
-                    selected = model.shelf?.name.orEmpty(),
-                    options = shelves.map { it.library.id to it.name },
+                    selected = names[model.library].orEmpty(),
+                    options = names.toList(),
                     onSelect = model::choose,
                 )
             }
