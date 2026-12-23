@@ -70,6 +70,10 @@
             android:name=".reminder.PaidReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".reminder.FinishReceiver"
+            android:exported="false" />
+
         <service
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
             tools:node="remove" />
