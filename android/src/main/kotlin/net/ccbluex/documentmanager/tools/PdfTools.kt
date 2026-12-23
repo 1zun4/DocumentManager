@@ -23,7 +23,14 @@ import net.ccbluex.documentmanager.library.Messages
  * @agent claude-opus-5-6
  */
 @Composable
-fun PdfTools(library: String, ids: List<String>, start: Tool?, open: (Screen) -> Unit, back: () -> Unit) {
+fun PdfTools(
+    library: String,
+    ids: List<String>,
+    start: Tool?,
+    page: Int,
+    open: (Screen) -> Unit,
+    back: () -> Unit,
+) {
     val context = LocalContext.current
     val app = context.app
     val model = viewModel { ToolDocuments(app, library, ids) }
@@ -38,7 +45,15 @@ fun PdfTools(library: String, ids: List<String>, start: Tool?, open: (Screen) ->
         when {
             pdfs == null -> CircularProgressIndicator()
             pdfs.isEmpty() -> LaunchedEffect(Unit) { back() }
-            pdfs.size == 1 -> ToolsScreen(pdfs.single().pdf, pdfs.single().title, ::handle, back, start)
+            pdfs.size == 1 ->
+                ToolsScreen(
+                    pdf = pdfs.single().pdf,
+                    title = pdfs.single().title,
+                    onResult = ::handle,
+                    onClose = back,
+                    start = start,
+                    page = page,
+                )
             else -> CombineScreen(pdfs, ::handle, back)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())

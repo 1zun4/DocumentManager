@@ -4,7 +4,6 @@ import android.graphics.PointF
 import android.graphics.RectF
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
-import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB
@@ -114,43 +113,6 @@ internal fun PDDocument.underlines(): List<Area> = pages.flatMapIndexed { page, 
                     }
             Area(page, lines)
         }
-}
-
-/** @agent claude-opus-5-5 */
-internal fun PDDocument.sign(page: Int, strokes: List<List<PointF>>, width: Float) {
-    val target = getPage(page)
-    PDPageContentStream(this, target, PDPageContentStream.AppendMode.APPEND, true, true).use { stream ->
-        stream.setStrokingColor(0.1f, 0.11f, 0.1f)
-        stream.setLineWidth(width)
-        stream.setLineCapStyle(1)
-        stream.setLineJoinStyle(1)
-        strokes
-            .filter { it.isNotEmpty() }
-            .forEach { stroke -> stream.trace(stroke.map { target.toUserSpace(it.x, it.y) }) }
-    }
-}
-
-/** @agent claude-opus-5-5 */
-private fun PDPageContentStream.trace(points: List<PointF>) {
-    var from = points.first()
-    moveTo(from.x, from.y)
-    for (index in 1 until points.size - 1) {
-        val control = points[index]
-        val next = points[index + 1]
-        val to = PointF((control.x + next.x) / 2, (control.y + next.y) / 2)
-        curveTo(
-            from.x + 2 * (control.x - from.x) / 3,
-            from.y + 2 * (control.y - from.y) / 3,
-            to.x + 2 * (control.x - to.x) / 3,
-            to.y + 2 * (control.y - to.y) / 3,
-            to.x,
-            to.y,
-        )
-        from = to
-    }
-    val last = points.last()
-    lineTo(last.x + if (points.size == 1) 0.01f else 0f, last.y)
-    stroke()
 }
 
 /** @agent claude-opus-5-5 */

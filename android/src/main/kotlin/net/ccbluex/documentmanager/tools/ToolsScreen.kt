@@ -52,12 +52,13 @@ fun ToolsScreen(
     onResult: (ToolResult) -> Unit,
     onClose: () -> Unit,
     start: Tool? = null,
+    page: Int = 0,
 ) {
     val app = LocalContext.current.applicationContext as Application
     var last by rememberSaveable { mutableStateOf(start) }
     val model =
         viewModel(key = "tools-${System.identityHashCode(pdf)}") {
-            ToolsModel(app, listOf(TitledPdf(title, pdf))).apply { tool = last }
+            ToolsModel(app, listOf(TitledPdf(title, pdf)), page).apply { tool = last }
         }
     val tool = model.tool
     LaunchedEffect(tool) { if (!model.isGoingOn) last = tool }
@@ -94,7 +95,7 @@ fun ToolHost(model: ToolsModel, tool: Tool, frame: Frame) {
         Tool.REMOVE_PAGES -> PagesTool(model, frame)
         Tool.SPLIT -> SplitTool(model, frame)
         Tool.CROP -> CropTool(model, frame)
-        Tool.SIGN -> SignTool(model, frame)
+        Tool.FILL_IN -> FillInTool(model, frame)
         Tool.BLACK_OUT -> BlackoutTool(model, frame)
         Tool.ID_COPY -> IdCopyTool(model, frame)
         Tool.MERGE -> MergeTool(model, frame)

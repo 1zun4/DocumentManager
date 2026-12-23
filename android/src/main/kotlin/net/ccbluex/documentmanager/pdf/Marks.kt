@@ -3,15 +3,12 @@ package net.ccbluex.documentmanager.pdf
 import android.graphics.Color
 import android.graphics.PointF
 import android.graphics.RectF
-import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
-import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB
-import com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
@@ -108,45 +105,6 @@ suspend fun Pdf.watermark(pdf: ByteArray, text: String, opacity: Float): ByteArr
     }
 
 /** @agent claude-opus-5-5 */
-suspend fun Pdf.sign(
-    pdf: ByteArray,
-    page: Int,
-    box: RectF,
-    strokes: List<List<PointF>>,
-    width: Float,
-    color: Int = Color.BLACK,
-): ByteArray {
-    val points = strokes.flatten()
-    require(points.isNotEmpty() && width > 0 && box.width() > 0 && box.height() > 0) { "Nothing to sign with" }
-    val left = points.minOf { it.x } - width / 2
-    val top = points.minOf { it.y } - width / 2
-    val inkWidth = points.maxOf { it.x } + width / 2 - left
-    val inkHeight = points.maxOf { it.y } + width / 2 - top
-    return edit(pdf) {
-        val form = PDFormXObject(this)
-        form.resources = PDResources()
-        form.bBox = PDRectangle(inkWidth, inkHeight)
-        PDPageContentStream(this, form, form.contentStream.createOutputStream(COSName.FLATE_DECODE)).use { ink ->
-            ink.setStrokingColor(Color.red(color) / 255f, Color.green(color) / 255f, Color.blue(color) / 255f)
-            ink.setLineWidth(width)
-            ink.setLineCapStyle(1)
-            ink.setLineJoinStyle(1)
-            strokes
-                .filter { it.isNotEmpty() }
-                .forEach { ink.stroke(it.map { p -> PointF(p.x - left, inkHeight - (p.y - top)) }) }
-        }
-        val target = getPage(page)
-        target.stamp(this) { size ->
-            val scale = min(box.width() / inkWidth, box.height() / inkHeight)
-            val x = box.left + (box.width() - inkWidth * scale) / 2
-            val y = size.height - box.bottom + (box.height() - inkHeight * scale) / 2
-            transform(Matrix(scale, 0f, 0f, scale, x, y))
-            drawForm(form)
-        }
-    }
-}
-
-/** @agent claude-opus-5-5 */
 suspend fun Pdf.mark(
     pdf: ByteArray,
     page: Int,
@@ -198,17 +156,24 @@ suspend fun Pdf.note(pdf: ByteArray, page: Int, at: PointF, text: String): ByteA
 /** @agent claude-opus-5-5 */
 suspend fun Pdf.flatten(pdf: ByteArray): ByteArray =
     edit(pdf) {
-        documentCatalog.acroForm?.let { form ->
-            form.xfa = null
-            try {
-                if (form.needAppearances) form.refreshAppearances()
-            } catch (_: IOException) {
-                form.needAppearances = false
-            }
-            form.flatten()
-        }
+        flattenForm()
         burnMarks()
     }
+
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
+internal fun PDDocument.flattenForm() {
+    val form = documentCatalog.acroForm ?: return
+    form.xfa = null
+    try {
+        if (form.needAppearances) form.refreshAppearances()
+    } catch (_: IOException) {
+        form.needAppearances = false
+    }
+    form.flatten()
+}
 
 /** @agent claude-opus-5-6 */
 internal fun PDDocument.burnMarks(): Boolean {
@@ -255,7 +220,7 @@ private fun Int.pdColor(): PDColor =
     )
 
 /** @agent claude-opus-5-5 */
-private fun PDPageContentStream.stroke(points: List<PointF>) {
+internal fun PDPageContentStream.stroke(points: List<PointF>) {
     var start = points.first()
     moveTo(start.x, start.y)
     for (at in 1 until points.size - 1) {

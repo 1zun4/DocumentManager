@@ -1,7 +1,7 @@
 package net.ccbluex.documentmanager.tools
 
-import android.util.SizeF
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,23 +22,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.io.IOException
-import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -46,7 +40,6 @@ import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.lock.LocalIsClosed
 import net.ccbluex.documentmanager.pdf.Pdf
 import net.ccbluex.documentmanager.pdf.blackOut
-import net.ccbluex.documentmanager.pdf.render
 import net.ccbluex.documentmanager.pdf.text
 import net.ccbluex.documentmanager.scan.Area
 import net.ccbluex.documentmanager.scan.PlacedWord
@@ -105,7 +98,7 @@ fun BlackoutTool(model: ToolsModel, frame: Frame) {
             CurrentPage(model, copy, page, drawn, Modifier.weight(1f).fillMaxWidth())
         }
     }
-    if (isLeaving) LeaveDialog(onLeave = frame.onBack, onStay = { isLeaving = false })
+    if (isLeaving) LeaveDialog(R.string.tools_blackout_discard, frame.onBack) { isLeaving = false }
     val again = (outcome as? Outcome.Recurrences)?.takeUnless { LocalIsClosed.current }
     if (again != null) {
         RecurrenceDialog(
@@ -192,28 +185,10 @@ private fun CurrentPage(model: ToolsModel, copy: ByteArray?, page: Int, drawn: B
 
 /** @agent claude-opus-5-6 */
 @Composable
-private fun picture(model: ToolsModel, pdf: ByteArray, page: Int, size: SizeF?): ImageBitmap? {
-    val image by
-        produceState<ImageBitmap?>(null, pdf, page, size) {
-            value = null
-            if (size == null) return@produceState
-            val width = (3000 * size.width / max(size.width, size.height)).roundToInt()
-            value =
-                try {
-                    model.pdf.render(pdf, page, width).asImageBitmap()
-                } catch (_: IOException) {
-                    null
-                }
-        }
-    return image
-}
-
-/** @agent claude-opus-5-6 */
-@Composable
-private fun LeaveDialog(onLeave: () -> Unit, onStay: () -> Unit) {
+internal fun LeaveDialog(@StringRes question: Int, onLeave: () -> Unit, onStay: () -> Unit) {
     AlertDialog(
         onDismissRequest = onStay,
-        title = { Text(stringResource(R.string.tools_blackout_discard)) },
+        title = { Text(stringResource(question)) },
         confirmButton = { TextButton(onClick = onLeave) { Text(stringResource(R.string.review_discard)) } },
         dismissButton = { TextButton(onClick = onStay) { Text(stringResource(R.string.review_keep)) } },
     )

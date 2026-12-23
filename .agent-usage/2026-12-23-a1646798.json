@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-23",
+  "change": "feat(tools): fill in and sign",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 174, "cachedInput": 50509810, "cacheWrite": 243082, "output": 99587 },
+      "usd": 14.04
+    }
+  ]
+}

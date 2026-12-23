@@ -107,10 +107,9 @@ internal suspend fun edit(pdf: ByteArray, block: suspend PDDocument.() -> Unit):
 internal fun PDDocument.bytes(): ByteArray = ByteArrayOutputStream().also { save(it) }.toByteArray()
 
 /** @agent claude-opus-5-5 */
-internal fun PDDocument.font(): PDType0Font =
-    PDFBoxResourceLoader.getStream("com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf").use {
-        PDType0Font.load(this, it)
-    }
+internal fun PDDocument.font(): PDType0Font = PDFBoxResourceLoader.getStream(FONT).use { PDType0Font.load(this, it) }
+
+internal const val FONT = "com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf"
 
 /** @agent claude-opus-5-5 */
 internal fun PDFont.printable(text: String): String = buildString {

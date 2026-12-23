@@ -56,13 +56,13 @@ internal sealed interface Sheet {
     data object Style : Sheet
 
     /** @agent claude-opus-5-5 */
-    data object Signature : Sheet
-
-    /** @agent claude-opus-5-5 */
     data class Note(val at: PdfPoint, val note: StickyNote?) : Sheet
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 @Composable
 internal fun Sheets(state: ReaderState) {
     when (val sheet = state.sheet) {
@@ -70,7 +70,6 @@ internal fun Sheets(state: ReaderState) {
         Sheet.GoTo -> GoToDialog(state)
         Sheet.Options -> OptionsSheet(state)
         Sheet.Style -> StyleSheet(state)
-        Sheet.Signature -> SignaturePad(state.strokes, onDismiss = state::dropSignature, onDone = state::sign)
         is Sheet.Note -> NoteDialog(state, sheet)
         null -> Unit
     }

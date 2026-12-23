@@ -49,10 +49,10 @@ import net.ccbluex.documentmanager.theme.figures
 
 /** @agent claude-opus-5-6 */
 @Composable
-fun ReaderMenuItems(state: ReaderState, onDismiss: () -> Unit) {
+fun ReaderMenuItems(state: ReaderState, onDismiss: () -> Unit, onFillIn: () -> Unit) {
     val isReady = state.document != null
     Entry(R.string.reader_search, Icons.Outlined.Search, onDismiss, isEnabled = isReady) { state.startSearch() }
-    Entry(R.string.reader_sign, Icons.Outlined.Draw, onDismiss, isEnabled = isReady) { state.sheet = Sheet.Signature }
+    Entry(R.string.tools_fill_in, Icons.Outlined.Draw, onDismiss, isEnabled = isReady, onClick = onFillIn)
     Entry(R.string.reader_options, Icons.Outlined.Tune, onDismiss) { state.sheet = Sheet.Options }
 }
 

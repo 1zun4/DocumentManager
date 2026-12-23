@@ -95,7 +95,7 @@ sealed interface Outcome {
  * @agent claude-opus-5-5
  * @agent claude-opus-5-6
  */
-class ToolsModel(app: Application, documents: List<TitledPdf>) : ViewModel() {
+class ToolsModel(app: Application, documents: List<TitledPdf>, val page: Int = 0) : ViewModel() {
     val pdf = Pdf(app)
 
     var documents by mutableStateOf(documents)

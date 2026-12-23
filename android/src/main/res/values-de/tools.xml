@@ -23,8 +23,8 @@
     <string name="tools_numbers_summary">Druck eine Zahl auf jede Seite</string>
     <string name="tools_id_copy">Ausweiskopie</string>
     <string name="tools_id_copy_summary">Beide Seiten auf einem Blatt in echter Größe, als Kopie gekennzeichnet</string>
-    <string name="tools_sign">Unterschreiben</string>
-    <string name="tools_sign_summary">Unterschreibe mit dem Finger und setz die Unterschrift auf eine Seite</string>
+    <string name="tools_fill_in">Ausfüllen und unterschreiben</string>
+    <string name="tools_fill_in_summary">Draufschreiben, ankreuzen, Datum und Unterschrift setzen</string>
     <string name="tools_watermark">Wasserzeichen</string>
     <string name="tools_watermark_summary">Schreib ein Wort wie KOPIE quer über jede Seite</string>
     <string name="tools_compress">Verkleinern</string>
@@ -171,12 +171,24 @@
     <string name="tools_watermark_strength">Stärke</string>
     <string name="tools_watermark_action">Wasserzeichen hinzufügen</string>
 
-    <string name="tools_sign_draw">Unterschreibe mit dem Finger.</string>
+    <string name="tools_fill_text">Text</string>
+    <string name="tools_fill_text_hint">Tippe auf eine Zeile und schreib.</string>
+    <string name="tools_fill_cross">Kreuz</string>
+    <string name="tools_fill_cross_hint">Tippe auf ein Kästchen.</string>
+    <string name="tools_fill_date">Datum</string>
+    <string name="tools_fill_date_hint">Tippe dorthin, wo das Datum hingehört.</string>
+    <string name="tools_fill_signature">Unterschrift</string>
+    <string name="tools_fill_signature_hint">Tippe dorthin, wo du unterschreibst.</string>
+    <string name="tools_fill_selected_hint">Zieh es dorthin, wo es hingehört.</string>
+    <string name="tools_fill_found_text">Text: %s</string>
+    <string name="tools_fill_change">Ändern</string>
+    <string name="tools_fill_redraw">Nochmal</string>
+    <string name="tools_fill_smaller">Kleiner</string>
+    <string name="tools_fill_bigger">Größer</string>
+    <string name="tools_fill_discard">Deine Einträge verwerfen?</string>
+    <string name="tools_sign_title">Unterschreibe mit dem Finger</string>
     <string name="tools_sign_clear">Löschen</string>
-    <string name="tools_sign_undo">Letzten Strich zurücknehmen</string>
-    <string name="tools_sign_next">Platzieren</string>
-    <string name="tools_sign_place">Zieh die Unterschrift dorthin, wo sie hingehört.</string>
-    <string name="tools_sign_size">Größe</string>
+    <string name="tools_sign_turn">Dreh das Handy quer, dann hast du mehr Platz.</string>
 
     <string name="tools_compress_smaller">Kleiner</string>
     <string name="tools_compress_smaller_hint">Gut für E-Mails. Bilder bleiben scharf.</string>

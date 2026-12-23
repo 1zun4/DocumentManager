@@ -4,9 +4,6 @@ import android.util.SizeF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -16,8 +13,8 @@ import androidx.compose.foundation.magnifier
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -26,15 +23,14 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke as Outline
-import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -44,11 +40,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 import net.ccbluex.documentmanager.pdf.aroundInk
+import net.ccbluex.documentmanager.pdf.render
 import net.ccbluex.documentmanager.scan.Area
 import net.ccbluex.documentmanager.scan.PlacedWord
 import net.ccbluex.documentmanager.scan.Stroke
@@ -56,6 +53,33 @@ import net.ccbluex.documentmanager.scan.box
 
 /** @agent claude-opus-5-6 */
 class PagePicture(val image: ImageBitmap, val size: SizeF, val words: List<PlacedWord>, val description: String)
+
+/** @agent claude-opus-5-6 */
+@Composable
+internal fun picture(model: ToolsModel, pdf: ByteArray, page: Int, size: SizeF?): ImageBitmap? {
+    val image by
+        produceState<ImageBitmap?>(null, pdf, page, size) {
+            value = null
+            if (size == null) return@produceState
+            val width = (3000 * size.width / max(size.width, size.height)).roundToInt()
+            value =
+                try {
+                    model.pdf.render(pdf, page, width).asImageBitmap()
+                } catch (_: IOException) {
+                    null
+                }
+        }
+    return image
+}
+
+/** @agent claude-opus-5-6 */
+internal fun DrawScope.draw(page: PagePicture, place: Rect) =
+    drawImage(
+        image = page.image,
+        dstOffset = IntOffset(place.left.roundToInt(), place.top.roundToInt()),
+        dstSize = IntSize(place.width.roundToInt(), place.height.roundToInt()),
+        filterQuality = FilterQuality.Medium,
+    )
 
 /** @agent claude-opus-5-6 */
 class Boxes(val areas: List<Area>, val canChange: Boolean, val onChange: (List<Area>) -> Unit) {
@@ -102,12 +126,7 @@ fun BoxedPage(page: PagePicture, boxes: Boxes, modifier: Modifier = Modifier) {
             }
     ) {
         val place = zoom.place(size, page.size)
-        drawImage(
-            image = page.image,
-            dstOffset = IntOffset(place.left.roundToInt(), place.top.roundToInt()),
-            dstSize = IntSize(place.width.roundToInt(), place.height.roundToInt()),
-            filterQuality = FilterQuality.Medium,
-        )
+        draw(page, place)
         val scale = place.width / page.size.width
         boxes.areas.forEach { cover(it, place.topLeft, scale, Color.Black) }
         draft?.let {
@@ -125,31 +144,6 @@ private fun DrawScope.cover(area: Area, origin: Offset, scale: Float, color: Col
         size = Size(area.width, area.height) * scale,
         style = if (isOutline) Outline(2.dp.toPx()) else Fill,
     )
-
-/** @agent claude-opus-5-6 */
-private class Zoom(private val isWhole: Boolean) {
-    private var scale by mutableFloatStateOf(0f)
-    private var offset by mutableStateOf(Offset.Zero)
-
-    fun place(room: Size, page: SizeF): Rect {
-        val whole = whole(room, page)
-        val width = if (scale > 0f) whole * scale else if (isWhole) whole else room.width
-        val size = Size(width, width * page.height / page.width)
-        return Rect(Offset(edge(room.width, size.width, offset.x), edge(room.height, size.height, offset.y)), size)
-    }
-
-    fun change(room: Size, page: SizeF, center: Offset, pan: Offset, zoom: Float) {
-        val before = place(room, page)
-        val whole = whole(room, page)
-        scale = (before.width / whole * zoom).coerceIn(1f, max(8f, room.width / whole * 3))
-        offset = center + pan - (center - before.topLeft) * (whole * scale / before.width)
-    }
-
-    private fun whole(room: Size, page: SizeF): Float = min(room.width, room.height * page.width / page.height)
-
-    private fun edge(room: Float, size: Float, at: Float): Float =
-        if (size <= room) (room - size) / 2 else at.coerceIn(room - size, 0f)
-}
 
 /** @agent claude-opus-5-6 */
 private class Touch(private val down: Offset, private val slop: Float) {
@@ -193,12 +187,6 @@ private suspend fun PointerInputScope.fingers(
     } while (event.changes.any { it.pressed })
     if (!isZoom) onUp(touch)
     onMove(null)
-}
-
-/** @agent claude-opus-5-6 */
-private fun PointerEvent.zoom(onZoom: (center: Offset, pan: Offset, by: Float) -> Unit) {
-    val center = calculateCentroid(useCurrent = false)
-    if (center.isSpecified) onZoom(center, calculatePan(), calculateZoom())
 }
 
 /** @agent claude-opus-5-6 */

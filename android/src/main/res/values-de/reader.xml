@@ -47,10 +47,6 @@
     <string name="reader_add_note">Notiz hinzufügen</string>
     <string name="reader_note">Notiz</string>
     <string name="reader_remove">Entfernen</string>
-    <string name="reader_sign">Unterschreiben</string>
-    <string name="reader_sign_title">Unterschreibe mit dem Finger</string>
-    <string name="reader_clear">Löschen</string>
-    <string name="reader_place_signature">Tippe dorthin, wo die Unterschrift hingehört</string>
     <string name="reader_share_page">Seite teilen</string>
 
     <string name="reader_password">Dieses PDF ist mit einem Passwort geschützt.</string>
