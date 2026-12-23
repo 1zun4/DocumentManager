@@ -77,7 +77,7 @@ fun Reader(
     version: Any,
     state: ReaderState,
     copy: suspend (File) -> Unit,
-    onEdited: suspend (File, Long) -> Unit,
+    onEdited: suspend (pdf: File, basis: File, canUndo: Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(version) { state.open(version, copy, onEdited) }

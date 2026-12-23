@@ -25,6 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.ServiceException
+import net.ccbluex.documentmanager.archive.Basis
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Pending
@@ -638,7 +639,7 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
         shelf.check(document.id)
         val pdf = shelf.read(document)
         val longer = app.pdf.append(pdf, scans(items.flatMap { it.pages }))
-        shelf.rewrite(document, pdf.size.toLong(), items.map { it.key }) { it.writeBytes(longer) }
+        shelf.rewrite(document, Basis(pdf), items.map { it.key }) { it.writeBytes(longer) }
         withContext(Dispatchers.Main) { items = emptyList() }
     }
 

@@ -49,6 +49,8 @@
     <string name="document_saved_again">„%s“ wurde woanders gelöscht. Deine Version ist als neues Dokument gespeichert.</string>
     <string name="document_waiting">Deine Änderungen bleiben auf diesem Handy. Sie werden gespeichert, sobald die Verbindung wieder da ist.</string>
     <string name="document_kept">%s Deine Änderungen bleiben auf diesem Handy.</string>
+    <string name="document_saved">Änderungen gespeichert</string>
+    <string name="document_earlier">Frühere Version</string>
     <string name="document_open_with">Mit anderer App öffnen</string>
     <string name="document_same_sender">Alles von diesem Absender zeigen</string>
     <string name="contact_link">Kontakt verknüpfen</string>
@@ -246,6 +248,7 @@
     </plurals>
     <string name="delete_title">Dieses Dokument löschen?</string>
     <string name="delete_text">Es bleibt 30 Tage im Papierkorb.</string>
+    <string name="delete_text_reminder">Es bleibt 30 Tage im Papierkorb, die Erinnerung für den %s auch.</string>
     <string name="move_title">Verschieben nach</string>
 
     <string name="trash">Papierkorb</string>
@@ -255,6 +258,8 @@
     <string name="trash_earlier">Frühere Version: %s</string>
     <string name="trash_earlier_title">%s (frühere Version)</string>
     <string name="trash_restore">Zurückholen</string>
+    <string name="trash_restore_instead">Statt des aktuellen zurückholen</string>
+    <string name="trash_restore_instead_text">Titel, Zahlung und Erinnerung bleiben. Das aktuelle kommt in den Papierkorb.</string>
     <string name="trash_restore_earlier">Neben dem aktuellen ablegen</string>
     <string name="trash_restored">„%s“ ist wieder da</string>
     <string name="trash_open">Öffnen</string>

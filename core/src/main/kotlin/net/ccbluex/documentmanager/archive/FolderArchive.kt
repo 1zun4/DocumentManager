@@ -112,16 +112,31 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
     }
 
     override suspend fun update(document: Document, pdf: ByteArray?, change: (Details) -> Details): Document =
-        update(document, change, pdf?.size?.toLong()) { path -> if (pdf != null) files.write(path, pdf) }
+        update(document, change, pdf?.size?.toLong()) { key, old ->
+            keepEarlier(key, old)
+            if (pdf != null) files.write(old.path, pdf)
+        }
 
     override suspend fun replace(document: Document, pdf: File, key: String): Document =
-        update(document, { it }, pdf.length()) { files.write(it, pdf) }
+        update(document, { it }, pdf.length()) { id, old ->
+            keepEarlier(id, old)
+            files.write(old.path, pdf)
+        }
+
+    override suspend fun revert(document: Document, pdf: File, key: String): Document =
+        update(document, { it }, pdf.length()) { id, old ->
+            if (old.size != pdf.length() || !fetched(old.path) { it.isSame(pdf) }) {
+                keepUndone(id, old)
+                files.write(old.path, pdf)
+            }
+            versions(id).filter { it.size == pdf.length() }.forEach { dropCopy(it, pdf) }
+        }
 
     private suspend fun update(
         document: Document,
         change: (Details) -> Details,
         size: Long?,
-        write: suspend (String) -> Unit,
+        write: suspend (key: String, old: Filed) -> Unit,
     ): Document = edit {
         val key = key(document)
         val old = filed(document)
@@ -129,8 +144,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         if (size != null) {
             val isExpected = document.size in setOf(0L, old.size) || old.size in setOf(0L, size)
             if (!isExpected) throw DocumentChangedException(old.path)
-            keepEarlier(key, old)
-            write(old.path)
+            write(key, old)
         }
         val new = old.copy(details = details, size = size ?: old.size)
         val name = name(old.path)
@@ -160,8 +174,13 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
     }
 
     override suspend fun trash(): List<Document> =
-        list(TRASH)
-            .filterNot { it.isFolder || it.name.startsWith(".") }
+        trashed(list(TRASH).filterNot { it.isFolder || it.name.startsWith(".") })
+
+    override suspend fun earlier(document: Document): List<Document> =
+        trashed(versions(key(document))).sortedBy { dated.find(it.id)?.groups?.get(2) != null }
+
+    private suspend fun trashed(files: List<Entry>): List<Document> =
+        files
             .mapAtOnce { file ->
                 val keys = listOf(file.name.substringBefore(' '), derivedKey(file.path))
                 val (key, filed) =
@@ -170,7 +189,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
                     } ?: (keys.last() to null)
                 val origin = origin(file, filed)
                 document(key, Filed(origin, file.size, filed?.details ?: Details()), file.modified)
-                    .copy(deleted = filed?.deleted ?: file.modified)
+                    .copy(deleted = filed?.deleted ?: file.modified, earlierOf = currentKey(key))
             }
             .sortedByDescending { it.deleted }
 
@@ -296,13 +315,16 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         quietly {
             expired.forEach { (key, value) ->
                 val now = register.read(key)
-                if (now?.path != value.path || now.deleted != value.deleted) return@forEach
-                try {
-                    files.delete(now.path)
-                } catch (_: FileNotFoundException) {}
-                register.delete(key)
+                if (now?.path == value.path && now.deleted == value.deleted) drop(key, now.path)
             }
         }
+    }
+
+    private suspend fun drop(key: String, path: String) {
+        try {
+            files.delete(path)
+        } catch (_: FileNotFoundException) {}
+        register.delete(key)
     }
 
     private suspend fun quietly(block: suspend () -> Unit) {
@@ -357,21 +379,46 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         }
 
     private suspend fun keepEarlier(key: String, filed: Filed) {
-        val now = clock()
-        val version = "$key-${Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()}"
+        val version = "$key-${today()}"
         val earlier = readable(version)
-        if (earlier != null && (!earlier.isInTrash || file(earlier.path) != null)) return
-        val pdf = withContext(Dispatchers.IO) { File.createTempFile("earlier", ".pdf") }
-        try {
-            files.copy(filed.path, pdf)
+        if (earlier == null || earlier.isInTrash && file(earlier.path) == null) keep(version, filed)
+    }
+
+    private suspend fun keepUndone(key: String, filed: Filed) {
+        val versions = generateSequence(0xa0) { it + 1 }.map { "$key-${it.toString(16)}-${today()}" }
+        keep(versions.first { readable(it) == null }, filed)
+    }
+
+    private suspend fun keep(version: String, filed: Filed) =
+        fetched(filed.path) { pdf ->
             val path = join(TRASH, trashName(version, filed.path))
             files.createFolder(TRASH)
-            register.write(version, filed.copy(path = path, deleted = now, from = filed.path))
+            register.write(version, filed.copy(path = path, deleted = clock(), from = filed.path))
             files.write(path, pdf)
+        }
+
+    private suspend fun dropCopy(version: Entry, pdf: File) {
+        try {
+            if (fetched(version.path) { it.isSame(pdf) }) drop(version.name.substringBefore(' '), version.path)
+        } catch (_: IOException) {}
+    }
+
+    private suspend fun <T> fetched(path: String, block: suspend (File) -> T): T {
+        val pdf = withContext(Dispatchers.IO) { File.createTempFile("earlier", ".pdf") }
+        return try {
+            files.copy(path, pdf)
+            block(pdf)
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { pdf.delete() }
         }
     }
+
+    private suspend fun versions(key: String): List<Entry> =
+        list(TRASH).filter { currentKey(it.name.substringBefore(' ')) == key }
+
+    private fun currentKey(version: String): String? = dated.find(version)?.groupValues?.get(1)
+
+    private fun today(): LocalDate = Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()).toLocalDate()
 
     private suspend fun place(key: String, filed: Filed, folder: String, name: String): Filed {
         var placed = filed
@@ -447,6 +494,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
 
     private companion object {
         val kinds = setOf("pdf", "jpg", "jpeg", "png", "webp")
+        val dated = Regex("""^(.{36,}?)(-[a-f][0-9a-f]+)?-\d{4}-\d{2}-\d{2}$""")
     }
 }
 

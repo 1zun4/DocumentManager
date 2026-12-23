@@ -1,5 +1,6 @@
 package net.ccbluex.documentmanager.archive
 
+import java.io.DataInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -50,6 +51,10 @@ public interface Archive : AutoCloseable {
 
     public suspend fun replace(document: Document, pdf: File, key: String): Document = update(document, pdf.whole())
 
+    public suspend fun revert(document: Document, pdf: File, key: String): Document = replace(document, pdf, key)
+
+    public suspend fun earlier(document: Document): List<Document> = emptyList()
+
     public suspend fun move(document: Document, project: List<String>): Document
 
     public suspend fun delete(document: Document): Document
@@ -86,6 +91,22 @@ public suspend fun File.whole(): ByteArray =
         if (length() > Runtime.getRuntime().maxMemory() / 3) throw TooLargeException(name)
         readBytes()
     }
+
+/** @agent claude-opus-5-6 */
+public fun File.isSame(other: File): Boolean {
+    if (length() != other.length()) return false
+    val ours = ByteArray(1 shl 16)
+    val theirs = ByteArray(1 shl 16)
+    return inputStream().use { left ->
+        DataInputStream(other.inputStream()).use { right ->
+            generateSequence { left.read(ours).takeIf { it > 0 } }
+                .all { count ->
+                    right.readFully(theirs, 0, count)
+                    ours.contentEquals(theirs)
+                }
+        }
+    }
+}
 
 /** @agent claude-opus-5-6 */
 public class DocumentChangedException(path: String) : IOException("$path was changed somewhere else")

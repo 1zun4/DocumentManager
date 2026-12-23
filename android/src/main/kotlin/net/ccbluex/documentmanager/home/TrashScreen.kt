@@ -1,6 +1,6 @@
 package net.ccbluex.documentmanager.home
 
-import androidx.compose.foundation.Image
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,6 +16,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -36,6 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.flow.Flow
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
@@ -87,25 +92,45 @@ fun TrashScreen(library: String, open: (Screen) -> Unit, back: () -> Unit) {
         }
     }
     shown?.let { document ->
-        Preview(
-            title = document.title,
-            text = document.fate(),
-            pages = remember(document) { model.pages(document) },
-            onDismiss = { shown = null },
-        ) {
-            Button(
-                onClick = {
-                    shown = null
-                    model.restore(document)
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    stringResource(
-                        if (document.isEarlierVersion) R.string.trash_restore_earlier else R.string.trash_restore
-                    )
-                )
+        val pages = remember(document) { model.pages(document) }
+        val restore = {
+            shown = null
+            model.restore(document)
+        }
+        if (model.isReplaced(document)) {
+            EarlierVersion(document, pages, onDismiss = { shown = null }, onPutNext = restore) {
+                shown = null
+                model.putBack(document)
             }
+        } else {
+            Preview(document.title, document.fate(), pages, onDismiss = { shown = null }) {
+                Button(onClick = restore, Modifier.fillMaxWidth()) { Text(stringResource(R.string.trash_restore)) }
+            }
+        }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+fun EarlierVersion(
+    version: Document,
+    pages: Flow<Bitmap>,
+    onDismiss: () -> Unit,
+    onPutNext: () -> Unit,
+    onPutBack: () -> Unit,
+) {
+    Preview(version.title, version.fate(), pages, onDismiss) {
+        Button(onClick = onPutBack, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.trash_restore_instead))
+        }
+        Text(
+            stringResource(R.string.trash_restore_instead_text),
+            Modifier.padding(vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = onPutNext, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.trash_restore_earlier))
         }
     }
 }
@@ -125,7 +150,14 @@ private fun TrashItem(document: Document, onClick: () -> Unit) {
 /** @agent claude-opus-5-6 */
 @Composable
 private fun Document.fate(): String {
-    val day = Instant.ofEpochMilli(deleted ?: 0).atZone(ZoneId.systemDefault()).toLocalDate()
-    val what = stringResource(if (isEarlierVersion) R.string.trash_earlier else R.string.trash_deleted, relative(day))
+    val then = Instant.ofEpochMilli(deleted ?: 0).atZone(ZoneId.systemDefault())
+    val day = relative(then.toLocalDate())
+    val time = then.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val what =
+        if (isEarlierVersion) {
+            stringResource(R.string.trash_earlier, "$day, $time")
+        } else {
+            stringResource(R.string.trash_deleted, day)
+        }
     return listOfNotNull(project.joinToString(" / ").ifEmpty { null }, details.correspondent, what).joinToString(" · ")
 }

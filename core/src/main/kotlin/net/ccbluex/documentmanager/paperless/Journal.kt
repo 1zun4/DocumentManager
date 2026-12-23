@@ -29,12 +29,13 @@ internal data class Change(
     val isCopy: Boolean = false,
     val archiveNumber: Long? = null,
     val key: String = "",
+    val isUndo: Boolean = false,
 )
 
 /** @agent claude-opus-5-6 */
 @Serializable
 internal data class Entries(
-    @SerialName("listed") val documents: List<Document> = emptyList(),
+    @SerialName("known") val documents: List<Document> = emptyList(),
     val sent: Map<String, Sent> = emptyMap(),
     val changes: Map<Int, Change> = emptyMap(),
     val moved: Map<Int, Int> = emptyMap(),

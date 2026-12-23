@@ -12,11 +12,11 @@ import androidx.pdf.SandboxedPdfLoader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.archive.isSame
 import net.ccbluex.documentmanager.pdf.burnMarks
 
 /** @agent claude-opus-5-6 */
@@ -29,9 +29,6 @@ internal class WorkingCopy(private val context: Context) {
     var file: File? = null
         private set
 
-    val size: Long
-        get() = file?.length() ?: 0
-
     suspend fun next(): File = withContext(Dispatchers.IO) { File.createTempFile("reader", ".pdf", context.cacheDir) }
 
     fun keep(next: File) {
@@ -43,7 +40,7 @@ internal class WorkingCopy(private val context: Context) {
         file?.delete()
     }
 
-    suspend fun isSame(other: File): Boolean = withContext(Dispatchers.IO) { file?.let { isSame(it, other) } == true }
+    suspend fun isSame(other: File): Boolean = withContext(Dispatchers.IO) { file?.isSame(other) == true }
 
     suspend fun mark(change: (PDDocument) -> Unit): Marked? {
         val next = next()
@@ -115,19 +112,3 @@ internal class WorkingCopy(private val context: Context) {
 
 internal val drawsMarks: Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13
-
-/** @agent claude-opus-5-6 */
-private fun isSame(first: File, second: File): Boolean {
-    if (first.length() != second.length()) return false
-    val ours = ByteArray(1 shl 16)
-    val theirs = ByteArray(1 shl 16)
-    return first.inputStream().use { left ->
-        DataInputStream(second.inputStream()).use { right ->
-            generateSequence { left.read(ours).takeIf { it > 0 } }
-                .all { count ->
-                    right.readFully(theirs, 0, count)
-                    ours.contentEquals(theirs)
-                }
-        }
-    }
-}

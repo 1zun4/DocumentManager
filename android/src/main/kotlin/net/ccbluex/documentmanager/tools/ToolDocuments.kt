@@ -10,6 +10,7 @@ import java.util.UUID
 import kotlinx.coroutines.launch
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.archive.Basis
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
 import net.ccbluex.documentmanager.archive.Pending
@@ -25,21 +26,24 @@ class ToolDocuments(app: App, library: String, private val ids: List<String>) : 
         private set
 
     private var sources = emptyList<Document>()
-    private var size = 0L
+    private var stored = ByteArray(0)
 
     init {
-        viewModelScope.launch {
-            pdfs =
-                try {
-                    opening.await()?.let { load(it) }.orEmpty()
-                } catch (e: IOException) {
-                    app.tell(describe(app, e))
-                    emptyList()
-                } catch (_: OutOfMemoryError) {
-                    app.tell(app.getString(R.string.tools_error_memory))
-                    emptyList()
-                }
-        }
+        viewModelScope.launch { load() }
+        offerUndo(ids, ::load)
+    }
+
+    private suspend fun load() {
+        pdfs =
+            try {
+                opening.await()?.let { load(it) }.orEmpty()
+            } catch (e: IOException) {
+                app.tell(describe(app, e))
+                emptyList()
+            } catch (_: OutOfMemoryError) {
+                app.tell(app.getString(R.string.tools_error_memory))
+                emptyList()
+            }
     }
 
     private suspend fun load(shelf: Shelf): List<TitledPdf> {
@@ -48,7 +52,7 @@ class ToolDocuments(app: App, library: String, private val ids: List<String>) : 
             shelf.check(source.id)
             TitledPdf(source.title, shelf.read(source))
         }
-        size = loaded.singleOrNull()?.pdf?.size?.toLong() ?: 0
+        stored = loaded.firstOrNull()?.pdf ?: ByteArray(0)
         return loaded
     }
 
@@ -56,8 +60,8 @@ class ToolDocuments(app: App, library: String, private val ids: List<String>) : 
         val source = sources.firstOrNull() ?: return@attempt
         when (result) {
             is ToolResult.Replace -> {
-                shelf.rewrite(source, size) { it.writeBytes(result.pdf) }
-                size = result.pdf.size.toLong()
+                shelf.rewrite(source, Basis(stored)) { it.writeBytes(result.pdf) }
+                stored = result.pdf
             }
             is ToolResult.SaveAsNew -> {
                 result.documents.forEach { save(shelf, source, it) }

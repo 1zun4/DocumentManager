@@ -2,6 +2,7 @@ package net.ccbluex.documentmanager.document
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,15 +16,19 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,6 +36,7 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.App
 import net.ccbluex.documentmanager.MainActivity
 import net.ccbluex.documentmanager.R
+import net.ccbluex.documentmanager.archive.Basis
 import net.ccbluex.documentmanager.archive.Contact
 import net.ccbluex.documentmanager.archive.Details
 import net.ccbluex.documentmanager.archive.Document
@@ -38,6 +44,7 @@ import net.ccbluex.documentmanager.archive.DocumentGoneException
 import net.ccbluex.documentmanager.archive.Reminder
 import net.ccbluex.documentmanager.archive.changes
 import net.ccbluex.documentmanager.archive.isHeld
+import net.ccbluex.documentmanager.home.pages
 import net.ccbluex.documentmanager.library.LibraryModel
 import net.ccbluex.documentmanager.library.Message
 import net.ccbluex.documentmanager.library.describe
@@ -92,6 +99,9 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
     var isDeleted by mutableStateOf(false)
         private set
 
+    var earlier by mutableStateOf<Document?>(null)
+        private set
+
     private var isDeleting = false
 
     init {
@@ -104,18 +114,37 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
             if (!isDeleting && !isDeleted) message = Message(app.getString(R.string.document_gone))
         }
         viewModelScope.launch {
+            version.filterNotNull().filter { it.waiting == null }.collectLatest { earlier = lastVersion() }
+        }
+        offerUndo(listOf(key))
+        viewModelScope.launch {
             waiting
                 .map { item -> item?.takeIf { it.isHeld } }
                 .distinctUntilChangedBy { it?.error to it?.hold }
-                .filterNotNull()
-                .collect { item ->
+                .collectLatest { item ->
+                    if (item == null) return@collectLatest
                     val text =
                         item.error?.let { app.getString(R.string.document_kept, it) }
                             ?: app.getString(R.string.document_waiting)
-                    message = Message(text) { app.scope.launch { app.outbox.retry(item.key) } }
+                    sayOnceQuiet(Message(text) { app.scope.launch { app.outbox.retry(item.key) } })
                 }
         }
     }
+
+    private suspend fun lastVersion(): Document? =
+        try {
+            opening.await()?.earlier(current())?.firstOrNull()
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+
+    fun pages(version: Document): Flow<Bitmap> = flow { opening.await()?.let { emitAll(it.pages(app, version)) } }
+
+    fun putBack(version: Document) = attempt { it.putBack(version) }
+
+    fun putNext(version: Document) = attempt { shelf -> app.outbox.announce(shelf, shelf.putNext(version)) }
 
     private suspend fun find() {
         val shelf = opening.await()
@@ -181,8 +210,8 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
         if (!isLatest) message = Message(app.getString(R.string.document_older))
     }
 
-    suspend fun edited(pdf: File, size: Long) {
-        opening.await()?.rewrite(current(), size) { pdf.copyTo(it) }
+    suspend fun edited(pdf: File, basis: File, canUndo: Boolean) {
+        opening.await()?.rewrite(current(), Basis(basis), canUndo = canUndo) { pdf.copyTo(it) }
     }
 
     fun markPaid(day: LocalDate?) = attempt { shelf ->
