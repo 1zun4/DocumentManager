@@ -75,7 +75,7 @@ fun BlackoutTool(model: ToolsModel, frame: Frame) {
     val start = blackOut(model)
     var isLeaving by rememberSaveable { mutableStateOf(false) }
     var isShared by rememberSaveable { mutableStateOf(false) }
-    val isUnsaved = boxes.isNotEmpty() && !isShared
+    val isUnsaved = (boxes.isNotEmpty() || model.isGoingOn) && !isShared
     val back = {
         when {
             model.work != Work.Idle -> model.stop()

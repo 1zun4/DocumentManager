@@ -243,6 +243,11 @@ private fun DocumentChoices(model: ToolsModel, outcome: Outcome.Document, onResu
             Text(stringResource(R.string.tools_save_new))
         }
     }
+    outcome.next?.let { next ->
+        OutlinedButton(onClick = { model.goOn(outcome, next) }, Modifier.fillMaxWidth()) {
+            Text(stringResource(next.title))
+        }
+    }
     TextButton(
         onClick = { onResult(ToolResult.Share(mapOf(fileName(title, "pdf") to outcome.pdf))) },
         modifier = Modifier.fillMaxWidth(),

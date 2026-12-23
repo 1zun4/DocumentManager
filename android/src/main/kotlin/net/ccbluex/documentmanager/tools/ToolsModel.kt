@@ -66,6 +66,7 @@ sealed interface Outcome {
         val newTitle: String? = null,
         val summary: String? = null,
         val secrets: Secrets? = null,
+        val next: Tool? = null,
     ) : Outcome {
         internal var open: ByteArray = pdf
         internal var password: String? = null
@@ -119,6 +120,11 @@ class ToolsModel(app: Application, documents: List<TitledPdf>) : ViewModel() {
 
     private var job: Job? = null
     private var reading: Job? = null
+    private var before: List<TitledPdf>? = null
+
+    val isGoingOn: Boolean
+        get() = before != null
+
     private var again: () -> Unit = {}
 
     val document: ByteArray
@@ -183,6 +189,22 @@ class ToolsModel(app: Application, documents: List<TitledPdf>) : ViewModel() {
 
     fun reset() {
         work = Work.Idle
+    }
+
+    fun goOn(outcome: Outcome.Document, next: Tool) {
+        before = documents
+        documents = listOf(TitledPdf(outcome.newTitle ?: title, outcome.pdf))
+        tool = next
+        work = Work.Idle
+        load()
+    }
+
+    fun leave() {
+        work = Work.Idle
+        tool = null
+        documents = before ?: return
+        before = null
+        load()
     }
 
     fun replaced(outcome: Outcome.Document) {

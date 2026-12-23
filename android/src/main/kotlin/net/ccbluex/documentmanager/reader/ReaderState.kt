@@ -99,6 +99,9 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
     var pageCount by mutableIntStateOf(0)
         private set
 
+    var isCard by mutableStateOf(false)
+        private set
+
     var isFullScreen by mutableStateOf(false)
 
     var isSearching by mutableStateOf(false)
@@ -442,6 +445,7 @@ class ReaderState(private val app: App, private val id: String) : ViewModel() {
         val previous = document
         document = opened
         pageCount = opened.pageCount
+        isCard = opened.pageCount == 2 && opened.isCard(0) && opened.isCard(1)
         view?.let(::present)
         previous?.close()
         working.keep(file)
@@ -791,3 +795,9 @@ private fun RectF.near(point: PdfPoint): Boolean =
 
 /** @agent claude-opus-5-5 */
 private class Layout(val pages: SparseArray<RectF>, val zoom: Float)
+
+/** @agent claude-opus-5-6 */
+private suspend fun PdfDocument.isCard(page: Int): Boolean {
+    val info = getPageInfo(page)
+    return info.width.toFloat() / info.height in 1.48f..1.7f
+}

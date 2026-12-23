@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-23",
+  "change": "feat(tools): copy of an id",
+  "tool": "claude-code",
+  "models": [
+    {
+      "model": "claude-opus-5-6",
+      "provider": "anthropic",
+      "tokens": { "input": 210, "cachedInput": 62807837, "cacheWrite": 283355, "output": 111474 },
+      "usd": 17.06
+    }
+  ]
+}
