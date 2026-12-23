@@ -48,6 +48,11 @@ class BlankTest {
         drawRect(x, y, size, size)
     }
 
+    private fun Graphics2D.row(letter: Char): String {
+        val width = font.getStringBounds(letter.toString().repeat(100), fontRenderContext).width / 100
+        return letter.toString().repeat((490 / width).toInt())
+    }
+
     private fun boxes(): List<Raster> {
         val draw: Graphics2D.() -> Unit = {
             listOf(100, 180, 260).forEachIndexed { index, y ->
@@ -111,8 +116,8 @@ class BlankTest {
             listOf<Pair<String, Graphics2D.(Int) -> Unit>>(
                 "drawn" to { y -> fillRect(330, y + 6, 500, 3) },
                 "thin" to { y -> fillRect(330, y + 6, 500, 1) },
-                "typed" to { y -> drawString("_".repeat(25), 330, y) },
-                "dotted" to { y -> drawString(".".repeat(45), 330, y) },
+                "typed" to { y -> drawString(row('_'), 330, y) },
+                "dotted" to { y -> drawString(row('.'), 330, y) },
             )
         lines.forEach { (kind, line) ->
             listOf(0, 14).forEach { noise ->
