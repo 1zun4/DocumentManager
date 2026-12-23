@@ -82,7 +82,8 @@
     <string name="payment_copied">%s copied</string>
     <string name="payment_open_bank">Open bank app</string>
     <string name="payment_girocode">GiroCode</string>
-    <string name="payment_girocode_hint">Scan this with your banking app.</string>
+    <string name="payment_girocode_hint">Scan this with your banking app, or share it with the app as a picture.</string>
+    <string name="payment_girocode_share">Share as a picture</string>
     <string name="payment_mark_paid">Mark as paid</string>
     <string name="payment_mark_unpaid">Mark as unpaid</string>
     <string name="payment_choose_bank">Which app do you bank with?</string>

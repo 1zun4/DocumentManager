@@ -79,7 +79,8 @@
     <string name="payment_copied">%s kopiert</string>
     <string name="payment_open_bank">Bank-App öffnen</string>
     <string name="payment_girocode">GiroCode</string>
-    <string name="payment_girocode_hint">Scanne ihn mit deiner Bank-App.</string>
+    <string name="payment_girocode_hint">Scanne ihn mit deiner Bank-App oder teile ihn als Bild mit ihr.</string>
+    <string name="payment_girocode_share">Als Bild teilen</string>
     <string name="payment_mark_paid">Als bezahlt markieren</string>
     <string name="payment_mark_unpaid">Als unbezahlt markieren</string>
     <string name="payment_choose_bank">Welche App nutzt du für deine Bank?</string>
