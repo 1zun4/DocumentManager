@@ -81,6 +81,13 @@ class HomeModel(private val app: App) : ViewModel() {
         app.outbox.deliverNow()
     }
 
+    fun startOver(shelf: Shelf) {
+        app.scope.launch {
+            shelf.startOver()
+            app.outbox.deliverNow()
+        }
+    }
+
     fun switch(library: Library) {
         viewModelScope.launch { app.settings.updateData { it.copy(current = library.id) } }
     }

@@ -69,6 +69,8 @@ class OutboxTest {
     private val app = InstrumentationRegistry.getInstrumentation().targetContext.app
     private val name = "test-${UUID.randomUUID()}"
     private val folder = File(app.cacheDir, name).apply { mkdirs() }
+    private val disk = File(app.cacheDir, "$name-disk")
+    private val list = File(app.filesDir, "libraries/$name.json")
     private val server = Server(Directory(folder.toPath()))
     private val theirs = FolderArchive(Directory(folder.toPath()))
     private val library = Library(name, "Test", Location.WebDav("http://localhost", "", ""))
@@ -82,10 +84,21 @@ class OutboxTest {
     fun tearDown() = runBlocking {
         delay(2_500)
         folder.deleteRecursively()
+        disk.deleteRecursively()
         File(app.filesDir, name).deleteRecursively()
         File(app.filesDir, "datastore/$name.json").delete()
-        File(app.filesDir, "libraries/$name.json").delete()
+        list.delete()
         Unit
+    }
+
+    private fun unplug() {
+        assertTrue(folder.renameTo(disk))
+        folder.mkdirs()
+    }
+
+    private fun plugIn() {
+        folder.deleteRecursively()
+        assertTrue(disk.renameTo(folder))
     }
 
     private suspend fun Shelf.save(project: List<String>, details: Details, pdf: ByteArray): Document {
@@ -167,6 +180,61 @@ class OutboxTest {
         assertTrue(outbox.deliver())
         withTimeout(10_000) { shelf.problem.first { it == null } }
         assertEquals(listOf("Strom"), shelf.contents.value?.documents?.map { it.title })
+    }
+
+    @Test
+    fun nothingIsFiledWhileTheDiskIsMissing() = runBlocking {
+        val shelf = opened()
+        val document = shelf.save(emptyList(), bill, "a".toByteArray())
+        unplug()
+        outbox.add(pending(key(), "Gas", listOf("Wohnung"))) { it.writeText("b") }
+        assertFalse(outbox.deliver())
+        assertEquals(Hold.CONNECTION, waiting().single().hold)
+        withTimeout(10_000) { shelf.problem.first { it is DocumentsMissingException } }
+        assertFailsWith<DocumentsMissingException> { shelf.update(document) { it.copy(isPaid = true) } }
+        assertFailsWith<DocumentsMissingException> { shelf.group(listOf("Wohnung"), "Privat") }
+        assertFailsWith<DocumentsMissingException> { shelf.file(document) }
+        assertFailsWith<DocumentsMissingException> { shelf.trash() }
+        assertEquals(listOf(document.id), shelf.contents.value?.documents?.map { it.id })
+        assertEquals(emptyList(), folder.list().orEmpty().toList())
+
+        plugIn()
+        assertTrue(outbox.deliver())
+        withTimeout(10_000) { shelf.problem.first { it == null } }
+        assertEquals(setOf("Strom", "Gas"), theirs.load().documents.map { it.title }.toSet())
+    }
+
+    @Test
+    fun aDiskThatGoesDuringAnUploadGetsTheDocumentOnceItIsBack() = runBlocking {
+        opened().save(emptyList(), bill, "a".toByteArray())
+        withTimeout(10_000) { while (!list.exists()) delay(50) }
+        shelf = null
+        val shelf = opened()
+        server.duringWrite = { unplug() }
+        outbox.add(pending(key(), "Gas")) { it.writeText("b") }
+        assertFalse(outbox.deliver())
+        assertEquals(listOf("Strom"), shelf.contents.value?.documents?.map { it.title })
+
+        plugIn()
+        assertTrue(outbox.deliver())
+        assertEquals(setOf("Strom", "Gas"), theirs.load().documents.map { it.title }.toSet())
+    }
+
+    @Test
+    fun startsOverInAFolderTheUserEmptied() = runBlocking {
+        val shelf = opened()
+        shelf.save(emptyList(), bill, "a".toByteArray())
+        unplug()
+        outbox.add(pending(key(), "Gas")) { it.writeText("b") }
+        assertFalse(outbox.deliver())
+        server.isDown = true
+        shelf.startOver()
+        assertEquals(listOf("Strom"), shelf.contents.value?.documents?.map { it.title })
+        server.isDown = false
+        shelf.startOver()
+        assertNull(shelf.problem.value)
+        assertTrue(outbox.deliver())
+        assertEquals(listOf("Gas"), shelf.contents.value?.documents?.map { it.title })
     }
 
     @Test

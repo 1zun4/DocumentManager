@@ -70,6 +70,7 @@ import net.ccbluex.documentmanager.Screen
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.archive.Contents
 import net.ccbluex.documentmanager.archive.Document
+import net.ccbluex.documentmanager.archive.DocumentsMissingException
 import net.ccbluex.documentmanager.archive.Project
 import net.ccbluex.documentmanager.archive.Shelf
 import net.ccbluex.documentmanager.formatted
@@ -204,7 +205,7 @@ private fun Listing(
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = model::refresh, modifier = modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
             item(key = "top") { Spacer(Modifier.height(1.dp)) }
-            problem?.let { item { Notice(describe(app, it)) } }
+            problem?.let { item { Unreachable(it) { model.startOver(shelf) } } }
             waiting(waiting, shelf, model, open)
             val loaded = contents
             if (loaded == null) {
@@ -224,6 +225,17 @@ private fun Listing(
                 }
                 rest(loaded, shown, library, open)
             }
+        }
+    }
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun Unreachable(problem: Exception, onStartOver: () -> Unit) {
+    Notice(describe(LocalContext.current.app, problem))
+    if (problem is DocumentsMissingException) {
+        TextButton(onClick = onStartOver, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text(stringResource(R.string.library_emptied))
         }
     }
 }

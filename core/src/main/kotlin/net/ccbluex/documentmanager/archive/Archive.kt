@@ -19,6 +19,8 @@ public interface Archive {
 
     public suspend fun load(known: Contents? = null): Contents
 
+    public suspend fun check(known: Contents) {}
+
     public suspend fun read(document: Document): ByteArray
 
     public suspend fun original(document: Document): Original? = null
@@ -63,6 +65,9 @@ public interface Archive {
 
 /** @agent claude-opus-5-6 */
 public class DocumentGoneException(path: String) : FileNotFoundException(path)
+
+/** @agent claude-opus-5-6 */
+public class DocumentsMissingException(public val count: Int) : IOException("None of $count documents are there")
 
 /** @agent claude-opus-5-6 */
 public class Original(public val name: String, public val bytes: ByteArray)

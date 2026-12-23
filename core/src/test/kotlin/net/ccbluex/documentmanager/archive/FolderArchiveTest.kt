@@ -354,6 +354,68 @@ class FolderArchiveTest {
     }
 
     @Test
+    fun `an empty disk is not an empty library`() = runBlocking {
+        archive.save(listOf("Wohnung"), bill, byteArrayOf(1))
+        archive.save(emptyList(), titled("Strom"), byteArrayOf(1, 2))
+        archive.group(listOf("Wohnung"), "Privat")
+        val known = archive.load()
+        val disks = List(4) { MemoryFiles() }
+        disks[1].createFolder("lost+found")
+        disks[1].write("Thumbs.db", byteArrayOf(1))
+        disks[2].write("Scan.pdf", byteArrayOf(1))
+        archive(disks[3]).save(emptyList(), titled("Gas"), byteArrayOf(1))
+        disks.forEach { disk ->
+            val before = disk.files.keys.toList()
+            assertEquals(2, assertFailsWith<DocumentsMissingException> { archive(disk).load(known) }.count)
+            assertFailsWith<DocumentsMissingException> { archive(disk).check(known) }
+            assertEquals(before, disk.files.keys.toList())
+        }
+        assertEquals(listOf(0, 0, 1, 1), disks.map { archive(it).load().documents.size })
+        val withoutFolder = archive(Subfolder(MemoryFiles(), "Haushalt"))
+        assertFailsWith<DocumentsMissingException> { withoutFolder.load(known) }
+        assertFailsWith<DocumentsMissingException> { withoutFolder.check(known) }
+        assertFailsWith<FileNotFoundException> { withoutFolder.load() }
+        archive.check(known)
+        assertEquals(known, archive.load(known))
+    }
+
+    @Test
+    fun `a disk that is back replaces what was filed without it`() = runBlocking {
+        archive.save(emptyList(), bill, byteArrayOf(1))
+        archive.save(emptyList(), titled("Strom"), byteArrayOf(1, 2))
+        val without = archive(MemoryFiles())
+        without.save(emptyList(), titled("Gas"), byteArrayOf(1))
+        val known = without.load()
+        archive.check(known)
+        assertEquals(2, archive.load(known).documents.size)
+    }
+
+    @Test
+    fun `a library that really changed is not a missing disk`() = runBlocking {
+        val saved = archive.save(emptyList(), bill, byteArrayOf(1))
+        val known = archive.load()
+        theirs.delete(saved)
+        archive.check(known)
+        assertEquals(emptyList(), archive.load(known).documents)
+
+        theirs.restore(theirs.trash().single())
+        files.delete(saved.path)
+        archive.check(known)
+        assertEquals(emptyList(), archive.load(known).documents)
+
+        val loose = MemoryFiles()
+        loose.write("Handbuch.pdf", byteArrayOf(1))
+        val old = archive(loose).load()
+        loose.delete("Handbuch.pdf")
+        loose.write("Rezept.pdf", byteArrayOf(1, 2))
+        archive(loose).check(old)
+        assertEquals(listOf("Rezept.pdf"), archive(loose).load(old).documents.map { it.name })
+        loose.delete("Rezept.pdf")
+        assertFailsWith<DocumentsMissingException> { archive(loose).load(old) }
+        archive(loose).check(Contents())
+    }
+
+    @Test
     fun `damaged details cost one document and are never thrown away`() = runBlocking {
         val saved = archive.save(emptyList(), bill, byteArrayOf(1))
         val other = archive.save(emptyList(), titled("Strom"), byteArrayOf(1, 2))
