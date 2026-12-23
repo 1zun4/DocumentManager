@@ -69,7 +69,7 @@ class SearchModel(app: App, library: String) : SelectionModel(app, library) {
         }
 
     override val documents: List<Document>
-        get() = results.value?.documents.orEmpty()
+        get() = results.value?.run { documents + named }.orEmpty()
 
     init {
         viewModelScope.launch { opening.await()?.takeIf { it.texts != null }?.refresh() }

@@ -103,7 +103,9 @@ fun SearchScreen(library: String, sender: String?, open: (Screen) -> Unit, back:
             model.problem?.let { Notice(it) }
             shelf?.let { StillReading(it, unread) }
             LazyColumn(Modifier.fillMaxSize(), state = list) {
-                results?.let { found(it, model) { document -> open(Screen.Document(library, document.id)) } }
+                results?.let {
+                    found(it, filter.year, model) { document -> open(Screen.Document(library, document.id)) }
+                }
             }
         }
     }
@@ -138,16 +140,17 @@ private fun SearchBar(query: TextFieldState, focus: FocusRequester, back: () -> 
 }
 
 /** @agent claude-opus-5-6 */
-private fun LazyListScope.found(results: Results, model: SearchModel, onOpen: (Document) -> Unit) {
+private fun LazyListScope.found(results: Results, year: Int?, model: SearchModel, onOpen: (Document) -> Unit) {
+    val count = results.documents.size + results.named.size
     if (!results.isNarrowed) return item { Notice(stringResource(R.string.search_empty)) }
-    if (results.documents.isEmpty()) return item { Notice(stringResource(R.string.search_none)) }
+    if (count == 0) return item { Notice(stringResource(R.string.search_none)) }
     item(key = "total") {
         Row(
             Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(total(results), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.figures)
-            if (model.selected.size < results.documents.size) {
+            if (model.selected.size < count) {
                 TextButton(onClick = model::selectAll) { Text(stringResource(R.string.select_all)) }
             }
         }
@@ -159,15 +162,24 @@ private fun LazyListScope.found(results: Results, model: SearchModel, onOpen: (D
                 Header(month.getDisplayName(TextStyle.FULL_STANDALONE, LocalLocale.current.platformLocale))
             }
         }
-        items(documents, key = { it.id }) { document ->
-            DocumentItem(
-                document,
-                showPlace = true,
-                selected = document.id in model.selected,
-                onLongClick = { model.toggle(document) },
-            ) {
-                if (model.selected.isEmpty()) onOpen(document) else model.toggle(document)
-            }
+        listed(documents, model, onOpen)
+    }
+    if (results.named.isNotEmpty()) {
+        item(key = "named") { Header(stringResource(R.string.search_named, "$year")) }
+        listed(results.named, model, onOpen)
+    }
+}
+
+/** @agent claude-opus-5-6 */
+private fun LazyListScope.listed(documents: List<Document>, model: SearchModel, onOpen: (Document) -> Unit) {
+    items(documents, key = { it.id }) { document ->
+        DocumentItem(
+            document,
+            showPlace = true,
+            selected = document.id in model.selected,
+            onLongClick = { model.toggle(document) },
+        ) {
+            if (model.selected.isEmpty()) onOpen(document) else model.toggle(document)
         }
     }
 }
