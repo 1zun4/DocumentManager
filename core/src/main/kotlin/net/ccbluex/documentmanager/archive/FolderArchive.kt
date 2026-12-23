@@ -17,7 +17,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.archive.Filed.Companion.TRASH
-import net.ccbluex.documentmanager.date
 
 /**
  * @agent claude-opus-5-5
@@ -113,7 +112,7 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
         }
         val new = old.copy(details = details, size = size ?: old.size)
         val name = name(old.path)
-        val date = old.details.created ?: dated(name) ?: LocalDate.now()
+        val date = old.details.created ?: Details.date(name) ?: LocalDate.now()
         val wanted = details.fileName(date)
         val isRenamed = name.equals(old.details.fileName(date), true) && !name.equals(wanted, true)
         val stored = if (isRenamed) place(key, new, parent(old.path), wanted) else register.write(key, new)
@@ -413,9 +412,6 @@ public class FolderArchive(public val files: Files, private val clock: () -> Lon
     private fun parent(path: String): String = path.substringBeforeLast('/', "")
 
     private fun project(path: String): List<String> = path.split('/').dropLast(1)
-
-    private fun dated(name: String): LocalDate? =
-        Regex("""^(\d{4}-\d{2}-\d{2}) """).find(name)?.groupValues?.get(1)?.let(::date)
 
     private companion object {
         val kinds = setOf("pdf", "jpg", "jpeg", "png", "webp")

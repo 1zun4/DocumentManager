@@ -411,6 +411,45 @@ class FolderArchiveTest {
     }
 
     @Test
+    fun `takes the date from a file name that has one`() {
+        val today = LocalDate.of(2026, 12, 23)
+        listOf(
+                "2024-06-28 Werkstatt Dombrowe - Inspektion.pdf" to "2024-06-28",
+                "Rechnung_2024_06_28.pdf" to "2024-06-28",
+                "20240628.pdf" to "2024-06-28",
+                "IMG_20240628_142233.jpg" to "2024-06-28",
+                "Scan20240628142233.pdf" to "2024-06-28",
+                "Rechnung 28.06.2024.pdf" to "2024-06-28",
+                "Rechnung-28-06-2024.pdf" to "2024-06-28",
+                "Rechnung vom 28.06.24.pdf" to "2024-06-28",
+                "Brief 28. Juni 2024.pdf" to "2024-06-28",
+                "Letter June 28, 2024.pdf" to "2024-06-28",
+                "Police bis 31.12.2027 vom 28.06.2024.pdf" to "2024-06-28",
+                "Kontoauszug 2024-06.pdf" to "2024-06-01",
+                "Gehalt 06-2024.pdf" to "2024-06-01",
+                "Gehaltsabrechnung_März_2024.pdf" to "2024-03-01",
+                "Police bis 31.12.2027.pdf" to null,
+                "Steuerbescheid 2021.pdf" to null,
+                "Gasabrechnung 2023-2024.pdf" to null,
+                "Rechnung HK-2026-1873.pdf" to null,
+                "Rechnung RE-2023-1104.pdf" to null,
+                "Handbuch 1.2.10.pdf" to null,
+                "Vertrag 12345678.pdf" to null,
+                "2024-13-45.pdf" to null,
+                "Brief.pdf" to null,
+            )
+            .forEach { (name, date) -> assertEquals(date?.let(LocalDate::parse), Details.date(name, today), name) }
+    }
+
+    @Test
+    fun `counts a file nobody edited in the year its name says`() {
+        val copied = Document("a", "2019-03-05 Mietvertrag.pdf", modified = 1_700_000_000_000)
+        assertEquals(LocalDate.of(2019, 3, 5), copied.date)
+        assertEquals(1, Contents(listOf(copied)).search("", Filter(year = 2019)).documents.size)
+        assertEquals(LocalDate.of(2020, 1, 2), copied.copy(details = Details(created = LocalDate.of(2020, 1, 2))).date)
+    }
+
+    @Test
     fun `takes a title from a file name that says something`() {
         assertEquals("Rechnung HK-2026-1873", Details.title("Rechnung_HK-2026-1873.pdf"))
         assertEquals("Gehaltsabrechnung Dezember", Details.title("Gehaltsabrechnung  Dezember.pdf"))
