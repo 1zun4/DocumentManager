@@ -304,7 +304,7 @@ class EinvoiceTest {
     }
 
     @Test
-    fun `asks for no payment on credit notes, direct debits and paid invoices`() {
+    fun `asks for no payment on credit notes, direct debits, cards and paid invoices`() {
         val credit =
             """
             <CreditNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
@@ -325,18 +325,11 @@ class EinvoiceTest {
         assertEquals("Gutschrift GS-2026-3", creditNote?.title)
         assertNull(creditNote?.payment)
 
-        val debit =
-            zugferd
-                .replace("<ram:TypeCode>58</ram:TypeCode>", "<ram:TypeCode>59</ram:TypeCode>")
-                .replace(
-                    Regex(
-                        "<ram:PayeePartyCreditorFinancialAccount>.*?</ram:PayeePartyCreditorFinancialAccount>",
-                        RegexOption.DOT_MATCHES_ALL,
-                    ),
-                    "",
-                )
-        assertEquals("Rechnung RE-2026-0042", Invoice.parse(debit.toByteArray())?.title)
-        assertNull(Invoice.parse(debit.toByteArray())?.payment)
+        listOf("48", "57", "59", "68").forEach { code ->
+            val settled = zugferd.replace("<ram:TypeCode>58</ram:TypeCode>", "<ram:TypeCode>$code</ram:TypeCode>")
+            assertEquals("Rechnung RE-2026-0042", Invoice.parse(settled.toByteArray())?.title)
+            assertNull(Invoice.parse(settled.toByteArray())?.payment)
+        }
 
         val paid =
             zugferd.replace(

@@ -27,9 +27,15 @@ import net.ccbluex.documentmanager.edit.DateField
 
 /** @agent claude-opus-5-5 */
 @Composable
-fun ReminderDialog(current: Reminder?, onSave: (Reminder?) -> Unit, onDismiss: () -> Unit) {
-    var date by rememberSaveable { mutableStateOf(current?.date ?: LocalDate.now().plusMonths(1)) }
-    var note by rememberSaveable { mutableStateOf(current?.note.orEmpty()) }
+fun ReminderDialog(
+    current: Reminder?,
+    suggested: Reminder?,
+    onSave: (Reminder?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val start = current ?: suggested
+    var date by rememberSaveable { mutableStateOf(start?.date ?: LocalDate.now().plusMonths(1)) }
+    var note by rememberSaveable { mutableStateOf(start?.note.orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.reminder_set)) },

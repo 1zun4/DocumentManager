@@ -10,13 +10,17 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDNameTreeNode
 import com.tom_roush.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification
+import com.tom_roush.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationFileAttachment
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
 import java.io.File
 import java.io.IOException
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.time.TimeMark
@@ -27,6 +31,11 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import net.ccbluex.documentmanager.payment.Invoice
+import net.ccbluex.documentmanager.scan.Page
+import net.ccbluex.documentmanager.scan.PlacedLine
+import net.ccbluex.documentmanager.scan.rows
+import net.ccbluex.documentmanager.sorting.Letter
 
 /** @agent claude-opus-5-5 */
 data class OutlineItem(val title: String, val page: Int?, val depth: Int)
@@ -45,16 +54,25 @@ suspend fun Pdf.text(pdf: ByteArray, recognize: Boolean = false, onProgress: (Fl
 }
 
 /** @agent claude-opus-5-6 */
-suspend fun Pdf.text(pdf: File): List<String> =
-    withContext(Dispatchers.IO) { damaged { load(pdf).use { it.pageTexts() } } }
+class Typed(val pages: List<Page>, val invoice: Invoice?)
 
 /** @agent claude-opus-5-6 */
-suspend fun Pdf.recognize(
+suspend fun Pdf.typed(pdf: File): Typed =
+    withContext(Dispatchers.IO) {
+        damaged {
+            load(pdf).use { document ->
+                Typed(document.typedPages(), document.embedded(".xml").values.firstNotNullOfOrNull(Invoice::parse))
+            }
+        }
+    }
+
+/** @agent claude-opus-5-6 */
+suspend fun <T> Pdf.recognize(
     pdf: File,
     pages: List<Int>,
     until: TimeMark,
-    read: suspend (Bitmap) -> String,
-): List<String> =
+    read: suspend (Bitmap) -> T,
+): List<T?> =
     withContext(Dispatchers.IO) {
         renderer(pdf).use { renderer ->
             buildList {
@@ -66,7 +84,7 @@ suspend fun Pdf.recognize(
                         } catch (_: RuntimeException) {
                             null
                         }
-                    add(picture?.let { read(it) }.orEmpty())
+                    add(picture?.let { read(it) })
                     picture?.recycle()
                     if (until.hasPassedNow()) break
                 }
@@ -102,9 +120,11 @@ suspend fun Pdf.outline(pdf: ByteArray): List<OutlineItem> =
     read(pdf) { buildList { documentCatalog.documentOutline?.let { addOutline(this@read, it, 0) } } }
 
 /** @agent claude-opus-5-5 */
-suspend fun Pdf.attachments(pdf: ByteArray): Map<String, ByteArray> =
-    read(pdf) {
-        buildMap {
+suspend fun Pdf.attachments(pdf: ByteArray): Map<String, ByteArray> = read(pdf) { embedded() }
+
+/** @agent claude-opus-5-6 */
+private fun PDDocument.embedded(suffix: String = ""): Map<String, ByteArray> =
+    buildMap<String, PDEmbeddedFile> {
             documentCatalog.names?.embeddedFiles?.let { collect(it) }
             pages.forEach { page ->
                 page.annotations.filterIsInstance<PDAnnotationFileAttachment>().forEach { annotation ->
@@ -112,7 +132,8 @@ suspend fun Pdf.attachments(pdf: ByteArray): Map<String, ByteArray> =
                 }
             }
         }
-    }
+        .filterKeys { it.endsWith(suffix, ignoreCase = true) }
+        .mapValues { it.value.toByteArray() }
 
 /** @agent claude-opus-5-5 */
 suspend fun Pdf.compare(
@@ -150,6 +171,62 @@ internal fun PDDocument.pageTexts(): List<String> {
         stripper.startPage = number
         stripper.endPage = number
         stripper.getText(this)
+    }
+}
+
+/** @agent claude-opus-5-6 */
+private fun PDDocument.typedPages(): List<Page> {
+    val stripper = PlacedText()
+    var length = 0
+    return (1..numberOfPages).map { number ->
+        stripper.startPage = number
+        stripper.endPage = number
+        val text = stripper.getText(this)
+        val layout = if (length < Letter.LONGEST) stripper.layout() else null
+        length += text.length
+        Page(text, layout = layout ?: text)
+    }
+}
+
+/** @agent claude-opus-5-6 */
+private class PlacedText : PDFTextStripper() {
+    private val parts = mutableListOf<Pair<Float, PlacedLine>>()
+
+    override fun startPage(page: PDPage) {
+        parts.clear()
+        super.startPage(page)
+    }
+
+    override fun writeString(text: String, positions: List<TextPosition>) {
+        super.writeString(text, positions)
+        val runs = mutableListOf<MutableList<TextPosition>>()
+        positions.forEach { position ->
+            val last = runs.lastOrNull()?.last()
+            val gap = last?.let { position.xDirAdj - it.xDirAdj - it.widthDirAdj } ?: 0f
+            val goesOn = last != null && gap in -last.fontSizeInPt / 2..last.fontSizeInPt.coerceAtLeast(1f)
+            if (goesOn) runs.last() += position else runs += mutableListOf(position)
+        }
+        runs.forEach { run ->
+            val part = if (runs.size == 1) text else run.joinToString("") { it.unicode.orEmpty() }
+            if (part.isNotBlank()) place(part, run)
+        }
+    }
+
+    private fun place(text: String, positions: List<TextPosition>) {
+        val first = positions.first()
+        val end = positions.last().run { xDirAdj + widthDirAdj }
+        val height = first.fontSizeInPt.coerceAtLeast(1f)
+        val last = parts.lastOrNull()?.takeIf { it.first == first.dir }?.second
+        val gap = last?.let { first.xDirAdj - it.right } ?: 0f
+        val goesOn = last != null && abs(last.leftY - first.yDirAdj) < height * 0.3f && gap in -height / 2..height
+        val left = if (goesOn) last.left else first.xDirAdj
+        val line = if (goesOn) "${parts.removeAt(parts.lastIndex).second.text} $text" else text
+        parts += first.dir to PlacedLine(line, left, first.yDirAdj, end, first.yDirAdj, height)
+    }
+
+    fun layout(): String? {
+        val upright = parts.groupBy({ it.first }, { it.second }).values.maxByOrNull { it.size }.orEmpty()
+        return if (upright.size > 1500) null else rows(upright)
     }
 }
 
@@ -292,13 +369,13 @@ private fun MutableList<OutlineItem>.addOutline(document: PDDocument, node: PDOu
 }
 
 /** @agent claude-opus-5-5 */
-private fun MutableMap<String, ByteArray>.collect(node: PDNameTreeNode<PDComplexFileSpecification>) {
+private fun MutableMap<String, PDEmbeddedFile>.collect(node: PDNameTreeNode<PDComplexFileSpecification>) {
     node.names?.values?.forEach { put(it) }
     node.kids?.forEach { collect(it) }
 }
 
 /** @agent claude-opus-5-5 */
-private fun MutableMap<String, ByteArray>.put(file: PDComplexFileSpecification) {
+private fun MutableMap<String, PDEmbeddedFile>.put(file: PDComplexFileSpecification) {
     val embedded =
         file.embeddedFileUnicode
             ?: file.embeddedFile
@@ -306,5 +383,5 @@ private fun MutableMap<String, ByteArray>.put(file: PDComplexFileSpecification) 
             ?: file.embeddedFileDos
             ?: file.embeddedFileMac
     val name = file.filename
-    if (embedded != null && name != null && name !in this) this[name] = embedded.toByteArray()
+    if (embedded != null && name != null && name !in this) this[name] = embedded
 }

@@ -91,7 +91,7 @@ internal data class Form(
                 type = document.details.type.orEmpty(),
                 correspondent = document.details.correspondent.orEmpty(),
                 created = document.details.created,
-                transfer = document.details.payment?.let(Transfer::of),
+                transfer = (document.proposed ?: document.details.payment)?.let(Transfer::of),
             )
     }
 }

@@ -186,7 +186,7 @@ class App : Application() {
         val known = settings.data.first().libraries.map { it.id }.toSet()
         withContext(Dispatchers.IO) {
             val lists = File(filesDir, "libraries").listFiles().orEmpty()
-            lists.filter { it.name.substringBefore('.') !in known }.forEach { it.delete() }
+            lists.filter { it.name.substringBefore('.') !in known }.forEach { it.deleteRecursively() }
         }
         copies.keepOnly(known)
     }

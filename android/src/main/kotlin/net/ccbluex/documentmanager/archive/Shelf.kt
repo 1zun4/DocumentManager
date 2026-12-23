@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
@@ -61,6 +62,7 @@ class Shelf(
     private val isKept = MutableStateFlow(library.isKept)
     private val sorting = Mutex()
     private val fetching = Mutex()
+    private val day = MutableStateFlow(LocalDate.now())
     private val loading = Mutex()
     private val busy = MutableStateFlow(false)
     private val quiet = MutableStateFlow(false)
@@ -84,7 +86,7 @@ class Shelf(
     var archive: Archive = archive
         private set
 
-    val contents: StateFlow<Contents?> = state.asStateFlow()
+    val filed: StateFlow<Contents?> = state.asStateFlow()
 
     val isLoading: StateFlow<Boolean> = busy.asStateFlow()
 
@@ -115,6 +117,17 @@ class Shelf(
     val texts: Texts? =
         if (archive is FolderArchive) Texts(File(context.filesDir, "libraries/${library.id}.texts")) else null
 
+    val readings: Readings? = texts?.let { texts ->
+        val build = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        Readings(File(context.filesDir, "libraries/${library.id}.readings.json"), texts, build)
+    }
+
+    private val notes: StateFlow<Notes> = readings?.notes ?: MutableStateFlow(Notes.NONE)
+
+    val contents: StateFlow<Contents?> =
+        combine(state, notes, day) { contents, notes, day -> contents?.let { notes.over(it, day) } }
+            .stateIn(scope, SharingStarted.Eagerly, state.value?.let { notes.value.over(it, day.value) })
+
     val name: String
         get() = library.name
 
@@ -122,8 +135,16 @@ class Shelf(
         scope.launch { sort() }
     }
 
-    fun document(id: String, contents: Contents? = state.value): Document? =
-        contents?.document(id) ?: contents?.document(latest(id))
+    fun document(id: String, contents: Contents? = null): Document? =
+        if (contents == null) filed(id)?.let(::shown) else contents.document(id) ?: contents.document(latest(id))
+
+    private fun filed(id: String): Document? = state.value?.run { document(id) ?: document(latest(id)) }
+
+    private fun shown(document: Document): Document =
+        notes.value.over(Contents(listOf(document)), day.value).documents.single()
+
+    private fun Document.unread(): Document =
+        if (isRead) copy(details = filed(id)?.details ?: Details()).plain() else plain()
 
     suspend fun find(id: String): Document? {
         document(id)?.let {
@@ -143,7 +164,7 @@ class Shelf(
         }
 
     suspend fun check(id: String) {
-        val known = document(id) ?: return
+        val known = filed(id) ?: return
         try {
             edit(known) { document ->
                 val current = archive.current(document).copy(revision = document.revision)
@@ -204,6 +225,7 @@ class Shelf(
 
     private suspend fun load(known: () -> Contents?) {
         if (isClosed) return
+        day.value = LocalDate.now()
         busy.value = true
         var used = archive
         try {
@@ -361,15 +383,20 @@ class Shelf(
         }
     }
 
-    suspend fun update(document: Document, change: (Details) -> Details): Document =
-        edit(document) { latest ->
-            archive.update(latest, change = change).also { updated -> replace(latest, updated) }
+    suspend fun update(document: Document, change: (Details) -> Details): Document {
+        val shown = document(document.id) ?: document
+        return edit(document) { latest ->
+            archive
+                .update(latest) { stored -> shown.edited(stored, LocalDate.now(), change) }
+                .also { updated -> replace(latest, updated) }
         }
+    }
 
     suspend fun replace(document: Document, pdf: File, key: String): Document =
         edit(document) { latest ->
             val updated = archive.replace(latest, pdf, key)
             remember(updated, pdf)
+            readings?.follow(latest, updated)
             replace(latest, updated)
             updated
         }
@@ -378,6 +405,7 @@ class Shelf(
         edit(document) { latest ->
             val reverted = archive.revert(latest, pdf, key)
             remember(reverted, pdf)
+            readings?.follow(latest, reverted)
             replace(latest, reverted)
             reverted
         }
@@ -399,9 +427,8 @@ class Shelf(
     }
 
     suspend fun putNext(version: Document): Document {
-        val current = document(version.earlierOf.orEmpty())
-        val title =
-            version.title.takeIf { it != current?.title } ?: app.getString(R.string.trash_earlier_title, version.title)
+        val current = version.earlierOf?.let(::filed)?.takeIf { it.title == version.title }?.let(::shown)
+        val title = if (current == null) version.title else app.getString(R.string.trash_earlier_title, current.title)
         val details = version.details.copy(title = title, payment = null, reminder = null)
         return update(restore(version.copy(details = details))) { details.copy(added = it.added) }
     }
@@ -423,7 +450,7 @@ class Shelf(
 
     suspend fun trash(): List<Document> {
         check()
-        return archive.trash()
+        return archive.trash().map(::shown)
     }
 
     fun follow(id: String, next: String) = followers.update { it - next + (id to next) }
@@ -497,7 +524,7 @@ class Shelf(
         locks
             .computeIfAbsent(latest(document.id)) { Mutex() }
             .withLock {
-                edit { block(document.copy(id = latest(document.id))) }
+                edit { block(document.unread().copy(id = latest(document.id))) }
             }
 
     private fun latest(id: String): String {

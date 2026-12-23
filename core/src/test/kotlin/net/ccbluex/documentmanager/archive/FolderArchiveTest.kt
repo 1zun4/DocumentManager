@@ -622,6 +622,8 @@ class FolderArchiveTest {
     fun `takes a title from a file name that says something`() {
         assertEquals("Rechnung HK-2026-1873", Details.title("Rechnung_HK-2026-1873.pdf"))
         assertEquals("Gehaltsabrechnung Dezember", Details.title("Gehaltsabrechnung  Dezember.pdf"))
+        assertEquals("März 2024", Details.title("März 2024.pdf"))
+        assertEquals("Adobe Rechnung", Details.title("Adobe Rechnung.pdf"))
         val meaningless =
             listOf(
                 "Scan_20261222_0014.pdf",
@@ -630,6 +632,12 @@ class FolderArchiveTest {
                 "0f8a6d9c-1e2b-4c3d.pdf",
                 "Unbenannt.pdf",
                 "17.pdf",
+                "scan0001.pdf",
+                "SKM_C25824030510450.pdf",
+                "IMG-20240305-WA0003.jpg",
+                "Adobe Scan 05.03.2024.pdf",
+                "Scan 5. März 2024.pdf",
+                "Unbenanntes Dokument (2).pdf",
                 "1".repeat(200) + ".pdf",
             )
         assertEquals(meaningless.map { "" }, meaningless.map(Details::title))

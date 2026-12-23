@@ -6,6 +6,8 @@ import java.math.RoundingMode
 import java.time.LocalDate
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
+import kotlinx.serialization.Serializable
+import net.ccbluex.documentmanager.DateSerializer
 import net.ccbluex.documentmanager.date
 import org.w3c.dom.Document
 import org.w3c.dom.Element
@@ -16,15 +18,16 @@ import org.xml.sax.helpers.DefaultHandler
 private const val CII = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
 private const val UBL_INVOICE = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
 private const val UBL_CREDIT_NOTE = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
-private val DEBITS = setOf("49", "59")
+private val SETTLED = setOf("10", "48", "49", "54", "55", "57", "59", "68", "97")
 private val CREDITS = setOf("261", "381", "389", "396")
 private val GERMAN = setOf("DE", "AT", "CH", "LI")
 
 /** @agent claude-opus-5-5 */
+@Serializable
 public data class Invoice(
     val seller: String?,
     val number: String?,
-    val created: LocalDate?,
+    @Serializable(with = DateSerializer::class) val created: LocalDate?,
     val title: String,
     val payment: Payment?,
 ) {
@@ -41,7 +44,10 @@ public data class Invoice(
     }
 }
 
-/** @agent claude-opus-5-5 */
+/**
+ * @agent claude-opus-5-5
+ * @agent claude-opus-5-6
+ */
 private interface Syntax {
     val number: String?
     val type: String?
@@ -56,10 +62,8 @@ private interface Syntax {
     val reference: String?
 
     fun invoice(): Invoice {
-        val transfer = means.firstOrNull { it.code !in DEBITS && it.iban != null }
-        val owed = amount?.takeIf { amount ->
-            amount.cents > 0 && type !in CREDITS && (transfer != null || means.none { it.code in DEBITS })
-        }
+        val transfer = means.firstOrNull { it.iban != null }
+        val owed = amount?.takeIf { it.cents > 0 && type !in CREDITS && means.none { it.code in SETTLED } }
         return Invoice(
             seller = seller,
             number = number,

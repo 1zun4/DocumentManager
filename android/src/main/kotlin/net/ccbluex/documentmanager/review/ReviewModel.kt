@@ -489,7 +489,7 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
         }
         stage = Stage.SORTING
         val settings = app.current.value ?: Settings()
-        val catalog = shelf?.contents?.value?.catalog ?: Catalog()
+        val catalog = shelf?.filed?.value?.catalog ?: Catalog()
         val earlier = items.lastOrNull()?.pages.orEmpty()
         val batch = earlier + (offset until count)
         val proposal = app.sorting(settings).sort(batch.map(recognized::get), catalog, LocalDate.now(), earlier.size)
@@ -520,7 +520,7 @@ class ReviewModel(private val app: App, private val id: String, kept: Review) : 
     }
 
     private suspend fun filled(draft: Draft, shelf: Shelf? = this.shelf): Draft {
-        val library = shelf?.contents?.value?.documents.orEmpty()
+        val library = shelf?.filed?.value?.documents.orEmpty()
         val filled =
             withContext(Dispatchers.Default) {
                 Letter(draft.pages.joinToString("\n") { recognized[it].layout }, LocalDate.now()).fill(draft, library)

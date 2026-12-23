@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.fill
 import net.ccbluex.documentmanager.hasRoom
+import net.ccbluex.documentmanager.payment.Payment
 import net.ccbluex.documentmanager.payment.PaymentCode
 import net.ccbluex.documentmanager.pdf.Recognition
 import net.ccbluex.documentmanager.pdf.RecognitionUnavailableException
@@ -141,12 +142,22 @@ class Recognizer : Closeable {
         return Reading(page, words?.let { Recognition(image.width, lines) })
     }
 
-    suspend fun read(picture: Bitmap): String =
-        try {
-            text.process(InputImage.fromBitmap(picture, 0)).await().text
-        } catch (e: MlKitException) {
-            throw RecognitionUnavailableException(e)
-        }
+    suspend fun read(picture: Bitmap): Page {
+        val words =
+            try {
+                text.process(InputImage.fromBitmap(picture, 0)).await()
+            } catch (e: MlKitException) {
+                throw RecognitionUnavailableException(e)
+            }
+        val code = if ("IBAN" in words.text) code(picture) else null
+        return Page(words.text, code, layout = rows(words.lines.mapNotNull(::placed)))
+    }
+
+    suspend fun code(picture: Bitmap): Payment? = attempt {
+        codes.process(InputImage.fromBitmap(picture, 0)).await()
+    }
+        .orEmpty()
+        .firstNotNullOfOrNull { code -> code.rawValue?.let(PaymentCode::parse) }
 
     private fun placed(line: TextLine): PlacedLine? {
         val first = line.words.firstOrNull() ?: return null

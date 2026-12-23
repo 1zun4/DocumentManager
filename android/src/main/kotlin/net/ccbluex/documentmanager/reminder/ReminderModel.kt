@@ -11,8 +11,8 @@ import net.ccbluex.documentmanager.library.Message
 /** @agent claude-opus-5-6 */
 class ReminderModel(app: App, private val library: String) : LibraryModel(app, library) {
     fun finish(document: Document) = attempt { shelf ->
-        val reminder = document.details.reminder ?: return@attempt
-        shelf.update(document) { it.copy(reminder = null) }
+        val reminder = document.details.reminder
+        shelf.update(document) { it.copy(reminder = document.noReminder) }
         dismiss(app, library, document.id, About.REMINDER)
         say(
             Message(app.getString(R.string.reminder_finished, document.title), R.string.undo) {
@@ -21,7 +21,7 @@ class ReminderModel(app: App, private val library: String) : LibraryModel(app, l
         )
     }
 
-    private fun remind(document: Document, reminder: Reminder) = attempt { shelf ->
+    private fun remind(document: Document, reminder: Reminder?) = attempt { shelf ->
         shelf.update(document) { it.copy(reminder = reminder) }
     }
 }

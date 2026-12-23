@@ -3,6 +3,7 @@ package net.ccbluex.documentmanager.sorting
 import java.time.LocalDate
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -27,6 +28,24 @@ class HouseholdTest {
                 val right = all.count { it.verdict == Verdict.RIGHT }
                 assertTrue(wrong.size * 19 <= right, "$field: ${wrong.map { "${it.expected} / ${it.found}" }}")
             }
+    }
+
+    @Test
+    fun papersNobodyDescribedAreReadAsWell() {
+        val findings =
+            listOf("library.jsonl", "business.jsonl", "shoebox.jsonl")
+                .flatMap { Shoebox(lines(it), today, isNamed = { index -> index % 2 == 0 }).looks.last() }
+                .groupBy { it.field }
+        val fields = listOf("date", "sender", "type", "title, plausible", "iban", "amount", "due", "to pay on arrival")
+        fields.forEach { field ->
+            val (wrong, others) = findings.getValue(field).partition { it.verdict == Verdict.WRONG }
+            val right = others.count { it.verdict == Verdict.RIGHT }
+            assertTrue(wrong.size * 19 <= right, "$field: ${wrong.map { "${it.expected} / ${it.found}" }}")
+        }
+        val bills = findings.getValue("to pay on arrival")
+        assertEquals(emptyList(), bills.filter { it.verdict == Verdict.WRONG }.map { "${it.expected} / ${it.found}" })
+        assertTrue(bills.count { it.verdict == Verdict.RIGHT } > 45)
+        assertTrue(findings.getValue("sender").count { it.verdict == Verdict.RIGHT } > 160)
     }
 
     @Test

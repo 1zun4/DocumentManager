@@ -11,26 +11,19 @@ internal class Precedents(
     private val documents: List<Document>,
     private val letter: Letter,
     private val date: LocalDate?,
-    private val folders: Set<List<String>>,
+    private val known: Knowledge,
 ) {
     private val subject = plainWords(letter.subject.orEmpty()).toSet()
 
     private val kinds = Subject.kind.findAll(plain(letter.subject.orEmpty())).map { it.value }.toList()
 
     private val twins: List<Document> by lazy {
-        val near = documents.map { it to likeness(it) }.filter { it.second >= 0.6 }
+        val near = documents.map { it to known.senders.index.likeness(it, letter) }.filter { it.second >= 0.6 }
         val best = near.maxOfOrNull { it.second } ?: 0.0
         near.filter { it.second >= best - 0.15 }.map { it.first }
     }
 
     private val namesakes: List<Document> by lazy { documents.filter(::isNamed) }
-
-    private fun likeness(document: Document): Double {
-        val words = vocabulary(document.details.text ?: return 0.0)
-        val shared = words.count { it in letter.vocabulary }
-        val all = words.size + letter.vocabulary.size - shared
-        return if (words.size < 20) 0.0 else shared.toDouble() / all
-    }
 
     private fun isNamed(document: Document): Boolean {
         val words = stem(document.title)
@@ -74,7 +67,7 @@ internal class Precedents(
 
     private fun dated(path: List<String>): List<String> {
         val full = path.map { if (it == YEAR) "${date?.year}" else it }
-        return if (YEAR !in path || full in folders) full else full.take(path.indexOf(YEAR))
+        return if (YEAR !in path || full in known.folders) full else full.take(path.indexOf(YEAR))
     }
 
     private fun numbered(): List<String>? {
@@ -101,12 +94,13 @@ internal class Precedents(
         return best.key.takeIf { best.value * 4 >= documents.size * 3 }
     }
 
-    fun type(known: Set<String>): String? =
-        shared(twins) { it.details.type }
-            ?: shared(namesakes) { it.details.type }
-            ?: known.filter(::isSubject).maxByOrNull { it.length }
-            ?: (if (letter.isReceipt) known.firstOrNull { receipt.matches(plain(it)) } else null)
-            ?: usual()
+    val type: String?
+        get() =
+            shared(twins) { it.details.type }
+                ?: shared(namesakes) { it.details.type }
+                ?: known.types.filter(::isSubject).maxByOrNull { it.length }
+                ?: (if (letter.isReceipt) known.types.firstOrNull { receipt.matches(plain(it)) } else null)
+                ?: usual()
 
     private fun isSubject(type: String): Boolean {
         val name = plain(type)

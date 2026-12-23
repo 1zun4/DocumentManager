@@ -120,7 +120,7 @@ public class Handover(
         val status =
             when {
                 document.isUnpaid -> labels.unpaid
-                details.isPaid -> labels.paid
+                details.isKnownPaid -> labels.paid
                 else -> null
             }
         return listOf(

@@ -78,6 +78,7 @@ fun PaymentPanel(
     bankApp: String,
     onPaid: (LocalDate?) -> Unit,
     onBankApp: (String) -> Unit,
+    onNoBill: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -114,6 +115,7 @@ fun PaymentPanel(
                     onPay = { if (bankApp.isBlank()) choosing = true else open(bankApp) },
                     onCode = { showCode = true },
                     onPaid = onPaid,
+                    onNoBill = onNoBill,
                 )
             }
         }
@@ -190,6 +192,7 @@ private fun Actions(
     onPay: () -> Unit,
     onCode: () -> Unit,
     onPaid: (LocalDate?) -> Unit,
+    onNoBill: (() -> Unit)?,
 ) {
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -198,6 +201,7 @@ private fun Actions(
         if (canPay) Button(onClick = onPay) { Text(stringResource(R.string.payment_open_bank)) }
         if (hasCode) OutlinedButton(onClick = onCode) { Text(stringResource(R.string.payment_girocode)) }
         PaidActions(isPaid, paidOn, onPaid)
+        onNoBill?.let { TextButton(onClick = it) { Text(stringResource(R.string.payment_no_bill)) } }
     }
 }
 

@@ -39,7 +39,7 @@ class LetterTest {
         assertEquals(listOf("Wasser"), draft.project)
         assertEquals(Amount(111101), draft.payment?.amount)
         assertEquals(LocalDate.of(2026, 12, 17), draft.payment?.due)
-        assertEquals(LocalDate.of(2026, 12, 27), draft.deadline?.reminder)
+        assertEquals(LocalDate.of(2026, 12, 27), draft.deadline?.reminder(LocalDate.of(2026, 12, 6)))
     }
 
     @Test

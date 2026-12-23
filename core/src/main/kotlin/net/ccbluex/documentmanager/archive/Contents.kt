@@ -4,8 +4,12 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import net.ccbluex.documentmanager.payment.Payment
 import net.ccbluex.documentmanager.scan.distance
 import net.ccbluex.documentmanager.sorting.Catalog
+import net.ccbluex.documentmanager.sorting.Deadline
+import net.ccbluex.documentmanager.sorting.Reading
 import net.ccbluex.documentmanager.sorting.SAME_PAGE
 import net.ccbluex.documentmanager.sorting.marks
 import net.ccbluex.documentmanager.sorting.overlap
@@ -27,6 +31,9 @@ public data class Document(
     val revision: String? = null,
     val checksum: String? = null,
     val earlierOf: String? = null,
+    @Transient val reading: Reading? = null,
+    @Transient val isRead: Boolean = false,
+    @Transient val isDoubtful: Boolean = false,
 ) {
     public val stamp: String
         get() = checksum ?: "$size-$modified"
@@ -40,7 +47,9 @@ public data class Document(
     public val isPdf: Boolean
         get() = name.endsWith(".pdf", ignoreCase = true)
 
-    private val written: LocalDate? by lazy { Details.date(name) }
+    private val written: LocalDate? by lazy {
+        Details.date(name) ?: if (isRead) Details.date("${details.title}.pdf") else null
+    }
 
     public val date: LocalDate
         get() = details.created ?: written ?: day(modified)
@@ -49,7 +58,7 @@ public data class Document(
         get() = details.paidOn ?: date
 
     public val isPaid: Boolean?
-        get() = details.payment?.let { details.isPaid || it.isReceipt }
+        get() = details.payment?.takeUnless { details.isAssumed }?.let { details.isPaid || it.isReceipt }
 
     public val isUnpaid: Boolean
         get() = isPaid == false
@@ -59,6 +68,59 @@ public data class Document(
 
     internal fun isLongOverdue(today: LocalDate): Boolean =
         details.payment?.due?.let { it < today.minusDays(60) } == true
+
+    internal fun read(reading: Reading, today: LocalDate, isAsked: Boolean, isRepeated: Boolean): Document {
+        val isOpen = isAsked && !isRepeated && reading.isOpen(today)
+        return copy(
+            details = details.filledFrom(reading, isAssumed = reading.payment != null && !isOpen),
+            reading = reading,
+            isRead = true,
+            isDoubtful = !isAsked && !isRepeated && reading.isDue(today, days = 60),
+        )
+    }
+
+    internal fun learned(reading: Reading?, text: String?): Document {
+        if (!details.isBare) return copy(details = details.copy(text = text))
+        val isNamed = Details.title(name).isNotEmpty()
+        return copy(
+            name = if (isNamed) name else "",
+            details =
+                Details(
+                    created = reading?.created,
+                    correspondent = reading?.letterhead,
+                    text = text,
+                ),
+            isRead = true,
+        )
+    }
+
+    public val proposed: Payment?
+        get() = reading?.proposed?.takeIf { isRead }
+
+    public fun plain(): Document = copy(reading = null, isRead = false, isDoubtful = false)
+
+    public val noReminder: Reminder?
+        get() = if (reading?.deadlines.isNullOrEmpty()) null else Reminder(null)
+
+    public fun stated(today: LocalDate): Payment? {
+        val payment = details.payment ?: return null
+        val isPast = details.isAssumed && payment.due != null && payment.due < today
+        return if (isPast) payment.copy(due = null) else payment
+    }
+
+    public fun deadline(today: LocalDate): Deadline? =
+        reading?.deadlines?.firstOrNull { it.last >= today }?.takeIf { details.reminder == null }
+
+    public fun edited(stored: Details, today: LocalDate, change: (Details) -> Details): Details {
+        if (reading == null || !isRead || !stored.isBare) return change(stored)
+        val isAssumed = reading.payment != null && !reading.isOpen(today)
+        val edited = change(stored.filledFrom(reading, isAssumed))
+        val isTitled = edited.isBare || edited.title.isNotBlank()
+        val titled = edited.takeIf { isTitled } ?: edited.copy(title = name.substringBeforeLast('.'))
+        val isNew = reading.payment == null && titled.payment != null && !titled.isPaid
+        val isOld = isNew && !reading.copy(payment = titled.payment, created = titled.created).isOpen(today)
+        return if (isOld) titled.copy(isPaid = true, isAssumed = true) else titled
+    }
 
     internal val words: String by lazy {
         listOfNotNull(
@@ -142,6 +204,17 @@ public data class Contents(
         val kept = old.takeLast(maxOf(2, 8 - current.size))
         return kept + current.take(8 - kept.size)
     }
+
+    public val doubtful: List<Document> by lazy {
+        documents.filter { it.isDoubtful }.sortedWith(compareBy(nullsLast()) { it.details.payment?.due })
+    }
+
+    public fun deadlines(today: LocalDate): List<Document> =
+        documents
+            .mapNotNull { document -> document.deadline(today)?.takeIf { it.isPrinted }?.let { document to it.last } }
+            .filter { (_, last) -> last <= today.plusDays(14) }
+            .sortedBy { it.second }
+            .map { it.first }
 
     public val currencies: List<String> by lazy {
         documents

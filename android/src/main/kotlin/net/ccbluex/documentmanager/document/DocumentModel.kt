@@ -215,12 +215,43 @@ class DocumentModel(app: App, library: String, private val key: String) : Librar
     }
 
     fun markPaid(day: LocalDate?) = attempt { shelf ->
-        Settlement.of(shelf, current(), day).enqueue(app, shelf.library.location)
+        val document = current()
+        val due = document.details.payment?.due ?: document.date
+        val isOld = document.details.isAssumed && due < LocalDate.now().minusDays(14)
+        val settlement =
+            if (day != null && isOld) {
+                Settlement.answer(shelf, document, isPaid = true)
+            } else {
+                Settlement.of(shelf, document, day)
+            }
+        settlement.enqueue(app, shelf.library.location)
     }
 
     fun link(contact: Contact?) = change { it.copy(contact = contact) }
 
-    fun remind(reminder: Reminder?) = change { it.copy(reminder = reminder) }
+    fun remind(reminder: Reminder?) = change { it.copy(reminder = reminder ?: current().noReminder) }
+
+    fun dropPayment() = attempt { shelf ->
+        val document = current()
+        val before = document.details
+        shelf.update(document) { it.copy(payment = null, isPaid = false, isAssumed = false) }
+        message =
+            Message(app.getString(R.string.payment_no_bill_done), R.string.undo) {
+                attempt {
+                    it.update(document) { stored ->
+                        if (document.isRead) {
+                            stored.bare()
+                        } else {
+                            stored.copy(
+                                payment = before.payment,
+                                isPaid = before.isPaid,
+                                isAssumed = before.isAssumed,
+                            )
+                        }
+                    }
+                }
+            }
+    }
 
     private fun change(transform: (Details) -> Details) = attempt { it.update(current(), change = transform) }
 

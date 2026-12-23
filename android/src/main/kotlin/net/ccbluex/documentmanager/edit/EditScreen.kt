@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.time.LocalDate
 import net.ccbluex.documentmanager.R
 import net.ccbluex.documentmanager.app
 import net.ccbluex.documentmanager.library.Messages
@@ -80,7 +81,8 @@ fun EditScreen(library: String, id: String, back: () -> Unit) {
                 actions = {
                     Button(
                         onClick = {
-                            if (form.transfer?.due != null) notifications()
+                            val isOpen = form.transfer?.due?.let { it >= LocalDate.now() } == true
+                            if (isOpen && !document.details.isPaid) notifications()
                             model.save(form)
                         },
                         enabled = !model.isSaving && form.transfer?.isValid != false,

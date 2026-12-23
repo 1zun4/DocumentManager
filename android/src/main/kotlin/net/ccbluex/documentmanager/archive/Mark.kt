@@ -1,6 +1,7 @@
 package net.ccbluex.documentmanager.archive
 
 import android.content.Context
+import androidx.work.Operation
 import androidx.work.WorkManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -19,7 +20,7 @@ interface Mark {
     val label: Int
     val work: String
 
-    fun enqueue(context: Context, location: Location)
+    fun enqueue(context: Context, location: Location): Operation
 
     companion object {
         fun waiting(context: Context): Flow<List<Mark>> =

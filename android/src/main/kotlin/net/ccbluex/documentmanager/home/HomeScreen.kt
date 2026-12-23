@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.work.Constraints
 import java.io.IOException
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -210,6 +212,9 @@ private fun Listing(
     val refreshing by model.isRefreshing.collectAsStateWithLifecycle()
     val problem by model.problem.collectAsStateWithLifecycle()
     val today = LocalToday.current
+    val unread by model.unread.collectAsStateWithLifecycle()
+    val isAsked = shelf.readings?.notes?.collectAsStateWithLifecycle()?.value?.isAsked != false
+    val missing by remember(shelf) { app.backlog.waitsFor(shelf) }.collectAsStateWithLifecycle(null)
     val library = shelf.library.id
     AskForNotifications(contents?.let { it.unpaid + it.reminders }.orEmpty().isNotEmpty() && !LocalIsClosed.current)
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = model::refresh, modifier = modifier.fillMaxSize()) {
@@ -227,8 +232,15 @@ private fun Listing(
                     val arrivals = scans.map { Arrival(document = it) }
                     open(Screen.Review(app.reviews.start(Review(library, arrivals = arrivals))))
                 }
+                firstReading(loaded, unread, missing) { open(Screen.Unpaid(library)) }
                 val shown =
-                    overview(loaded, today, onUnpaid = { open(Screen.Unpaid(library)) }, onFinish = reminders::finish) {
+                    overview(
+                        contents = loaded,
+                        today = today,
+                        hasTotal = isAsked || unread == 0 && loaded.doubtful.isEmpty(),
+                        onUnpaid = { open(Screen.Unpaid(library)) },
+                        onFinish = reminders::finish,
+                    ) {
                         open(Screen.Document(library, it.id))
                     }
                 projects(loaded, shelf.library.inbox) { open(Screen.Project(library, it.path)) }
@@ -300,6 +312,22 @@ private fun LazyListScope.inbox(
 }
 
 /** @agent claude-opus-5-6 */
+private fun LazyListScope.firstReading(contents: Contents, unread: Int, missing: Constraints?, onCheck: () -> Unit) {
+    val isReading = unread > 0 && missing == null
+    if (unread > 0) item(key = "reading") { Reading(unread, contents.documents.size, missing) }
+    val count = contents.doubtful.size
+    if (count == 0) return
+    item(key = "doubtful") {
+        ActionCard(
+            icon = Icons.Outlined.Payments,
+            title = pluralStringResource(R.plurals.home_doubtful, count, count),
+            action = stringResource(R.string.home_doubtful_check).takeUnless { isReading },
+            onAction = onCheck,
+        )
+    }
+}
+
+/** @agent claude-opus-5-6 */
 @Composable
 fun ActionCard(icon: ImageVector, title: String, text: String? = null, action: String?, onAction: () -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -320,6 +348,7 @@ fun ActionCard(icon: ImageVector, title: String, text: String? = null, action: S
 private fun LazyListScope.overview(
     contents: Contents,
     today: LocalDate,
+    hasTotal: Boolean,
     onUnpaid: () -> Unit,
     onFinish: (Document) -> Unit,
     onOpen: (Document) -> Unit,
@@ -327,7 +356,7 @@ private fun LazyListScope.overview(
     val unpaid = contents.urgent(today)
     val all = contents.unpaid.size
     if (all > 0) {
-        item(key = "to-pay") { ToPay(contents.due(today)) }
+        item(key = "to-pay") { ToPay(contents.due(today), hasTotal) }
         items(unpaid, key = { "unpaid-${it.id}" }) { document ->
             DocumentItem(document, onClick = { onOpen(document) })
         }
@@ -341,40 +370,63 @@ private fun LazyListScope.overview(
     }
     val reminders =
         contents.reminders.filter { (it.details.reminder?.date ?: today) <= today.plusDays(30) && it !in unpaid }
-    if (reminders.isNotEmpty()) {
+    val deadlines = contents.deadlines(today).filterNot { it in unpaid }
+    if (reminders.isNotEmpty() || deadlines.isNotEmpty()) {
         item(key = "reminders") { Header(stringResource(R.string.home_reminders)) }
-        items(reminders, key = { "reminder-${it.id}" }) { document ->
-            val reminder = document.details.reminder
-            ListItem(
-                onClick = { onOpen(document) },
-                leadingContent = { Tile(Icons.Outlined.Description) },
-                supportingContent = {
-                    Row {
-                        if (document.id in LocalElsewhere.current.documents) Mark(R.string.elsewhere)
-                        Text(
-                            listOfNotNull(reminder?.note?.ifBlank { null }, reminder?.date?.let { reminded(it) })
-                                .joinToString(" · ")
-                        )
-                    }
-                },
-                trailingContent = {
-                    IconButton(onClick = { onFinish(document) }) {
-                        Icon(Icons.Outlined.Check, stringResource(R.string.reminder_finish))
-                    }
-                },
-            ) {
-                Text(document.title)
-            }
+    }
+    if (deadlines.isNotEmpty()) {
+        items(deadlines, key = { "deadline-${it.id}" }) { document ->
+            val deadline = document.deadline(today)
+            val day = deadline?.let { stringResource(R.string.deadline_day, it.last.formatted()) }
+            Upcoming(document, deadline?.sentence.orEmpty(), onFinish, onOpen, day)
         }
     }
-    val recent = contents.recent.filterNot { it in unpaid || it in reminders }
+    if (reminders.isNotEmpty()) {
+        items(reminders, key = { "reminder-${it.id}" }) { document ->
+            val reminder = document.details.reminder
+            val note = listOfNotNull(reminder?.note?.ifBlank { null }, reminder?.date?.let { reminded(it) })
+            Upcoming(document, note.joinToString(" · "), onFinish, onOpen)
+        }
+    }
+    val recent = contents.recent.filterNot { it in unpaid || it in deadlines || it in reminders }
     if (recent.isNotEmpty()) {
         item(key = "recent") { Header(stringResource(R.string.home_recent)) }
         items(recent, key = { "recent-${it.id}" }) { document ->
             DocumentItem(document, onClick = { onOpen(document) })
         }
     }
-    return (unpaid + reminders + recent).toSet()
+    return (unpaid + deadlines + reminders + recent).toSet()
+}
+
+/** @agent claude-opus-5-6 */
+@Composable
+private fun Upcoming(
+    document: Document,
+    note: String,
+    onFinish: (Document) -> Unit,
+    onOpen: (Document) -> Unit,
+    day: String? = null,
+) {
+    ListItem(
+        onClick = { onOpen(document) },
+        leadingContent = { Tile(Icons.Outlined.Description) },
+        supportingContent = {
+            Row {
+                if (document.id in LocalElsewhere.current.documents) Mark(R.string.elsewhere)
+                Column {
+                    day?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
+                    Text(note, maxLines = if (day == null) 3 else 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+        trailingContent = {
+            IconButton(onClick = { onFinish(document) }) {
+                Icon(Icons.Outlined.Check, stringResource(R.string.reminder_finish))
+            }
+        },
+    ) {
+        Text(document.title)
+    }
 }
 
 /** @agent claude-opus-5-5 */
@@ -397,8 +449,8 @@ private fun LazyListScope.projects(contents: Contents, inbox: String, onOpen: (P
 
 /** @agent claude-opus-5-6 */
 @Composable
-fun ToPay(documents: List<Document>) {
-    val total = documents.mapNotNull { it.details.payment?.amount }.total()
+fun ToPay(documents: List<Document>, hasTotal: Boolean = true) {
+    val total = if (hasTotal) documents.mapNotNull { it.details.payment?.amount }.total() else ""
     Header(
         if (total.isEmpty()) stringResource(R.string.home_to_pay_plain) else stringResource(R.string.home_to_pay, total)
     )
@@ -507,7 +559,7 @@ fun DocumentItem(
             }
         },
         leadingContent = { Tile(if (document.isPdf) Icons.Outlined.Description else Icons.Outlined.Image) },
-        trailingContent = details.payment?.let { payment -> { Due(payment, details.isPaid, details.paidOn) } },
+        trailingContent = document.stated(LocalToday.current)?.let { { Due(it, details.isKnownPaid, details.paidOn) } },
     ) {
         Text(document.title)
     }

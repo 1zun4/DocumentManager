@@ -83,6 +83,8 @@
     <string name="payment_girocode_share">Als Bild teilen</string>
     <string name="payment_mark_paid">Als bezahlt markieren</string>
     <string name="payment_mark_unpaid">Als unbezahlt markieren</string>
+    <string name="payment_no_bill">Keine Rechnung</string>
+    <string name="payment_no_bill_done">Zählt nicht mehr als Rechnung</string>
     <string name="payment_choose_bank">Welche App nutzt du für deine Bank?</string>
     <string name="payment_channel">Zahlungen</string>
     <string name="payment_notification_title">%s bezahlen</string>
@@ -271,6 +273,7 @@
     <string name="trash_restored">„%s“ ist wieder da</string>
     <string name="trash_open">Öffnen</string>
     <string name="edit_details">Details bearbeiten</string>
+    <string name="details_read">Das hat die App im Brief gelesen.</string>
     <string name="add_pages">Seiten hinzufügen</string>
 
     <string name="due_today">Heute fällig</string>
@@ -289,6 +292,13 @@
     <string name="home_unpaid_title">Unbezahlt</string>
     <string name="home_unpaid_older">Älter, nie als bezahlt markiert</string>
     <string name="home_unpaid_none">Nichts zu bezahlen.</string>
+    <string name="unpaid_question">Was ist schon bezahlt?</string>
+    <plurals name="home_doubtful">
+        <item quantity="one">%d Rechnung ist vielleicht noch offen</item>
+        <item quantity="other">%d Rechnungen sind vielleicht noch offen</item>
+    </plurals>
+    <string name="home_doubtful_check">Durchsehen</string>
+    <string name="home_reading">Deine Unterlagen werden gelesen: %1$d von %2$d</string>
     <plurals name="home_all_unpaid">
         <item quantity="one">%d unbezahlte zeigen</item>
         <item quantity="other">Alle %d unbezahlten zeigen</item>
@@ -412,6 +422,7 @@
     <string name="smb_domain">Domäne (optional)</string>
     <string name="webdav_address">Adresse des Ordners</string>
 
+    <string name="deadline_day">Bis %s</string>
     <string name="reminder_set">Erinnere mich</string>
     <string name="reminder_date">Datum</string>
     <string name="reminder_note">Woran</string>
